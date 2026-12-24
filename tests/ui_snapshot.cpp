@@ -1,0 +1,46 @@
+#include "MainView.h"
+
+/** Usage: ui_snapshot folder. Draws the bench in a few states. */
+class Snapshot : public juce::JUCEApplication
+{
+public:
+    const juce::String getApplicationName() override { return "ui_snapshot"; }
+    const juce::String getApplicationVersion() override { return "1"; }
+    void initialise (const juce::String& args) override
+    {
+        const juce::File dir (args.unquoted());
+        Studio s; MidiMap m (s); s.prepare (48000);
+        {
+            MainView v (s, m);
+            const auto run = [&] (double seconds)
+            {
+                std::vector<float> in (480), l (480), r (480); static int64_t clock = 0;
+                for (int i = 0; i < (int) (seconds * 100); ++i)
+                {
+                    for (auto& x : in) { const double t = std::fmod ((double) clock++ / 48000, 0.6); x = (float) (0.5 * std::exp (-6 * t) * std::sin (2 * tape::pi * 330 * t)); }
+                    const float* ip[] = { in.data() }; float* op[] = { l.data(), r.data() };
+                    s.process (ip, 1, op, 2, 480);
+                    if (i % 3 == 0) v.refreshNow();
+                }
+            };
+            const auto shoot = [&] (const char* name)
+            {
+                v.refreshNow();
+                const auto f = dir.getChildFile (name); f.deleteFile(); juce::FileOutputStream out (f);
+                juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
+            };
+            juce::String why;
+            shoot ("1 empty.png");
+            s.setRecord (0, true, why); s.decks[0].transport = 1; run (5); shoot ("2 recording.png");
+            s.setRecord (0, false, why); s.decks[0].transport = 0; run (0.5);
+            s.decks[0].markA = 40; s.decks[0].markB = 49; s.copyOut (0, 45); s.decks[0].markA = edits::beforeSound (s.decks[0].strip, 40, 45); s.decks[0].goTo = 43.0; run (0.1);
+            s.load (1, s.shelf[0].strip.looped(), "Loop 1", "x"); s.putOnShelf (s.decks[1].strip, "A tape with quite a long name to check", "notes"); run (0.2); s.decks[1].transport = 1; run (1);
+            shoot ("3 marked.png");
+            v.choose (1); shoot ("4 loop.png");
+            s.decks[1].transport = 0; run (0.5); v.choose (0); s.setLaced (true, why); s.decks[0].transport = 1; run (1); v.setSize (1120, 760); shoot ("5 laced small.png");
+        }
+        quit();
+    }
+    void shutdown() override {}
+};
+START_JUCE_APPLICATION (Snapshot)

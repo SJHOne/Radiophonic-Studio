@@ -35,6 +35,20 @@ if(RS_BUILD_JUCE)
 
   set(RS_COMMON_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 
+  # The tape bench without an interface, shared by the app, its tests and later the plugin.
+  add_library(studio INTERFACE)
+  target_sources(studio INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/studio/Studio.cpp)
+  target_include_directories(studio INTERFACE studio)
+  target_link_libraries(studio INTERFACE radiophonic_dsp juce::juce_audio_formats juce::juce_events)
+
+  juce_add_console_app(studio_tests PRODUCT_NAME "studio_tests")
+  target_sources(studio_tests PRIVATE tests/studio_tests.cpp)
+  target_compile_definitions(studio_tests PRIVATE ${RS_COMMON_DEFS})
+  target_link_libraries(studio_tests PRIVATE studio juce::juce_recommended_config_flags)
+  foreach(group session machines edits files)
+    add_test(NAME studio_${group} COMMAND studio_tests ${group})
+  endforeach()
+
   juce_add_gui_app(RadiophonicStudioApp
     PRODUCT_NAME "Radiophonic Studio"
     COMPANY_NAME "Radiophonic Studio Project"
@@ -44,7 +58,8 @@ if(RS_BUILD_JUCE)
   target_compile_definitions(RadiophonicStudioApp PRIVATE ${RS_COMMON_DEFS} JUCE_ASIO=1
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:RadiophonicStudioApp,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:RadiophonicStudioApp,JUCE_VERSION>")
-  target_link_libraries(RadiophonicStudioApp PRIVATE radiophonic_dsp juce::juce_audio_utils
+  target_include_directories(RadiophonicStudioApp PRIVATE ui)
+  target_link_libraries(RadiophonicStudioApp PRIVATE studio juce::juce_audio_utils
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
   juce_add_plugin(RadiophonicStudio
@@ -61,6 +76,21 @@ if(RS_BUILD_JUCE)
   target_link_libraries(RadiophonicStudio
     PRIVATE radiophonic_dsp juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+  # Draws the window to PNG files without opening audio, for checking the layout.
+  juce_add_gui_app(ui_snapshot PRODUCT_NAME "ui_snapshot")
+  target_sources(ui_snapshot PRIVATE tests/ui_snapshot.cpp)
+  target_include_directories(ui_snapshot PRIVATE ui)
+  target_compile_definitions(ui_snapshot PRIVATE ${RS_COMMON_DEFS})
+  target_link_libraries(ui_snapshot PRIVATE studio juce::juce_audio_utils juce::juce_recommended_config_flags)
+
+  # Presses the real buttons and keys, with no audio device.
+  juce_add_gui_app(ui_test PRODUCT_NAME "ui_test")
+  target_sources(ui_test PRIVATE tests/ui_test.cpp)
+  target_include_directories(ui_test PRIVATE ui)
+  target_compile_definitions(ui_test PRIVATE ${RS_COMMON_DEFS})
+  target_link_libraries(ui_test PRIVATE studio juce::juce_audio_utils juce::juce_recommended_config_flags)
+  add_test(NAME ui COMMAND ui_test "${CMAKE_BINARY_DIR}/ui_test.txt")
 
   # Lists audio drivers and MIDI inputs without opening any of them.
   juce_add_console_app(list_devices PRODUCT_NAME "list_devices")

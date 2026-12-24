@@ -97,6 +97,25 @@ public:
     size_t numSegments() const { return segments.size(); }
     bool isLoop() const { return loop; }
 
+    /** Length up to the last page that has ever been recorded on; the rest is blank tape. */
+    int64_t usedLength() const
+    {
+        const auto* blank = blankPage().page;
+        for (size_t n = segments.size(); n-- > 0;)
+        {
+            const auto& g = segments[n];
+            int64_t used = 0;
+            for (int64_t i = 0; i < g.length; i = std::min (g.length, i + pageSize))
+                if (g.pages[(size_t) (g.index (i) / pageSize)].page != blank) used = std::min (g.length, i + pageSize);
+            if (g.length > 0 && g.pages[(size_t) (g.index (g.length - 1) / pageSize)].page != blank) used = g.length;
+            if (used > 0) return starts[n] + used;
+        }
+        return 0;
+    }
+
+    /** Where the pieces meet. */
+    const std::vector<int64_t>& joins() const { return starts; }
+
     // Editing -----------------------------------------------------------------------------------
 
     /** The tape between two cuts. The rest is untouched, as this strip keeps its own copy. */
@@ -114,8 +133,10 @@ public:
                 for (auto& g : segments) laps.append (g);
             return laps.piece (from + length(), to + length(), startAngle, endAngle);
         }
-        const auto hs = from > 0 ? halfCut (startAngle) : (int64_t) -1;
-        const auto he = to < length() ? halfCut (endAngle) : (int64_t) -1;
+        // Exactly at an existing join, the pieces are parted there and keep the ends they were cut with.
+        const auto atJoin = [this] (int64_t x) { return std::binary_search (starts.begin(), starts.end(), x); };
+        const auto hs = from > 0 && ! atJoin (from) ? halfCut (startAngle) : (int64_t) -1;
+        const auto he = to < length() && ! atJoin (to) ? halfCut (endAngle) : (int64_t) -1;
 
         // A cut running through an existing splice: rebuild that stretch as one segment first.
         const Strip* source = this;

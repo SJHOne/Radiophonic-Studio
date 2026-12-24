@@ -1,0 +1,415 @@
+#pragma once
+#include "DeckView.h"
+#include "EditBlock.h"
+
+/** The whole bench. Knows nothing of audio devices, so it can be drawn and tested without them. */
+class MainView : public juce::Component, public juce::FileDragAndDropTarget, private juce::ListBoxModel, private juce::Timer
+{
+public:
+    std::function<void()> onAudioSettings;
+    std::function<void()> onTitle;                       // project name or saved state changed
+    juce::File project;
+    juce::String deviceNote;                             // shown when no message is
+
+    MainView (Studio& s, MidiMap& m) : studio (s), midi (m), block (s),
+        spacing (s, m, "spacing", "Spacing", 12, [] (double v) { return juce::String (v, 1) + " in"; }),
+        hiss (s, m, "hiss", "Hiss", -62, [] (double v) { return juce::String (v, 0) + " dB"; }),
+        wow (s, m, "wow", "Wow", 0.0008, [] (double v) { return juce::String (v * 100, 2) + "%"; }),
+        master (s, m, "master", "Monitor", 0.8, percent)
+    {
+        setLookAndFeel (&look);
+        for (int i = 0; i < 3; ++i)
+        {
+            auto* d = decks.add (new DeckView (s, m, i));
+            d->onSelect = [this, i] { choose (i); };
+            d->onMessage = [this] (juce::String t) { say (t); };
+            addAndMakeVisible (d);
+        }
+        addAndMakeVisible (block);
+        for (auto* k : { &spacing, &hiss, &wow, &master }) addAndMakeVisible (k);
+
+        add (newProject, "New", "Start again with blank reels", [this] { ifSaved ([this] { studio.reset(); project = juce::File(); say ("New project"); changed(); }); });
+        add (openProject, "Open", "Open a project folder", [this] { ifSaved ([this] { openAs(); }); });
+        add (saveProject, "Save", "Save the project (Ctrl+S)", [this] { save ({}); });
+        add (import, "Import", "Bring sound files in as tapes on the shelf. You can also drop files on the window.", [this] { importFiles(); });
+        add (audio, "Audio", "Choose the audio interface and MIDI inputs", [this] { if (onAudioSettings) onAudioSettings(); });
+        add (masterRec, "REC MASTER", "Record everything you hear to a WAV file", [this] { toggleMaster(); });
+        masterRec.setColour (juce::TextButton::buttonOnColourId, colours::red);
+
+        toggle (lace, "One tape through all three", "Lace machine 1's tape past all three sets of heads, for echoes and long delays", [this]
+        {
+            juce::String why;
+            if (! studio.setLaced (lace.getToggleState(), why)) say (why); else { say (studio.laced ? "One tape now runs through all three machines" : "Three separate tapes"); choose (0); }
+        });
+        toggle (sound, "Tape sound", "Hiss, saturation, dullness and wow. Off gives perfectly clean tape.", [this] { studio.tapeSound = sound.getToggleState(); });
+        for (auto id : { juce::ToggleButton::textColourId, juce::ToggleButton::tickColourId, juce::ToggleButton::tickDisabledColourId }) lace.setColour (id, colours::cream);
+
+        keys.addItem ("Keyboard off", 1);
+        for (int i = 0; i < 3; ++i) keys.addItem ("Keys play " + juce::String (i + 1), i + 2);
+        keys.setTooltip ("MIDI keys set this machine's speed in semitones and play from mark A. Middle C is the recorded pitch.");
+        keys.setSelectedId (1, juce::dontSendNotification);
+        keys.onChange = [this] { midi.keysDeck = keys.getSelectedId() - 2; };
+        keys.setWantsKeyboardFocus (false); addAndMakeVisible (keys);
+
+        // Editing.
+        add (markA, "Mark A", "Mark the tape at the replay head (A)", [this] { mark (true); });
+        add (markB, "Mark B", "Mark the tape at the replay head (B)", [this] { mark (false); });
+        add (toSound, "A to silence", "Move mark A to the silence just before the nearest sound, for a clean cut (Q)", [this] { snap(); });
+        add (goA, "Play from A", "Play from mark A (Enter)", [this] { studio.playFrom (selected, first()); });
+        add (cut, "Cut out", "Cut out A to B, put it on the shelf and join the ends (X)", [this] { edit (studio.cutOut (deckNow(), angle()), "Cut out and put on the shelf"); });
+        add (copy, "Copy", "Copy A to B to the shelf (C)", [this] { edit (studio.copyOut (deckNow(), angle()), "Copied to the shelf"); });
+        add (keep, "Keep only", "Throw away everything outside A to B", [this] { edit (studio.keepOnly (deckNow(), angle()), "Trimmed"); });
+        add (loop, "Make loop", "Join A to B into a loop and lace it up (L)", [this] { juce::String why; const bool ok = studio.loopOut (deckNow(), angle(), why); if (! ok && why.isNotEmpty()) say (why); else edit (ok, "Loop made"); });
+        add (turn, "Turn over", "Turn the tape end for end, so it plays backwards", [this] { edit (studio.turnOver (deckNow()), "Turned over"); });
+        add (leader, "Leader", "Insert silent leader at A, as long as the note length chosen", [this] { edit (studio.insertLeader (deckNow(), noteInches(), angle()), "Leader inserted"); });
+        add (dub, "Dub at speed", "Dub A to B at this machine's present speed to a new tape on the shelf (D)", [this] { dubSelection(); });
+        add (undo, "Undo", "Undo the last change to this tape (Ctrl+Z)", [this] { edit (studio.undo (deckNow()), "Undone", "Nothing to undo"); });
+        add (redo, "Redo", "Redo (Ctrl+Y)", [this] { edit (studio.redo (deckNow()), "Redone", "Nothing to redo"); });
+        add (setB, "B = A + note", "Set mark B one note length after A (N)", [this] { auto& d = studio.decks[(size_t) deckNow()]; d.markB = juce::jmin (d.strip.lengthInches(), d.markA + noteInches()); });
+        angleBox.addItem ("45 deg cut", 45); angleBox.addItem ("60 deg cut", 60); angleBox.addItem ("90 deg cut", 90);
+        angleBox.setSelectedId (45, juce::dontSendNotification); angleBox.setTooltip ("45 degrees makes smooth joins. 90 gives a hard edge, and may click.");
+        const char* notes[] = { "Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Quarter triplet", "Eighth triplet" };
+        for (int i = 0; i < 7; ++i) noteBox.addItem (notes[i], i + 1);
+        noteBox.setSelectedId (3, juce::dontSendNotification); noteBox.setTooltip ("Note length");
+        for (auto* c : { &angleBox, &noteBox }) { c->setWantsKeyboardFocus (false); addAndMakeVisible (c); }
+        bpm.setText ("120", juce::dontSendNotification); bpm.setEditable (true); bpm.setJustificationType (juce::Justification::centred);
+        bpm.setTooltip ("Beats per minute"); bpm.setColour (juce::Label::backgroundColourId, colours::cream); addAndMakeVisible (bpm);
+        toggle (wave, "Waveform", "Show the sound on the tape. Turn off to work by ear.", [this] { block.showWave = wave.getToggleState(); });
+        wave.setToggleState (true, juce::dontSendNotification);
+
+        // Shelf.
+        list.setModel (this); list.setRowHeight (38); addAndMakeVisible (list);
+        add (put, "Lace up", "Put the chosen tape on the selected machine (double-click)", [this] { lacePicked(); });
+        add (insert, "Insert at A", "Splice the chosen tape in at mark A", [this] { edit (studio.insertShelf (deckNow(), picked(), false, angle()), "Inserted"); });
+        add (join, "Join to end", "Splice the chosen tape on after the last sound on the selected machine (J)", [this] { edit (studio.insertShelf (deckNow(), picked(), true, angle()), "Joined on"); });
+        add (more, "More", "Rename, export, remove", [this] { shelfMenu(); });
+
+        setWantsKeyboardFocus (true);
+        choose (0);
+        setSize (1320, 860);
+        startTimerHz (30);
+    }
+    ~MainView() override { stopTimer(); jobs.removeAllJobs (true, 20000); setLookAndFeel (nullptr); }
+
+    void say (const juce::String& t) { message = t; messageAge = 0; repaint (statusArea); }
+    void choose (int i)
+    {
+        selected = studio.laced ? 0 : i; block.current = selected;
+        for (int k = 0; k < 3; ++k) decks[k]->selected = k == i;
+        repaint();
+    }
+    void refreshNow() { timerCallback(); }
+    bool working() const { return jobs.getNumJobs() > 0; }
+
+    /** Runs next at once if there is nothing to lose, or after asking. */
+    void ifSaved (std::function<void()> next)
+    {
+        if (! studio.changedSinceSave) { next(); return; }
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon).withTitle ("Save this project?")
+                                          .withMessage ("There are tapes here that have not been saved.").withButton ("Save", 1).withButton ("Discard", 2).withButton ("Cancel", 0).withAssociatedComponent (this),
+                                      [safe = SafePointer<MainView> (this), next] (int r)
+                                      {
+                                          if (safe == nullptr) return;
+                                          if (r == 1) safe->save (next); else if (r == 2) next();
+                                      });
+    }
+
+    void save (std::function<void()> then)
+    {
+        if (project != juce::File()) { saveTo (project, then); return; }
+        chooser = std::make_unique<juce::FileChooser> ("Name this project (a folder will be made for it)", startFolder().getChildFile ("Radiophonic project"));
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles, [this, then] (const juce::FileChooser& c)
+        {
+            const auto f = c.getResult();
+            if (f == juce::File()) return;
+            if (f.existsAsFile() || (f.isDirectory() && f.getNumberOfChildFiles (juce::File::findFilesAndDirectories) > 0 && ! f.getChildFile ("project.xml").existsAsFile()))
+            { say ("That name is already used by something else. Choose another."); return; }
+            saveTo (f, then);
+        });
+    }
+
+    // Juce ----------------------------------------------------------------------------------------
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (colours::room);
+        g.setColour (colours::bench); g.fillRect (benchArea);
+        g.setColour (colours::panel); g.fillRoundedRectangle (editArea.toFloat(), 6); g.fillRoundedRectangle (shelfArea.toFloat(), 6);
+        g.fillRoundedRectangle (knobArea.toFloat(), 6);
+        g.setColour (colours::ink); g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.drawText ("TAPE SHELF", shelfArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
+
+        const auto& d = studio.decks[(size_t) deckNow()];
+        const double len = std::abs (d.markB - d.markA), ips = d.ips();
+        g.setFont (juce::FontOptions (12.5f));
+        g.drawText ("Machine " + juce::String (deckNow() + 1) + "    A " + juce::String (d.markA, 2) + " in    B " + juce::String (d.markB, 2) + " in    length "
+                        + juce::String (len, 2) + " in = " + juce::String (len / ips, 3) + " s at " + juce::String (ips, 1) + " ips        one note = " + juce::String (noteInches(), 2) + " in",
+                    infoArea, juce::Justification::left);
+
+        g.setColour (colours::cream); g.setFont (juce::FontOptions (13.0f));
+        g.drawText (jobs.getNumJobs() > 0 ? "Working..." : message.isNotEmpty() ? message : deviceNote, statusArea, juce::Justification::left);
+        drawMeter (g, meterArea.toFloat(), studio.masterMeter, true);
+        if (dropping) { g.setColour (colours::amber); g.drawRect (getLocalBounds(), 4); }
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (8);
+        auto top = r.removeFromTop (64);
+        auto bar = top.removeFromLeft (350);
+        auto row = bar.removeFromTop (30);
+        for (auto* b : { &newProject, &openProject, &saveProject, &import, &audio }) b->setBounds (row.removeFromLeft (68).reduced (2));
+        lace.setBounds (bar.removeFromTop (28).removeFromLeft (230).reduced (2));
+        auto right = top.removeFromRight (290);
+        row = right.removeFromTop (30);
+        masterRec.setBounds (row.removeFromLeft (120).reduced (2)); keys.setBounds (row.reduced (2));
+        meterArea = right.removeFromTop (26).reduced (4, 7);
+        knobArea = top.withSizeKeepingCentre (juce::jmin (440, top.getWidth() - 10), 64);
+        auto k = knobArea.reduced (6, 0);
+        const int kw = k.getWidth() / 5;
+        spacing.setBounds (k.removeFromLeft (kw)); hiss.setBounds (k.removeFromLeft (kw)); wow.setBounds (k.removeFromLeft (kw)); master.setBounds (k.removeFromLeft (kw));
+        sound.setBounds (k);
+        r.removeFromTop (6);
+        statusArea = r.removeFromBottom (20); r.removeFromBottom (4);
+
+        shelfArea = r.removeFromRight (250); r.removeFromRight (8);
+        auto s = shelfArea.reduced (8); s.removeFromTop (20);
+        auto buttons = s.removeFromBottom (60); s.removeFromBottom (4);
+        list.setBounds (s);
+        row = buttons.removeFromTop (30); put.setBounds (row.removeFromLeft (row.getWidth() / 2).reduced (2)); insert.setBounds (row.reduced (2));
+        join.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (2)); more.setBounds (buttons.reduced (2));
+
+        editArea = r.removeFromBottom (juce::jlimit (230, 330, r.getHeight() * 36 / 100)); r.removeFromBottom (8);
+        benchArea = r;
+        auto dr = r.reduced (4);
+        const int w = dr.getWidth() / 3;
+        for (auto* d : decks) d->setBounds (dr.removeFromLeft (w).reduced (2));
+
+        auto e = editArea.reduced (10, 8);
+        auto rowB = e.removeFromBottom (30), rowA = e.removeFromBottom (30);
+        infoArea = e.removeFromBottom (20);
+        block.setBounds (e);
+        const auto spread = [] (juce::Rectangle<int> line, std::initializer_list<juce::Component*> items)
+        { const int n = (int) items.size(); int i = 0; const int x = line.getX(), total = line.getWidth(); for (auto* c : items) { c->setBounds (juce::Rectangle<int>::leftTopRightBottom (x + total * i / n, line.getY(), x + total * (i + 1) / n, line.getBottom()).reduced (2)); ++i; } };
+        spread (rowA, { &markA, &markB, &toSound, &goA, &bpm, &noteBox, &setB, &leader, &wave });
+        spread (rowB, { &cut, &copy, &keep, &loop, &turn, &dub, &angleBox, &undo, &redo });
+    }
+
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        const auto c = juce::CharacterFunctions::toLowerCase ((juce::juce_wchar) k.getKeyCode());
+        if (k.getModifiers().isCommandDown())
+        {
+            if (c == 'z') undo.triggerClick(); else if (c == 'y') redo.triggerClick(); else if (c == 's') saveProject.triggerClick(); else return false;
+            return true;
+        }
+        auto* d = decks[selected];
+        if (k == juce::KeyPress::spaceKey)
+        {
+            if (studio.decks[(size_t) deckNow()].transport != 0) d->stopAll(); else d->press (Transport::play);
+            return true;
+        }
+        if (k == juce::KeyPress::returnKey) { goA.triggerClick(); return true; }
+        if (c >= '1' && c <= '3') { choose ((int) c - '1'); return true; }
+        const std::map<juce::juce_wchar, juce::TextButton*> shortcuts { { 'a', &markA }, { 'b', &markB }, { 'q', &toSound }, { 'x', &cut }, { 'c', &copy }, { 'l', &loop }, { 'd', &dub }, { 'n', &setB }, { 'j', &join } };
+        if (const auto i = shortcuts.find (c); i != shortcuts.end()) { i->second->triggerClick(); return true; }
+        if (c == 'r') { d->toggleRecord(); return true; }
+        return false;
+    }
+
+    bool isInterestedInFileDrag (const juce::StringArray& f) override { return std::any_of (f.begin(), f.end(), [] (auto& n) { return juce::File (n).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg;m4a;wma"); }); }
+    void fileDragEnter (const juce::StringArray&, int, int) override { dropping = true; repaint(); }
+    void fileDragExit (const juce::StringArray&) override { dropping = false; repaint(); }
+    void filesDropped (const juce::StringArray& f, int, int) override { dropping = false; for (auto& n : f) importFile (juce::File (n)); }
+
+private:
+    void timerCallback() override
+    {
+        studio.tick();
+        for (auto* d : decks) d->refresh();
+        for (auto* k : { &spacing, &hiss, &wow, &master }) k->refresh();
+        block.refresh();
+        lace.setToggleState (studio.laced, juce::dontSendNotification); sound.setToggleState (studio.tapeSound, juce::dontSendNotification);
+        masterRec.setToggleState (studio.isMasterRunning(), juce::dontSendNotification);
+        if (++messageAge > 30 * 8) message.clear();
+        if (list.getNumRowsOnScreen() >= 0 && shelfCount != studio.shelf.size()) { const bool grew = studio.shelf.size() > shelfCount; shelfCount = studio.shelf.size(); list.updateContent(); if (grew) list.selectRow ((int) shelfCount - 1); }
+        if (studio.changedSinceSave != wasChanged) changed();
+        repaint (infoArea); repaint (statusArea); repaint (meterArea);
+    }
+    void changed() { wasChanged = studio.changedSinceSave; if (onTitle) onTitle(); }
+
+    void add (juce::TextButton& b, const juce::String& text, const juce::String& tip, std::function<void()> f)
+    {
+        b.setButtonText (text); b.setTooltip (tip); b.setWantsKeyboardFocus (false); b.onClick = std::move (f); addAndMakeVisible (b);
+    }
+    void toggle (juce::ToggleButton& b, const juce::String& text, const juce::String& tip, std::function<void()> f)
+    {
+        b.setButtonText (text); b.setTooltip (tip); b.setWantsKeyboardFocus (false); b.onClick = std::move (f); addAndMakeVisible (b);
+    }
+
+    int deckNow() const { return studio.laced ? 0 : selected; }
+    double angle() const { return angleBox.getSelectedId(); }
+    double first() const { const auto& d = studio.decks[(size_t) deckNow()]; return juce::jmin (d.markA, d.markB); }
+    double noteInches() const
+    {
+        const double beats[] = { 4, 2, 1, 0.5, 0.25, 2.0 / 3, 1.0 / 3 };
+        const double tempo = juce::jlimit (20.0, 400.0, bpm.getText().getDoubleValue() > 0 ? bpm.getText().getDoubleValue() : 120.0);
+        return beats[juce::jlimit (0, 6, noteBox.getSelectedId() - 1)] * 60 / tempo * studio.decks[(size_t) deckNow()].ips();
+    }
+    void mark (bool a) { auto& d = studio.decks[(size_t) deckNow()]; (a ? d.markA : d.markB) = block.head(); }
+    void snap()
+    {
+        auto& d = studio.decks[(size_t) deckNow()];
+        d.markA = edits::beforeSound (d.strip, d.markA, angle());
+        if (d.transport == (int) Transport::stop && ! d.record) d.goTo = d.markA;
+    }
+    void edit (bool ok, const juce::String& done, const juce::String& failed = "Set marks A and B first, and stop recording")
+    {
+        say (ok ? done : studio.canEdit (deckNow()) ? failed : "Wait for the recording to finish");
+    }
+    void dubSelection()
+    {
+        const int n = deckNow();
+        const auto& d = studio.decks[(size_t) n];
+        const double a = juce::jmin (d.markA, d.markB), b = juce::jmax (d.markA, d.markB), ips = d.ips(), nominal = d.nominal;
+        if (! studio.canEdit (n) || b - a < 0.05) { edit (false, {}); return; }
+        if (b - a > Studio::reelInches || (b - a) / ips * 15 > Studio::reelInches * 2) { say ("That is too long to dub in one go"); return; }
+        const auto piece = edits::copy (d.strip, a, b, angle());
+        const auto notes = "Dub of \"" + d.name + "\" " + juce::String (a, 2) + " to " + juce::String (b, 2) + " in, at " + juce::String (ips, 2) + " ips (" + juce::String (d.semitones.load(), 1) + " st)";
+        jobs.addJob ([safe = SafePointer<MainView> (this), piece, ips, nominal, notes, settings = studio.soundSettings()]
+        {
+            auto made = std::make_shared<tape::Strip> (edits::dub (piece, ips, nominal, settings));
+            juce::MessageManager::callAsync ([safe, made, notes] { if (safe != nullptr) { safe->studio.putOnShelf (*made, safe->studio.freshName ("Dub"), notes); safe->say ("Dubbed to the shelf"); } });
+        });
+    }
+
+    // Files
+    juce::File startFolder() const { return project != juce::File() ? project.getParentDirectory() : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory); }
+    void saveTo (const juce::File& f, std::function<void()> then)
+    {
+        juce::String error;
+        if (! studio.save (f, error)) { say (error); return; }
+        project = f; say ("Saved to " + f.getFullPathName()); changed();
+        if (then) then();
+    }
+    void openAs()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Open a project folder", startFolder());
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& c)
+        {
+            const auto f = c.getResult(); juce::String error;
+            if (f == juce::File()) return;
+            if (! studio.open (f, error)) { say (error); return; }
+            project = f; choose (0); say ("Opened " + f.getFileName()); changed();
+        });
+    }
+    void importFiles()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Import sound files", juce::File(), "*.wav;*.mp3;*.flac;*.aif;*.aiff;*.ogg;*.m4a;*.wma");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
+                              [this] (const juce::FileChooser& c) { for (auto& f : c.getResults()) importFile (f); });
+    }
+    void importFile (const juce::File& f)
+    {
+        jobs.addJob ([safe = SafePointer<MainView> (this), f]
+        {
+            auto made = std::make_shared<tape::Strip>(); juce::String error;
+            const bool ok = Studio::readAudio (f, *made, error);
+            juce::MessageManager::callAsync ([safe, made, ok, error, f]
+            {
+                if (safe == nullptr) return;
+                if (ok) safe->studio.putOnShelf (*made, f.getFileNameWithoutExtension(), "Imported from " + f.getFullPathName());
+                safe->say (ok ? "Imported " + f.getFileName() : f.getFileName() + ": " + error);
+            });
+        });
+    }
+    void exportTape (const tape::Strip& s, const juce::String& name)
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Export as WAV", startFolder().getChildFile (juce::File::createLegalFileName (name) + ".wav"), "*.wav");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this, s] (const juce::FileChooser& c)
+        {
+            if (c.getResult() == juce::File()) return;
+            const auto f = c.getResult().withFileExtension ("wav"); juce::String error;
+            say (Studio::writeTape (f, s, 15, error) ? "Exported " + f.getFullPathName() : error);
+        });
+    }
+    void toggleMaster()
+    {
+        if (studio.isMasterRunning()) { studio.stopMaster(); say ("Master recording finished: " + masterFile.getFullPathName()); return; }
+        chooser = std::make_unique<juce::FileChooser> ("Record the master to", startFolder().getNonexistentChildFile ("Master", ".wav"), "*.wav");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this] (const juce::FileChooser& c)
+        {
+            if (c.getResult() == juce::File()) return;
+            masterFile = c.getResult().withFileExtension ("wav"); juce::String error;
+            say (studio.startMaster (masterFile, error) ? "Recording the master. Press again to stop." : error);
+        });
+    }
+
+    // Shelf
+    int picked() const { return list.getSelectedRow(); }
+    int getNumRows() override { return (int) studio.shelf.size(); }
+    void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool on) override
+    {
+        if (! juce::isPositiveAndBelow (row, (int) studio.shelf.size())) return;
+        const auto& t = studio.shelf[(size_t) row];
+        g.setColour (on ? colours::amber : row % 2 == 0 ? colours::cream : colours::cream.darker (0.05f)); g.fillRect (0, 0, w, h - 1);
+        g.setColour (colours::tapeBrown); g.fillEllipse (6, 8, 22, 22); g.setColour (colours::cream); g.fillEllipse (14, 16, 6, 6);
+        g.setColour (colours::ink); g.setFont (juce::FontOptions (13.0f, juce::Font::bold)); g.drawText (t.name, 34, 3, w - 38, 17, juce::Justification::left);
+        g.setFont (juce::FontOptions (11.5f));
+        g.drawText (juce::String (t.strip.lengthInches(), 2) + " in, " + juce::String (t.strip.lengthInches() / 15, 2) + " s" + (t.strip.isLoop() ? ", loop" : ""), 34, 19, w - 38, 15, juce::Justification::left);
+    }
+    juce::String getTooltipForRow (int row) override { return juce::isPositiveAndBelow (row, (int) studio.shelf.size()) ? studio.shelf[(size_t) row].notes : juce::String(); }
+    void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override { lacePicked(); }
+    void listBoxItemClicked (int, const juce::MouseEvent& e) override { if (e.mods.isPopupMenu()) shelfMenu(); }
+    void lacePicked()
+    {
+        if (picked() < 0) { say ("Choose a tape on the shelf first"); return; }
+        if (! studio.canEdit (deckNow())) { say ("Wait for the recording to finish"); return; }
+        const auto t = studio.shelf[(size_t) picked()];
+        if (studio.laced && t.strip.isLoop() && t.strip.lengthInches() < 2.0 * studio.spacing + Studio::shortestRecordableLoop) { say ("That loop is too short to reach round all three machines"); return; }
+        studio.load (deckNow(), t.strip, t.name, "Lace up " + t.name);
+        say (t.name + " is on machine " + juce::String (deckNow() + 1));
+    }
+    void shelfMenu()
+    {
+        const int row = picked(); const bool any = row >= 0;
+        juce::PopupMenu p;
+        p.addItem ("Rename", any, false, [this, row] { rename (row); });
+        p.addItem ("Export as WAV", any, false, [this, row] { exportTape (studio.shelf[(size_t) row].strip, studio.shelf[(size_t) row].name); });
+        p.addItem ("Export the tape on machine " + juce::String (deckNow() + 1), [this] { auto& d = studio.decks[(size_t) deckNow()]; exportTape (d.strip, d.name); });
+        p.addItem ("Put the tape on machine " + juce::String (deckNow() + 1) + " on the shelf", [this] { auto& d = studio.decks[(size_t) deckNow()]; studio.putOnShelf (d.strip, d.name == "Blank reel" ? studio.freshName ("Reel") : d.name, "Copied from machine " + juce::String (deckNow() + 1)); });
+        p.addItem ("New blank reel on machine " + juce::String (deckNow() + 1), studio.canEdit (deckNow()), false, [this] { studio.load (deckNow(), tape::Strip::blank (Studio::reelInches), "Blank reel", "Blank reel"); });
+        p.addSeparator();
+        p.addItem ("Remove from shelf", any, false, [this, row] { studio.takeOffShelf (row); say ("Removed. \"Restore last removed\" brings it back."); });
+        p.addItem ("Restore last removed", [this] { if (! studio.restoreToShelf()) say ("Nothing to restore"); });
+        p.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (more));
+    }
+    void rename (int row)
+    {
+        auto* w = new juce::AlertWindow ("Rename tape", {}, juce::MessageBoxIconType::NoIcon, this);
+        w->addTextEditor ("name", studio.shelf[(size_t) row].name);
+        w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, row, safe = SafePointer<MainView> (this)] (int r)
+        {
+            const auto name = w->getTextEditorContents ("name").trim();
+            if (safe != nullptr && r == 1 && name.isNotEmpty() && juce::isPositiveAndBelow (row, (int) studio.shelf.size())) { studio.shelf[(size_t) row].name = name; studio.changedSinceSave = true; list.repaint(); }
+        }), true);
+    }
+
+    Look look;
+    Studio& studio; MidiMap& midi;
+    juce::OwnedArray<DeckView> decks;
+    EditBlock block;
+    Knob spacing, hiss, wow, master;
+    juce::TextButton newProject, openProject, saveProject, import, audio, masterRec, markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, put, insert, join, more;
+    juce::ToggleButton lace, sound, wave;
+    juce::ComboBox keys, angleBox, noteBox;
+    juce::Label bpm;
+    juce::ListBox list;
+    juce::TooltipWindow tips { this, 600 };
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::ThreadPool jobs { juce::ThreadPoolOptions{}.withNumberOfThreads (2) };
+    juce::Rectangle<int> benchArea, editArea, shelfArea, infoArea, statusArea, meterArea, knobArea;
+    juce::String message; juce::File masterFile;
+    int selected = 0, messageAge = 0; size_t shelfCount = 0; bool wasChanged = false, dropping = false;
+};

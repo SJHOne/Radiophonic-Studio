@@ -1,24 +1,78 @@
-#include <juce_audio_utils/juce_audio_utils.h>
+#include "MainView.h"
 
-/** Empty shell: proves the build and lets the audio device be chosen. The tape bench arrives in phase 2. */
-class MainView : public juce::Component
+/** Connects the bench to an audio interface and MIDI. */
+class Devices : private juce::AudioIODeviceCallback, private juce::MidiInputCallback
 {
 public:
-    MainView()
+    Devices (Studio& s, MidiMap& m, juce::PropertiesFile& p) : studio (s), midi (m), settings (p)
     {
-        devices.initialiseWithDefaultDevices (2, 2);
-        addAndMakeVisible (selector);
-        setSize (640, 520);
+        const auto saved = settings.getXmlValue ("audio");
+        juce::String error;
+        if (saved != nullptr) error = manager.initialise (2, 2, saved.get(), true);
+        else if (! tryAsio()) error = manager.initialiseWithDefaultDevices (2, 2);
+        if (saved == nullptr) for (auto& d : juce::MidiInput::getAvailableDevices()) manager.setMidiInputDeviceEnabled (d.identifier, true);
+        problem = error;
+        manager.addAudioCallback (this);
+        manager.addMidiInputDeviceCallback ({}, this);
     }
-    void paint (juce::Graphics& g) override
+    ~Devices() override
     {
-        g.fillAll (getLookAndFeel().findColour (juce::ResizableWindow::backgroundColourId));
+        manager.removeMidiInputDeviceCallback ({}, this);
+        manager.removeAudioCallback (this);
+        remember();
+        *alive = false;
     }
-    void resized() override { selector.setBounds (getLocalBounds().reduced (12)); }
+    std::atomic<int> blocks { 0 };
+    bool keepSettings = true;
+    void remember() { if (! keepSettings) return; if (const auto x = manager.createStateXml()) settings.setValue ("audio", x.get()); }
+    juce::String describe() const
+    {
+        auto* d = manager.getCurrentAudioDevice();
+        if (d == nullptr) return "No audio device is open. " + problem + "  Press Audio to choose one.";
+        const double ms = 1000.0 * (d->getInputLatencyInSamples() + d->getOutputLatencyInSamples()) / juce::jmax (1.0, d->getCurrentSampleRate());
+        return d->getTypeName() + ": " + d->getName() + ", " + juce::String (d->getCurrentSampleRate() / 1000, 1) + " kHz, " + juce::String (d->getCurrentBufferSizeSamples())
+             + " samples, " + juce::String (d->getActiveInputChannels().countNumberOfSetBits()) + " in, round trip " + juce::String (ms, 1) + " ms";
+    }
+    juce::AudioDeviceManager manager;
 
 private:
-    juce::AudioDeviceManager devices;
-    juce::AudioDeviceSelectorComponent selector { devices, 0, 2, 0, 2, true, false, false, false };
+    /** First run: use the first ASIO driver that opens with an input. */
+    bool tryAsio()
+    {
+        manager.initialise (0, 0, nullptr, false);
+        for (auto* type : manager.getAvailableDeviceTypes())
+        {
+            if (type->getTypeName() != "ASIO") continue;
+            type->scanForDevices();
+            for (auto& name : type->getDeviceNames())
+            {
+                manager.setCurrentAudioDeviceType ("ASIO", true);
+                juce::AudioDeviceManager::AudioDeviceSetup setup;
+                setup.inputDeviceName = setup.outputDeviceName = name;
+                setup.useDefaultInputChannels = setup.useDefaultOutputChannels = false;
+                setup.inputChannels.setRange (0, 2, true); setup.outputChannels.setRange (0, 2, true);
+                if (manager.setAudioDeviceSetup (setup, true).isEmpty())
+                    if (auto* d = manager.getCurrentAudioDevice(); d != nullptr && d->getActiveInputChannels().countNumberOfSetBits() > 0) return true;
+            }
+        }
+        return false;
+    }
+    void audioDeviceAboutToStart (juce::AudioIODevice* d) override { studio.stopMaster(); studio.prepare (d->getCurrentSampleRate()); }
+    void audioDeviceStopped() override {}
+    void audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int n, const juce::AudioIODeviceCallbackContext&) override
+    {
+        studio.process (in, numIn, out, numOut, n);
+        ++blocks;
+    }
+    void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
+    {
+        if (m.isController() || m.isNoteOnOrOff())
+            juce::MessageManager::callAsync ([this, m, ok = alive] { if (*ok) midi.handle (m); });
+    }
+
+    Studio& studio; MidiMap& midi; juce::PropertiesFile& settings;
+    juce::String problem;
+    std::shared_ptr<bool> alive = std::make_shared<bool> (true);         // message thread only
 };
 
 class StudioApp : public juce::JUCEApplication
@@ -26,23 +80,98 @@ class StudioApp : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override    { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
-    void initialise (const juce::String&) override      { window = std::make_unique<Window>(); }
-    void shutdown() override                            { window.reset(); }
+    bool moreThanOneInstanceAllowed() override          { return false; }
+
+    /** --check-audio <file>: opens the default interface for two seconds, writes a report, and quits.
+        Plays only silence, keeps no sound and changes no settings. */
+    void checkAudio (const juce::File& report)
+    {
+        blank = std::make_unique<juce::PropertiesFile> (juce::File::createTempFile (".settings"), juce::PropertiesFile::Options{});
+        studio = std::make_unique<Studio>(); midi = std::make_unique<MidiMap> (*studio);
+        devices = std::make_unique<Devices> (*studio, *midi, *blank);
+        devices->keepSettings = false;
+        juce::Timer::callAfterDelay (2000, [this, report]
+        {
+            juce::StringArray inputs;
+            for (auto& d : juce::MidiInput::getAvailableDevices()) if (devices->manager.isMidiInputDeviceEnabled (d.identifier)) inputs.add (d.name);
+            auto* d = devices->manager.getCurrentAudioDevice();
+            report.replaceWithText (devices->describe() + "\nblocks in 2 s: " + juce::String (devices->blocks.load())
+                + "\ninput 1 peak: " + juce::String (juce::Decibels::gainToDecibels (studio->decks[0].inputMeter.load(), -140.0f), 1) + " dBFS"
+                + "\ndropouts: " + juce::String (d != nullptr ? d->getXRunCount() : -1) + "\nprocessor load: " + percent (devices->manager.getCpuUsage())
+                + "\nMIDI inputs open: " + inputs.joinIntoString (", ") + "\n");
+            quit();
+        });
+    }
+
+    void initialise (const juce::String& args) override
+    {
+        if (args.startsWith ("--check-audio ")) { checkAudio (juce::File (args.fromFirstOccurrenceOf (" ", false, false).unquoted())); return; }
+        juce::PropertiesFile::Options o;
+        o.applicationName = getApplicationName(); o.folderName = "Radiophonic Studio"; o.filenameSuffix = ".settings"; o.osxLibrarySubFolder = "Application Support";
+        properties.setStorageParameters (o);
+        auto& p = *properties.getUserSettings();
+        studio = std::make_unique<Studio>();
+        midi = std::make_unique<MidiMap> (*studio);
+        midi->fromText (p.getValue ("midi"));
+        midi->onLearned = [this] { properties.getUserSettings()->setValue ("midi", midi->toText()); window->view->say ("MIDI knob tied"); };
+        devices = std::make_unique<Devices> (*studio, *midi, p);
+        window = std::make_unique<Window> (*this);
+    }
+    void shutdown() override
+    {
+        if (window == nullptr) { devices.reset(); midi.reset(); studio.reset(); return; }
+        properties.getUserSettings()->setValue ("window", window->getWindowStateAsString());
+        properties.getUserSettings()->setValue ("midi", midi->toText());
+        devices.reset(); window.reset(); midi.reset(); studio.reset();
+        properties.saveIfNeeded();
+    }
+    void systemRequestedQuit() override { window->view->ifSaved ([] { quit(); }); }
 
 private:
     struct Window : juce::DocumentWindow
     {
-        Window() : DocumentWindow (JUCE_APPLICATION_NAME_STRING, juce::Colours::darkgrey, allButtons)
+        explicit Window (StudioApp& a) : DocumentWindow (JUCE_APPLICATION_NAME_STRING, colours::room, allButtons)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new MainView(), true);
-            setResizable (true, false);
-            centreWithSize (getWidth(), getHeight());
-            setVisible (true);
+            view = new MainView (*a.studio, *a.midi);
+            view->deviceNote = a.devices->describe();
+            view->onAudioSettings = [this, &a] { showAudio (a); };
+            view->onTitle = [this, &a]
+            {
+                setName ((view->project == juce::File() ? juce::String ("Untitled") : view->project.getFileName()) + (a.studio->changedSinceSave ? " *" : "") + " - " + JUCE_APPLICATION_NAME_STRING);
+            };
+            setContentOwned (view, true);
+            setResizable (true, false); setResizeLimits (1120, 760, 6000, 4000);
+            const auto state = a.properties.getUserSettings()->getValue ("window");
+            if (state.isEmpty() || ! restoreWindowStateFromString (state)) centreWithSize (getWidth(), getHeight());
+            setVisible (true); view->onTitle(); view->grabKeyboardFocus();
+        }
+        void showAudio (StudioApp& a)
+        {
+            auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (a.devices->manager, 1, 2, 1, 2, true, false, false, false);
+            selector->setLookAndFeel (&plain); selector->setSize (560, 520);
+            struct Holder : juce::Component
+            {
+                Holder (std::unique_ptr<juce::Component> c, std::function<void()> f) : child (std::move (c)), done (std::move (f)) { setSize (child->getWidth(), child->getHeight()); addAndMakeVisible (*child); }
+                ~Holder() override { child->setLookAndFeel (nullptr); done(); }
+                void resized() override { child->setBounds (getLocalBounds()); }
+                std::unique_ptr<juce::Component> child; std::function<void()> done;
+            };
+            juce::DialogWindow::LaunchOptions o;
+            o.dialogTitle = "Audio and MIDI"; o.dialogBackgroundColour = plain.findColour (juce::ResizableWindow::backgroundColourId); o.resizable = false;
+            o.content.setOwned (new Holder (std::move (selector), [safe = juce::Component::SafePointer<MainView> (view), &a]
+            { if (safe != nullptr && a.devices != nullptr) { safe->deviceNote = a.devices->describe(); a.devices->remember(); } }));
+            o.componentToCentreAround = this;
+            o.launchAsync();
         }
         void closeButtonPressed() override { JUCEApplication::getInstance()->systemRequestedQuit(); }
+        MainView* view = nullptr;
+        juce::LookAndFeel_V4 plain;
     };
-    std::unique_ptr<Window> window;
+
+    juce::ApplicationProperties properties;
+    std::unique_ptr<juce::PropertiesFile> blank;
+    std::unique_ptr<Studio> studio; std::unique_ptr<MidiMap> midi; std::unique_ptr<Devices> devices; std::unique_ptr<Window> window;
 };
 
 START_JUCE_APPLICATION (StudioApp)

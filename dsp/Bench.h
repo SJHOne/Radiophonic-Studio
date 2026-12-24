@@ -58,6 +58,7 @@ public:
         velocity = 0; time = 0; drift = driftTarget = 0;
         gap = spacing = -1; nominal = -1;
         settled = false;
+        recordTail = 0;
         setPosition (0);
     }
 
@@ -112,6 +113,8 @@ public:
     }
     double positionInches() const { return position / density; }
     double speedIps() const { return velocity; }
+    /** True until everything heard by a record head is on the tape. */
+    bool recording() const { return recordTail > 0; }
 
     /** in: one mono input per machine, any may be null. out: each machine's replay head, any may be null. */
     void process (const float* const* in, float* const* out, int numSamples, const BenchSettings& s)

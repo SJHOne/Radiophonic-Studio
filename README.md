@@ -3,16 +3,40 @@
 A software version of the BBC Radiophonic Workshop's 1963-68 tape rooms.
 Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 
-**State:** phases 0 and 1. The tape engine works and is tested. The app only chooses an audio device
-and the plugin only passes audio through; neither uses the engine yet.
+**State:** phases 0 to 2. The tape bench app works. The VST3 plugin is still an empty shell.
 
-- `dsp/` tape engine, plain C++17, no JUCE
-  - `Pages.h`, `Strip.h`: tape as a length in inches; cutting, joining, looping, turning over
-  - `Resample.h`: moving between time and distance at any speed; wavelength-dependent head losses
-  - `Sound.h`: equalisation, saturation, hiss
-  - `Bench.h`: up to three machines sharing one tape, with recording and feedback
-- `app/`, `plugin/` JUCE 9 shells
-- `tests/` engine tests, audio demo, device list
+Run `build\full\RadiophonicStudioApp_artefacts\Release\Radiophonic Studio.exe`
+
+## First session
+1. Machine 1 is set to **Input 1**. Press **REC**, make a sound, press **STOP**. Its replay is muted
+   while recording from an input, so loudspeakers do not howl; tick **Hear rec** if you use headphones.
+2. Drag the tape in the editing block, or a reel, to rock the sound past the green replay head (P).
+3. Press **A** at the sound, then **Q** to move the mark to the silence just before it. Move **B** past the end.
+4. **C** copies A to B to the shelf. Set **Varispeed** and press **D** to dub it to the shelf at a new pitch.
+5. Build a tune: select machine 2, make a blank reel with **More**, then pick each dub and press **J** to join it on.
+   Mark the whole tune and press **L** for a loop.
+6. Echo: lace a tape on machine 1, tick **One tape through all three**, and turn up **Echo** on any machine.
+   Each Echo knob feeds that machine's replay head back to machine 1's record head, so machine 1 must be recording.
+   Above 100% it runs away.
+7. **REC MASTER** records everything you hear to a WAV file.
+
+## Keys
+Space play/stop, R record, 1-3 choose machine, A and B mark, Q A to silence, N set B one note after A,
+Enter play from A, C copy, X cut out, L loop, D dub at speed, J join on, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S save.
+
+**MIDI:** right-click any knob to tie it to a MIDI knob. "Keys play 1" makes the keyboard set machine 1's speed
+and play from A; middle C is the original pitch, two octaves down to one octave up.
+
+## Projects
+A project is a folder with `project.xml` and one WAV per tape. Undo history is not saved, and splices become
+part of the recording. There is no autosave.
+
+## Code
+- `dsp/` tape engine, plain C++17, no JUCE: `Pages.h`, `Strip.h` (tape and splicing), `Resample.h` (speed, head losses),
+  `Sound.h` (equalisation, saturation, hiss), `Bench.h` (up to three machines on one tape)
+- `studio/` three machines, shelf, edits, undo and files, with no interface; shared with the plugin later
+- `ui/` the bench; `app/` audio, MIDI and window; `plugin/` VST3 shell
+- `tests/` engine, workflow and interface tests, window snapshots, audio demo
 
 ## Build and test (PowerShell)
     $bin = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
@@ -20,11 +44,8 @@ and the plugin only passes audio through; neither uses the engine yet.
     & "$bin\cmake.exe" --build build/full --config Release --parallel
     & "$bin\ctest.exe" --test-dir build/full -C Release -j8
 
-Add `-DRS_BUILD_JUCE=OFF` and use `build/dsp` for the engine alone, which builds in seconds.
-
-## Hear it
-    New-Item -ItemType Directory -Force demo | Out-Null
-    .\build\full\Release\tape_demo.exe demo
+To check the audio interface, playing only silence and keeping nothing:
+`"Radiophonic Studio.exe" --check-audio C:\full\path\report.txt`
 
 ## Rules for using the engine
 - One control thread loads tapes, takes snapshots and calls `Bench::service()` about every 50 ms.

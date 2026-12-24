@@ -187,6 +187,9 @@ static void splice()
         w = std::max (w, worst (Strip::join (joined.piece (0, at), joined.piece (at, 20000)).samples(), before));
     check (w < 1e-3, "cutting through an old splice and rejoining is seamless", w, 0);
 
+    w = worst (Strip::join (joined.piece (0, 10000, 90, 90), joined.piece (10000, 20000, 90, 90)).samples(), before);
+    check (w == 0, "parting an existing join keeps its slant, whatever angle is asked for", w, 0);
+
     // Loops: cut out across the join.
     const auto x = noise (30000);
     const auto loop = Strip::fromSamples (x).looped();

@@ -1,0 +1,211 @@
+#pragma once
+#include "Look.h"
+
+/** One Philips-style machine: reels to rock by hand, head block, transport and controls. */
+class DeckView : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    std::function<void()> onSelect;
+    std::function<void (juce::String)> onMessage;
+    bool selected = false;
+
+    DeckView (Studio& s, MidiMap& m, int n)
+        : studio (s), midi (m), number (n), deck (s.decks[(size_t) n]),
+          speed (s, m, id ("speed"), "Varispeed", 0, [] (double v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " st"; }),
+          input (s, m, id ("input"), "Record", 1, percent), level (s, m, id ("level"), "Replay", 0.8, percent), echo (s, m, id ("echo"), "Echo", 0, percent)
+    {
+        for (auto* k : { &speed, &input, &level, &echo }) addAndMakeVisible (k);
+        setTooltip ("Drag the reels to rock the tape past the replay head.");
+
+        const auto button = [this] (juce::TextButton& b, const char* text, const char* tip, std::function<void()> f)
+        {
+            b.setButtonText (text); b.setTooltip (tip); b.setWantsKeyboardFocus (false);
+            b.onClick = [this, f] { choose(); f(); };
+            addAndMakeVisible (b);
+        };
+        button (toStart, "|<", "Go to the start of the tape", [this] { press (Transport::stop); driver().goTo = 0.0; });
+        button (back, "<<", "Wind back", [this] { press (Transport::windBack); });
+        button (reverse, "REV", "Play backwards", [this] { press (Transport::reverse); });
+        button (stop, "STOP", "Stop (Space)", [this] { stopAll(); });
+        button (play, "PLAY", "Play (Space)", [this] { press (Transport::play); });
+        button (on, ">>", "Wind on", [this] { press (Transport::windOn); });
+        button (record, "REC", "Record from the chosen source, starting the tape (R). Press again to drop out of record.", [this] { toggleRecord(); });
+        record.setColour (juce::TextButton::buttonOnColourId, colours::red);
+        record.setColour (juce::TextButton::textColourOnId, colours::cream);
+
+        nominal.addItem ("7.5 ips", 1); nominal.addItem ("15 ips", 2);
+        nominal.setTooltip ("Tape speed, in inches per second. Also switches the equalisation.");
+        nominal.onChange = [this] { deck.nominal = nominal.getSelectedId() == 1 ? 7.5f : 15.0f; studio.changedSinceSave = true; };
+        source.addItem ("No source", 1); source.addItem ("Input 1", 2); source.addItem ("Input 2", 3);
+        for (int i = 0; i < 3; ++i) if (i != number) source.addItem ("Machine " + juce::String (i + 1), 4 + i);
+        source.setTooltip ("What this machine records");
+        source.onChange = [this] { deck.source = source.getSelectedId() - 1; studio.changedSinceSave = true; };
+        erase.setButtonText ("Erase"); erase.setTooltip ("Erase old sound while recording. Turn off to add sound on sound.");
+        erase.onClick = [this] { deck.erase = erase.getToggleState(); studio.changedSinceSave = true; };
+        hear.setButtonText ("Hear rec"); hear.setTooltip ("Hear the replay head while recording from an input. Use headphones, or the loudspeakers may howl.");
+        hear.onClick = [this] { deck.hearInput = hear.getToggleState(); };
+        for (auto* c : std::initializer_list<juce::Component*> { &nominal, &source, &erase, &hear }) { c->setWantsKeyboardFocus (false); addAndMakeVisible (c); }
+        refresh();
+    }
+
+    void press (Transport t) { driver().transport = (int) t; }
+    void stopAll()
+    {
+        juce::String why;
+        for (int i = 0; i < 3; ++i) if (studio.laced || i == number) studio.setRecord (i, false, why);
+        press (Transport::stop);
+    }
+    void toggleRecord()
+    {
+        juce::String why;
+        const bool start = ! deck.record;
+        if (! studio.setRecord (number, start, why)) { if (onMessage) onMessage (why); return; }
+        if (start) press (Transport::play);
+    }
+
+    /** Called 30 times a second. */
+    void refresh()
+    {
+        for (auto* k : { &speed, &input, &level, &echo }) k->refresh();
+        const auto t = (Transport) driver().transport.load();
+        const bool other = studio.laced && number > 0;
+        play.setToggleState (t == Transport::play, juce::dontSendNotification);
+        reverse.setToggleState (t == Transport::reverse, juce::dontSendNotification);
+        back.setToggleState (t == Transport::windBack, juce::dontSendNotification);
+        on.setToggleState (t == Transport::windOn, juce::dontSendNotification);
+        record.setToggleState (deck.record, juce::dontSendNotification);
+        nominal.setSelectedId (driver().nominal < 11 ? 1 : 2, juce::dontSendNotification);
+        nominal.setEnabled (! other); speed.setEnabled (! other); speed.slider.setEnabled (! other);
+        source.setSelectedId (deck.source + 1, juce::dontSendNotification);
+        erase.setToggleState (deck.erase, juce::dontSendNotification);
+        hear.setToggleState (deck.hearInput, juce::dontSendNotification);
+        angle = deck.place / 3.0;                       // radians turned by a reel three inches in radius
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto all = getLocalBounds().toFloat().reduced (3);
+        g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (all.translated (0, 3), 6);
+        g.setColour (colours::panel); g.fillRoundedRectangle (all, 6);
+        g.setColour (selected ? colours::amber : colours::panelDark); g.drawRoundedRectangle (all, 6, selected ? 3.0f : 1.5f);
+
+        const bool other = studio.laced && number > 0;
+        const auto& tapeOwner = studio.decks[studio.laced ? 0 : (size_t) number];
+        g.setColour (colours::ink);
+        g.setFont (juce::FontOptions (15.0f, juce::Font::bold)); g.drawText (juce::String (number + 1), 14, 8, 20, 18, juce::Justification::left);
+        g.setFont (juce::FontOptions (13.0f));
+        g.drawText (other ? "Tape from machine 1" : tapeOwner.name + (tapeOwner.strip.isLoop() ? "  (loop)" : ""), 34, 8, getWidth() - 150, 18, juce::Justification::left);
+        const double in = juce::jmax (0.0, deck.place.load());
+        const double shownPlace = tapeOwner.strip.isLoop() ? std::fmod (in, juce::jmax (0.01, tapeOwner.strip.lengthInches())) : in;
+        g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain));
+        g.drawText (juce::String (shownPlace, 1) + " in  " + juce::String (shownPlace / 15, 1) + " s", getWidth() - 150, 8, 136, 18, juce::Justification::right);
+
+        // Tape path, then reels over it.
+        const auto l = reel (0), r = reel (1);
+        const auto h = heads();
+        g.setColour (colours::panelDark); g.fillRoundedRectangle (h.expanded (8, 4), 4);
+        const float y = h.getY() + 5;
+        juce::Path path;
+        const float left = studio.laced && number > 0 ? 3.0f : l.getX() + 8, right = studio.laced && number < 2 ? (float) getWidth() - 3 : r.getRight() - 8;
+        path.startNewSubPath (left, studio.laced && number > 0 ? y : l.getCentreY() + 20); path.lineTo (h.getX() - 14, y); path.lineTo (h.getRight() + 14, y);
+        path.lineTo (right, studio.laced && number < 2 ? y : r.getCentreY() + 20);
+        g.setColour (colours::tapeBrown); g.strokePath (path, juce::PathStrokeType (3));
+        const char* names[] = { "E", "R", "P" };
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto box = juce::Rectangle<float> (h.getX() + h.getWidth() * (0.12f + 0.3f * (float) i), y + 2, h.getWidth() * 0.17f, h.getHeight() - 9);
+            const bool lit = i == 2 ? deck.speed != 0 : deck.record && (i == 1 || deck.erase);
+            g.setColour (lit ? (i == 2 ? colours::green : colours::red) : colours::steel); g.fillRoundedRectangle (box, 3);
+            g.setColour (lit ? colours::cream : colours::ink); g.setFont (juce::FontOptions (11.0f, juce::Font::bold)); g.drawText (names[i], box, juce::Justification::centred);
+        }
+        const double full = juce::jmax (1.0, tapeOwner.strip.lengthInches()), done = juce::jlimit (0.0, 1.0, in / full);
+        const bool loop = tapeOwner.strip.isLoop();
+        if (! (studio.laced && number > 0)) drawReel (g, l, loop ? 0.12 : 0.15 + 0.75 * std::sqrt ((1 - done) * juce::jmin (1.0, full / Studio::reelInches)));
+        if (! (studio.laced && number < 2)) drawReel (g, r, loop ? 0.12 : 0.15 + 0.75 * std::sqrt (done * juce::jmin (1.0, full / Studio::reelInches)));
+
+        g.setColour (colours::ink); g.setFont (juce::FontOptions (11.0f));
+        g.drawText ("in", meterIn.toNearestInt().translated (-20, 0).withWidth (18), juce::Justification::right);
+        g.drawText ("out", meterOut.toNearestInt().translated (-26, 0).withWidth (24), juce::Justification::right);
+        drawMeter (g, meterIn, deck.inputMeter, true); drawMeter (g, meterOut, deck.outputMeter, true);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (12);
+        r.removeFromTop (18);
+        auto bottom = r.removeFromBottom (84);
+        const int w = bottom.getWidth() / 4;
+        for (auto* k : { &speed, &input, &level, &echo }) k->setBounds (bottom.removeFromLeft (w));
+        auto row = r.removeFromBottom (26); r.removeFromBottom (4);
+        nominal.setBounds (row.removeFromLeft (row.getWidth() * 23 / 100).reduced (1)); source.setBounds (row.removeFromLeft (row.getWidth() * 42 / 100).reduced (1));
+        erase.setBounds (row.removeFromLeft (row.getWidth() * 44 / 100)); hear.setBounds (row);
+        row = r.removeFromBottom (30); r.removeFromBottom (4);
+        const int b = row.getWidth() / 7;
+        for (auto* c : { &toStart, &back, &reverse, &stop, &play, &on, &record }) c->setBounds (row.removeFromLeft (b).reduced (1));
+        row = r.removeFromBottom (14); r.removeFromBottom (6);
+        auto half = row.removeFromLeft (row.getWidth() / 2);
+        meterIn = half.withTrimmedLeft (24).withTrimmedRight (6).toFloat(); meterOut = row.withTrimmedLeft (30).toFloat();
+        reels = r.toFloat();
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        choose();
+        holding = -1;
+        for (int i = 0; i < 2; ++i) if (reel (i).contains (e.position)) holding = i;
+        if (holding < 0 || deck.record || driver().busy) { holding = -1; return; }
+        lastAngle = reel (holding).getCentre().getAngleToPoint (e.position);
+        driver().handTarget = driver().place.load();
+        driver().transport = (int) Transport::hand;
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (holding < 0) return;
+        const float a = reel (holding).getCentre().getAngleToPoint (e.position);
+        float turn = a - lastAngle;
+        turn = std::remainder (turn, juce::MathConstants<float>::twoPi);
+        lastAngle = a;
+        driver().handTarget = driver().handTarget + turn * 3.0;
+    }
+    void mouseUp (const juce::MouseEvent&) override { if (holding >= 0) driver().transport = (int) Transport::stop; holding = -1; }
+
+private:
+    juce::String id (const char* what) const { return "machine" + juce::String (number + 1) + "." + what; }
+    Deck& driver() { return studio.decks[studio.laced ? 0 : (size_t) number]; }
+    void choose() { if (onSelect) onSelect(); }
+    float reelSize() const { return juce::jmin (reels.getHeight() - 34, reels.getWidth() * 0.44f); }
+    juce::Rectangle<float> reel (int i) const
+    {
+        const float d = juce::jmax (20.0f, reelSize());
+        return juce::Rectangle<float> (d, d).withCentre ({ reels.getX() + reels.getWidth() * (i == 0 ? 0.25f : 0.75f), reels.getY() + 4 + d / 2 });
+    }
+    juce::Rectangle<float> heads() const { return { reels.getCentreX() - 62, reels.getBottom() - 32, 124, 28 }; }
+
+    void drawReel (juce::Graphics& g, juce::Rectangle<float> r, double fill) const
+    {
+        const auto c = r.getCentre();
+        const float R = r.getWidth() / 2;
+        const auto disc = [&] (float radius, juce::Colour k) { g.setColour (k); g.fillEllipse (juce::Rectangle<float> (2 * radius, 2 * radius).withCentre (c)); };
+        disc (R, colours::steel.withAlpha (0.55f));
+        disc (R * (float) juce::jlimit (0.0, 0.97, fill + 0.15), colours::tapeBrown);
+        g.setColour (colours::tapeDark.withAlpha (0.5f));
+        for (float k = 0.4f; k < (float) fill + 0.12f; k += 0.09f) g.drawEllipse (juce::Rectangle<float> (2 * R * k, 2 * R * k).withCentre (c), 0.8f);
+        for (int i = 0; i < 3; ++i)
+        {
+            const float a = (float) angle + (float) i * juce::MathConstants<float>::twoPi / 3;
+            juce::Path p; p.addLineSegment ({ c.getPointOnCircumference (R * 0.2f, a), c.getPointOnCircumference (R * 0.97f, a) }, R * 0.16f);
+            g.setColour (colours::steel); g.fillPath (p);
+        }
+        disc (R * 0.3f, colours::steel); disc (R * 0.12f, colours::ink);
+        g.setColour (colours::faint); g.drawEllipse (r.reduced (1), 1.5f);
+    }
+
+    Studio& studio; MidiMap& midi; const int number; Deck& deck;
+    Knob speed, input, level, echo;
+    juce::TextButton toStart, back, reverse, stop, play, on, record;
+    juce::ComboBox nominal, source;
+    juce::ToggleButton erase, hear;
+    juce::Rectangle<float> reels, meterIn, meterOut;
+    double angle = 0; float lastAngle = 0; int holding = -1;
+};

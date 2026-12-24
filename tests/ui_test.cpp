@@ -1,0 +1,130 @@
+#include "MainView.h"
+
+/** Works through a session by clicking and typing. Steps wait for the message loop between actions. */
+class UiTest : public juce::JUCEApplication, private juce::Timer
+{
+public:
+    const juce::String getApplicationName() override { return "ui_test"; }
+    const juce::String getApplicationVersion() override { return "1"; }
+    void initialise (const juce::String& args) override
+    {
+        report = juce::File (args.unquoted()); s.prepare (48000);
+        v = std::make_unique<MainView> (s, m);
+        v->addToDesktop (0); v->setVisible (false);
+        script(); startTimer (60);
+    }
+    void shutdown() override { v.reset(); }
+
+private:
+    juce::TextButton* find (const juce::String& text, juce::Component* in = nullptr, int skip = 0)
+    {
+        std::function<juce::TextButton* (juce::Component*)> look = [&] (juce::Component* c) -> juce::TextButton*
+        {
+            for (auto* k : c->getChildren()) { if (auto* b = dynamic_cast<juce::TextButton*> (k); b != nullptr && b->getButtonText() == text && skip-- == 0) return b; if (auto* f = look (k)) return f; }
+            return nullptr;
+        };
+        return look (in != nullptr ? in : v.get());
+    }
+    void run (double seconds)
+    {
+        std::vector<float> in (480), l (480), r (480);
+        for (int i = 0; i < (int) (seconds * 100); ++i)
+        {
+            for (auto& x : in) { const double t = (double) clock++ / 48000 - 0.8; x = t < 0 ? 0.0f : (float) (0.5 * std::exp (-5 * t) * std::sin (2 * tape::pi * 330 * t)); }
+            const float* ip[] = { in.data() }; float* op[] = { l.data(), r.data() };
+            s.process (ip, 1, op, 2, 480);
+            if (i % 3 == 0) v->refreshNow();
+        }
+    }
+    void check (bool ok, const juce::String& what) { log << (ok ? "ok    " : "FAIL  ") << what << "\n"; if (! ok) ++failures; }
+    void step (std::function<void()> f) { steps.push_back (std::move (f)); }
+    void click (const juce::String& t, int skip = 0) { step ([this, t, skip] { auto* b = find (t, nullptr, skip); check (b != nullptr, "button " + t); if (b != nullptr) b->triggerClick(); }); }
+    void key (int k, int mods = 0) { step ([this, k, mods] { check (v->keyPressed (juce::KeyPress (k, mods, 0)), "key " + juce::KeyPress (k, mods, 0).getTextDescription()); }); }
+    void drag (juce::Component& c, juce::Point<float> a, juce::Point<float> b, bool mid)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        const auto e = [&] (juce::Point<float> p) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys::leftButtonModifier, 0.5f, 0, 0, 0, 0, &c, &c, now, a, now, 1, true); };
+        c.mouseDown (e (a));
+        for (int i = 1; i <= 10; ++i) { c.mouseDrag (e (a + (b - a) * ((float) i / 10))); if (mid) run (0.03); }
+        c.mouseUp (e (b)); run (0.05);
+    }
+
+    void script()
+    {
+        auto& d = s.decks[0];
+        click ("REC"); step ([&] { check (d.record && d.transport == 1, "recording"); run (3); });
+        click ("STOP"); step ([&] { run (0.4); check (! d.record && s.canEdit (0), "stopped and ready to edit"); check (d.place > 35, "tape has moved"); });
+        step ([&] { d.goTo = 14.0; run (0.05); }); key ('a'); key ('q');
+        step ([&] { const auto e = edits::envelope (d.strip, d.markA - 0.1, d.markA + 0.4); float early = 0, late = 0; for (size_t i = 0; i < e.size(); ++i) (i < 20 ? early : late) = juce::jmax (i < 20 ? early : late, e[i]);
+            check (early < 0.02f && late > 0.2f, "A moved to the silence before the strike: " + juce::String (d.markA, 2)); }); key ('n');
+        step ([&] { check (std::abs (d.markB - d.markA - 7.5) < 0.01, "a quarter note at 120 is 7.5 inches"); });
+        key ('c'); step ([&] { check (s.shelf.size() == 1, "copied to the shelf"); });
+        step ([&] { d.semitones = 7; }); key ('d');
+        step ([&] { waiting = [&] { return s.shelf.size() == 2; }; });
+        step ([&] { check (std::abs (s.shelf[1].strip.lengthInches() - 7.5 / std::pow (2, 7 / 12.0)) < 0.01, "dub up a fifth is shorter"); d.semitones = 0; });
+        key ('2'); step ([&] { v->refreshNow(); }); click ("Lace up"); step ([&] { run (0.1); check (s.decks[1].name == "Dub 1", "laced on machine 2"); });
+        key ('l'); step ([&] { run (0.1); check (s.decks[1].strip.isLoop() && s.shelf.size() == 3, "made into a loop"); });
+        key ('z', juce::ModifierKeys::commandModifier); step ([&] { run (0.1); check (! s.decks[1].strip.isLoop(), "undone"); });
+        key ('y', juce::ModifierKeys::commandModifier); step ([&] { run (0.1); check (s.decks[1].strip.isLoop(), "redone"); });
+        key ('x'); step ([&] { check (s.decks[1].strip.isLoop(), "cutting out a whole loop is refused"); });
+        key (juce::KeyPress::spaceKey); step ([&] { run (1); check (s.decks[1].transport == 1 && s.masterMeter > 0.05f, "loop plays"); });
+        key (juce::KeyPress::spaceKey); step ([&] { run (0.3); check (s.decks[1].transport == 0, "loop stops"); });
+
+        step ([&]
+        {
+            v->choose (0); d.goTo = 20.0; run (0.05); v->refreshNow();
+            EditBlock* e = nullptr; juce::Array<DeckView*> dv;
+            for (auto* c : v->getChildren()) { if (auto* x = dynamic_cast<EditBlock*> (c)) e = x; if (auto* x = dynamic_cast<DeckView*> (c)) dv.add (x); }
+            const auto mid = e->getLocalBounds().getCentre().toFloat();
+            drag (*e, mid, mid.translated (-80, 0), true);
+            check (std::abs (d.place - 22) < 0.1, "dragging the tape 80 pixels left moves it on 2 inches: " + juce::String (d.place.load(), 2));
+            check (d.transport == 0, "and it stops when let go");
+            d.markA = 23; const auto flag = mid.translated (40 - 8, 0).withY (9);
+            drag (*e, flag, flag.translated (40, 0), false);
+            check (std::abs (d.markA - 24) < 0.05, "flag A can be dragged: " + juce::String (d.markA, 2));
+            const double before = d.place; const auto w = (float) dv[0]->getWidth();
+            drag (*dv[0], { w * 0.27f, 40.0f }, { w * 0.42f, 110.0f }, true);
+            check (std::abs (d.place - before) > 0.5, "turning a reel moves the tape: " + juce::String (d.place - before, 2));
+        });
+
+        // MIDI: learn a knob, turn it, play a key.
+        step ([&]
+        {
+            m.learning = "machine1.echo"; m.handle (juce::MidiMessage::controllerEvent (1, 20, 0)); m.handle (juce::MidiMessage::controllerEvent (1, 20, 127));
+            check (std::abs (d.echo - 1.3f) < 1e-4, "MIDI knob drives echo"); d.echo = 0;
+            const auto t = m.toText(); MidiMap n (s); n.fromText (t); check (n.map == m.map && ! m.map.empty(), "MIDI map survives saving");
+            m.keysDeck = 0; d.markA = 11.5; d.markB = 19; m.handle (juce::MidiMessage::noteOn (1, 67, 1.0f)); run (0.3);
+            check (d.semitones == 7 && d.transport == 1 && d.place > 14, "MIDI key plays from A a fifth up");
+            m.handle (juce::MidiMessage::noteOff (1, 67)); check (d.transport == 0, "and stops on release"); m.keysDeck = -1; d.semitones = 0;
+        });
+
+        // Import a file dropped on the window; a bad one must only be reported.
+        step ([&]
+        {
+            wav = juce::File::createTempFile (".wav"); juce::String error; Studio::writeTape (wav, s.shelf[0].strip, 15, error);
+            bad = juce::File::createTempFile (".wav"); bad.replaceWithText ("not audio");
+            count = s.shelf.size(); v->filesDropped ({ wav.getFullPathName(), bad.getFullPathName() }, 0, 0);
+            waiting = [&] { return s.shelf.size() == count + 1 && ! v->working(); };
+        });
+        step ([&] { check (s.shelf.size() == count + 1, "one file imported, one refused"); wav.deleteFile(); bad.deleteFile(); });
+    }
+
+    void timerCallback() override
+    {
+        if (waiting) { if (waiting()) waiting = nullptr; else { if (++patience > 150) { check (false, "timed out"); finish(); } return; } }
+        patience = 0;
+        if (next < steps.size()) { steps[next++](); return; }
+        finish();
+    }
+    void finish()
+    {
+        stopTimer(); log << failures << " failure(s)\n"; report.replaceWithText (log);
+        setApplicationReturnValue (failures != 0); quit();
+    }
+
+    Studio s; MidiMap m { s }; std::unique_ptr<MainView> v;
+    std::vector<std::function<void()>> steps; std::function<bool()> waiting;
+    size_t next = 0, count = 0; int failures = 0, patience = 0; int64_t clock = 0;
+    juce::String log; juce::File report, wav, bad;
+};
+START_JUCE_APPLICATION (UiTest)

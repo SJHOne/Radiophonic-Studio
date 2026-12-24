@@ -1,0 +1,214 @@
+#pragma once
+#include "Studio.h"
+#include <juce_audio_utils/juce_audio_utils.h>
+
+namespace colours
+{
+const juce::Colour room { 0xff2b2f2c }, bench { 0xff4a4238 }, panel { 0xffc9c5b4 }, panelDark { 0xffa8a491 },
+                   ink { 0xff23241f }, faint { 0xff6d6a5c }, tapeBrown { 0xff5b3a26 }, tapeDark { 0xff3e2718 },
+                   steel { 0xffb9bcb8 }, red { 0xffb8372b }, green { 0xff4d7f4a }, amber { 0xffd99a2b }, cream { 0xffefe9d8 };
+}
+
+class Look : public juce::LookAndFeel_V4
+{
+public:
+    Look()
+    {
+        using namespace colours;
+        setColour (juce::ResizableWindow::backgroundColourId, room);
+        setColour (juce::TextButton::buttonColourId, juce::Colour (0xffe0dccb));
+        setColour (juce::TextButton::buttonOnColourId, amber);
+        setColour (juce::TextButton::textColourOffId, ink);
+        setColour (juce::TextButton::textColourOnId, ink);
+        setColour (juce::ComboBox::backgroundColourId, cream);
+        setColour (juce::ComboBox::textColourId, ink);
+        setColour (juce::ComboBox::outlineColourId, faint);
+        setColour (juce::ComboBox::arrowColourId, ink);
+        setColour (juce::Label::textColourId, ink);
+        setColour (juce::ToggleButton::textColourId, ink);
+        setColour (juce::ToggleButton::tickColourId, ink);
+        setColour (juce::ToggleButton::tickDisabledColourId, faint);
+        setColour (juce::TextEditor::backgroundColourId, cream);
+        setColour (juce::TextEditor::textColourId, ink);
+        setColour (juce::ListBox::backgroundColourId, cream);
+    }
+
+    void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider& s) override
+    {
+        const auto area = juce::Rectangle<int> (x, y, w, h).toFloat().reduced (3);
+        const float r = juce::jmin (area.getWidth(), area.getHeight()) / 2;
+        const auto c = area.getCentre();
+        g.setColour (colours::faint);
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float a = a0 + (a1 - a0) * (float) i / 10;
+            g.drawLine ({ c.getPointOnCircumference (r, a), c.getPointOnCircumference (r - 3, a) }, 1);
+        }
+        const float k = r - 5, a = a0 + pos * (a1 - a0);
+        g.setColour (juce::Colours::black.withAlpha (0.25f)); g.fillEllipse (juce::Rectangle<float> (2 * k, 2 * k).withCentre (c.translated (0, 2)));
+        g.setColour (s.isEnabled() ? colours::ink : colours::faint); g.fillEllipse (juce::Rectangle<float> (2 * k, 2 * k).withCentre (c));
+        g.setColour (juce::Colour (0xff4b4c45)); g.fillEllipse (juce::Rectangle<float> (1.3f * k, 1.3f * k).withCentre (c));
+        g.setColour (colours::cream); g.drawLine ({ c.getPointOnCircumference (k * 0.35f, a), c.getPointOnCircumference (k, a) }, 2.2f);
+        if (s.hasKeyboardFocus (true)) { g.setColour (colours::amber); g.drawEllipse (juce::Rectangle<float> (2 * k + 3, 2 * k + 3).withCentre (c), 1.5f); }
+    }
+    juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::FontOptions (juce::jmin (13.0f, (float) h * 0.6f), juce::Font::bold); }
+    juce::Font getComboBoxFont (juce::ComboBox&) override { return juce::FontOptions (13.0f); }
+    void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool) override
+    {
+        g.setFont (getTextButtonFont (b, b.getHeight()));
+        g.setColour (b.findColour (b.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.5f));
+        g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (2, 0), juce::Justification::centred, 1, 0.75f);
+    }
+    void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& c) override
+    {
+        const auto r = juce::Rectangle<int> (w, h).toFloat().reduced (0.5f);
+        g.setColour (c.findColour (juce::ComboBox::backgroundColourId)); g.fillRoundedRectangle (r, 3);
+        g.setColour (c.findColour (juce::ComboBox::outlineColourId)); g.drawRoundedRectangle (r, 3, 1);
+        juce::Path p; const float x = (float) w - 11, y = (float) h / 2 - 2; p.addTriangle (x - 4, y, x + 4, y, x, y + 5);
+        g.setColour (c.findColour (juce::ComboBox::arrowColourId).withAlpha (c.isEnabled() ? 0.9f : 0.3f)); g.fillPath (p);
+    }
+    void positionComboBoxText (juce::ComboBox& c, juce::Label& l) override
+    {
+        l.setBounds (1, 1, c.getWidth() - 18, c.getHeight() - 2); l.setFont (getComboBoxFont (c)); l.setBorderSize ({ 0, 4, 0, 0 });
+    }
+    void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool, bool) override
+    {
+        const float s = 15, y = ((float) b.getHeight() - s) / 2;
+        drawTickBox (g, b, 3, y, s, s, b.getToggleState(), b.isEnabled(), false, false);
+        g.setColour (b.findColour (juce::ToggleButton::textColourId)); g.setFont (juce::FontOptions (13.0f));
+        g.drawFittedText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft (22), juce::Justification::centredLeft, 1, 0.75f);
+    }
+};
+
+/** MIDI: any knob can be tied to any controller; keys can set a machine's speed in semitones. */
+class MidiMap
+{
+public:
+    explicit MidiMap (Studio& s) : studio (s) {}
+
+    juce::String learning;                               // id of the control waiting for a knob
+    std::map<int, juce::String> map;                     // channel * 128 + controller -> control id
+    int keysDeck = -1;                                   // machine played from the keyboard, or none
+    std::function<void()> onLearned;
+
+    void handle (const juce::MidiMessage& m)             // message thread
+    {
+        if (m.isController())
+        {
+            const int key = m.getChannel() * 128 + m.getControllerNumber();
+            if (learning.isNotEmpty())
+            {
+                forget (learning);
+                map[key] = learning; learning.clear();
+                if (onLearned) onLearned();
+            }
+            if (const auto at = map.find (key); at != map.end())
+                if (const auto c = studio.controls.find (at->second); c != studio.controls.end())
+                    *c->second.value = c->second.low + (c->second.high - c->second.low) * (float) m.getControllerValue() / 127.0f;
+        }
+        else if (m.isNoteOn() && keysDeck >= 0)
+        {
+            auto& d = studio.decks[studio.laced ? 0 : (size_t) keysDeck];
+            const int n = m.getNoteNumber() - 60;        // middle C is the speed it was recorded at
+            if (n < -24 || n > 12) return;
+            d.semitones = (float) n;
+            held = m.getNoteNumber();
+            if (! d.record) studio.playFrom (keysDeck, juce::jmin (d.markA, d.markB));
+        }
+        else if (m.isNoteOff() && keysDeck >= 0 && m.getNoteNumber() == held)
+        {
+            held = -1;
+            auto& d = studio.decks[studio.laced ? 0 : (size_t) keysDeck];
+            if (! d.record) d.transport = (int) Transport::stop;
+        }
+    }
+    void forget (const juce::String& id)
+    {
+        for (auto i = map.begin(); i != map.end();) i = i->second == id ? map.erase (i) : std::next (i);
+    }
+    bool isMapped (const juce::String& id) const { return std::any_of (map.begin(), map.end(), [&] (auto& e) { return e.second == id; }); }
+    juce::String toText() const { juce::StringArray a; for (auto& [k, v] : map) a.add (juce::String (k) + "=" + v); return a.joinIntoString (";"); }
+    void fromText (const juce::String& t)
+    {
+        map.clear();
+        for (auto& e : juce::StringArray::fromTokens (t, ";", ""))
+            if (e.contains ("=")) map[e.upToFirstOccurrenceOf ("=", false, false).getIntValue()] = e.fromFirstOccurrenceOf ("=", false, false);
+    }
+
+private:
+    Studio& studio;
+    int held = -1;
+};
+
+/** A knob tied to one of the studio's named controls. Right-click for MIDI learn; double-click to reset. */
+class Knob : public juce::Component
+{
+public:
+    Knob (Studio& s, MidiMap& m, const juce::String& controlId, const juce::String& caption, double reset, std::function<juce::String (double)> toText)
+        : midi (m), id (controlId), control (s.controls.at (controlId))
+    {
+        slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        slider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        slider.setRange (control.low, control.high);
+        slider.setDoubleClickReturnValue (true, reset);
+        slider.setPopupMenuEnabled (false);
+        slider.setTooltip (control.label + ". Double-click to reset, right-click to tie to a MIDI knob.");
+        slider.setTitle (control.label);
+        slider.onValueChange = [this] { *control.value = (float) slider.getValue(); refresh(); };
+        slider.addMouseListener (this, false);
+        text = std::move (toText); name = caption;
+        addAndMakeVisible (slider);
+        refresh();
+    }
+    ~Knob() override { slider.removeMouseListener (this); }
+
+    void refresh()
+    {
+        slider.setValue (control.value->load(), juce::dontSendNotification);
+        const auto now = midi.learning == id ? juce::String ("turn a knob") : text (control.value->load());
+        const bool m = midi.isMapped (id);
+        if (now != shown || m != mapped) { shown = now; mapped = m; repaint(); }
+    }
+    void snapTo (double interval) { slider.setRange (control.low, control.high, interval); }
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (colours::ink);
+        g.setFont (juce::FontOptions (11.5f, juce::Font::bold)); g.drawText (name, getLocalBounds().removeFromTop (14), juce::Justification::centred);
+        g.setFont (juce::FontOptions (11.5f)); g.drawText (shown, getLocalBounds().removeFromBottom (14), juce::Justification::centred);
+        if (mapped) { g.setColour (colours::green); g.fillEllipse ((float) getWidth() - 9, 4, 5, 5); }
+    }
+    void resized() override { slider.setBounds (getLocalBounds().reduced (0, 14)); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (! e.mods.isPopupMenu()) return;
+        juce::PopupMenu p;
+        p.addItem ("Tie to a MIDI knob: turn it now", [this] { midi.learning = id; refresh(); });
+        p.addItem ("Untie", midi.isMapped (id), false, [this] { midi.forget (id); refresh(); });
+        if (midi.learning.isNotEmpty()) p.addItem ("Cancel", [this] { midi.learning.clear(); refresh(); });
+        p.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+    }
+    juce::Slider slider;
+
+private:
+    MidiMap& midi;
+    juce::String id, name, shown;
+    Studio::Control control;
+    std::function<juce::String (double)> text;
+    bool mapped = false;
+};
+
+inline juce::String percent (double v) { return juce::String (juce::roundToInt (v * 100)) + "%"; }
+
+/** A level meter in the manner of a peak programme meter: marks 1 to 7, 4 dB apart, 6 at full level. */
+inline void drawMeter (juce::Graphics& g, juce::Rectangle<float> r, float level, bool horizontal)
+{
+    g.setColour (colours::ink); g.fillRoundedRectangle (r, 2);
+    const float db = juce::Decibels::gainToDecibels (level, -60.0f), p = juce::jlimit (0.0f, 1.0f, (db + 24) / 28.0f);
+    auto in = r.reduced (2);
+    g.setColour (db > -0.5f ? colours::red : db > -6 ? colours::amber : juce::Colour (0xff8fbf7f));
+    g.fillRect (horizontal ? in.withWidth (in.getWidth() * p) : in.withTop (in.getBottom() - in.getHeight() * p));
+    g.setColour (colours::cream.withAlpha (0.5f));
+    for (int i = 1; i < 7; ++i)
+        if (horizontal) g.fillRect (in.getX() + in.getWidth() * (float) i / 7, in.getY(), 1.0f, in.getHeight());
+        else            g.fillRect (in.getX(), in.getBottom() - in.getHeight() * (float) i / 7, in.getWidth(), 1.0f);
+}

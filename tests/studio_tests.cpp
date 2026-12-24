@@ -1,0 +1,289 @@
+#include "Studio.h"
+#include <functional>
+#include <iostream>
+using namespace tape;
+
+static int failures = 0;
+static void check (bool ok, const juce::String& what, double got = 0, double want = 0)
+{
+    std::cout << (ok ? "ok    " : "FAIL  ") << what << "  (got " << got << ", want " << want << ")\n";
+    if (! ok) ++failures;
+}
+static void near (double got, double want, double tol, const juce::String& what) { check (std::abs (got - want) <= tol, what, got, want); }
+
+using Audio = std::vector<float>;
+constexpr double sr = 48000;
+
+/** Drives a Studio as the app does: audio blocks, with housekeeping in between. */
+struct Room
+{
+    Studio studio;
+    std::function<float (int64_t)> microphone;
+    Audio heard;
+    int64_t clock = 0;
+    Room() { studio.prepare (sr); studio.master = 1; run (0.1); heard.clear(); }
+
+    void run (double seconds)
+    {
+        Audio in (512), l (512), r (512);
+        for (auto left = (int64_t) (seconds * sr); left > 0;)
+        {
+            const int n = (int) std::min<int64_t> (512, left);
+            for (int i = 0; i < n; ++i) in[(size_t) i] = microphone ? microphone (clock + i) : 0.0f;
+            const float* ip[] = { in.data() }; float* op[] = { l.data(), r.data() };
+            studio.process (ip, 1, op, 2, n);
+            heard.insert (heard.end(), l.begin(), l.begin() + n);
+            clock += n; left -= n;
+            if ((clock / 512) % 3 == 0) studio.tick();
+        }
+        studio.tick();
+    }
+    void press (int deck, Transport t) { studio.decks[(size_t) deck].transport = (int) t; }
+    bool record (int deck, bool on) { juce::String why; return studio.setRecord (deck, on, why); }
+    Audio listen (double seconds) { heard.clear(); run (seconds); return heard; }
+    void settle() { for (int i = 0; i < 40; ++i) run (0.01); }
+};
+
+static double rms (const Audio& x, size_t a = 0, size_t b = (size_t) -1)
+{
+    b = std::min (b, x.size()); double s = 0;
+    for (auto i = a; i < b; ++i) s += (double) x[i] * x[i];
+    return std::sqrt (s / (double) std::max<size_t> (1, b - a));
+}
+static double levelAt (const Audio& x, double hz, size_t a, size_t n)
+{
+    double c = 0, s = 0; n = std::min (n, x.size() - a);
+    for (size_t i = 0; i < n; ++i) { const double w = 2 * pi * hz * (double) i / sr, v = x[a + i] * (0.5 - 0.5 * std::cos (2 * pi * (double) i / (double) n)); c += v * std::cos (w); s += v * std::sin (w); }
+    return 4 * std::sqrt (c * c + s * s) / (double) n;
+}
+static double loudestPitch (const Audio& x, size_t a, size_t n, double lo, double hi)
+{
+    double best = 0, at = 0;
+    for (double f = lo; f < hi; f *= 1.004) if (const double v = levelAt (x, f, a, n); v > best) { best = v; at = f; }
+    return at;
+}
+static float strike (double t) { return t < 0 ? 0.0f : (float) (0.5 * std::min (1.0, t / 0.002) * std::exp (-5 * t) * std::sin (2 * pi * 330 * t)); }
+
+/** The plan's test for phase 2, start to finish: record a struck object, cut it, pitch it by speed
+    into a tune, loop it, add three-machine echo and export the result. */
+static void session()
+{
+    Room r; auto& s = r.studio; auto& d = s.decks[0];
+    juce::String why;
+
+    // Record a strike one second in.
+    r.microphone = [start = r.clock] (int64_t i) { return strike ((double) (i - start) / sr - 1.0); };
+    check (r.record (0, true), "record is accepted");
+    r.press (0, Transport::play);
+    auto y = r.listen (3);
+    check (rms (y) < 1e-3, "microphone recording is kept off the loudspeakers", rms (y));
+    r.press (0, Transport::stop); r.record (0, false);
+    r.settle();
+    check (s.canEdit (0), "tape can be edited once recording has finished");
+    check (d.strip.usedLength() > inches (30), "about three seconds are on the tape, inches", d.strip.usedLength() / density, 45);
+
+    // Find the strike and cut it out.
+    const double before = edits::beforeSound (d.strip, 15, 45);
+    const auto e = edits::envelope (d.strip, before, before + 0.6);
+    double start = 0; for (size_t i = 0; i < e.size(); ++i) if (e[i] > 0.05f) { start = before + (double) i / 100; break; }
+    check (start - before > 0.125 && start - before < 0.25, "the cut falls just ahead of the strike, inches", start - before, 0.17);
+    d.markA = before; d.markB = before + 7.5;
+    check (s.copyOut (0, 45) && s.shelf.size() == 1, "the strike is on the shelf");
+    near (s.shelf[0].strip.lengthInches(), 7.5, 1e-3, "its length in inches");
+
+    // Dub it at five speeds and join the notes.
+    const int notes[] = { 0, 3, 7, 12, 5 };
+    Strip tune;
+    for (int n : notes)
+    {
+        const auto note = edits::dub (s.shelf[0].strip, 15 * std::pow (2.0, n / 12.0), 15, s.soundSettings());
+        const double at = edits::beforeSound (note, 0.3, 45, 1.0);
+        s.putOnShelf (edits::copy (note, at, at + 3.0, 45), "note", {});
+    }
+    s.load (1, Strip::blank (100), "Tune", "New reel");
+    r.settle();
+    for (int i = 1; i <= 5; ++i) { check (s.insertShelf (1, i, true, 45), "note joined on"); r.settle(); }
+    near (s.decks[1].strip.usedLength() / density, 15, 0.01, "five 3 inch notes make 15 inches");
+    s.decks[1].markA = 0; s.decks[1].markB = 15;
+    check (s.loopOut (1, 45, why), "looped"); r.settle();
+    r.press (1, Transport::play); r.run (1);
+    y = r.listen (4);
+    r.press (1, Transport::stop);
+    // Find the first note's place in the loop, then check every pitch.
+    size_t offset = 0; double best = 0;
+    for (size_t k = 0; k < 48000; k += 480) if (const double v = levelAt (y, 330, k, 7200); v > best) { best = v; offset = k; }
+    double worst = 0;
+    for (int i = 0; i < 5; ++i)
+    {
+        const double want = 330 * std::pow (2.0, notes[i] / 12.0);
+        worst = std::max (worst, std::abs (1200 * std::log2 (loudestPitch (y, offset + (size_t) (i * 9600), 7200, 280, 760) / want)));
+    }
+    check (worst < 15, "all five notes are in tune, cents out", worst, 0);
+    s.wow = 0; s.flutter = 0; r.press (1, Transport::play); r.run (1); y = r.listen (2.2); r.press (1, Transport::stop);
+    s.wow = 0.0008f; s.flutter = 0.0004f;
+    double turn = 0; for (size_t i = 0; i < 48000; ++i) turn = std::max (turn, (double) std::abs (y[i] - y[i + 48000]));
+    check (turn < 0.08, "the loop repeats every second", turn, 0);
+
+    // Three-machine echo, captured by the master recorder.
+    s.load (0, s.shelf[0].strip, "Strike", "Load");
+    s.change (0, Strip::join (s.decks[0].strip, Strip::blank (300)), "Leader");
+    r.settle();
+    check (s.setLaced (true, why), "tape laced through all three machines");
+    check (! s.canEdit (1) && s.canEdit (0), "only machine 1 holds a tape now");
+    const auto file = juce::File::createTempFile (".wav");
+    juce::String error;
+    check (s.startMaster (file, error), "master recorder starts");
+    s.playFrom (0, 0);
+    y = r.listen (3.5);
+    s.stopMaster(); r.press (0, Transport::stop);
+    auto onset = [&] (double t) { return rms (y, (size_t) (t * sr), (size_t) ((t + 0.03) * sr)); };
+    const double first = [&] { for (size_t i = 0; i < y.size(); ++i) if (std::abs (y[i]) > 0.05f) return (double) i / sr; return 0.0; }();
+    for (int m = 1; m < 3; ++m) check (onset (first + 0.8 * m + 0.002) > 2.5 * onset (first + 0.8 * m - 0.04), "machine " + juce::String (m + 1) + " repeats it 12 inches later", onset (first + 0.8 * m + 0.002));
+    Strip back; check (Studio::readAudio (file, back, error), "the master file can be read back");
+    near (back.lengthInches() / 15, 3.5, 0.02, "its length in seconds");
+    near (rms (toAudio (back, sr, 15)), rms (y), 0.002, "and it holds what was heard");
+    file.deleteFile();
+}
+
+static void machines()
+{
+    Room r; auto& s = r.studio; juce::String why;
+    // Dub from machine to machine, live.
+    Audio tone ((size_t) (sr * 4)); for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.4f * (float) std::sin (2 * pi * 500 * (double) i / sr);
+    s.load (0, fromAudio (tone, sr, 15), "Tone", "Load"); r.settle();
+    s.decks[1].source = (int) Source::machine1;
+    r.record (1, true); r.press (0, Transport::play); r.press (1, Transport::play); r.run (2.5);
+    r.record (1, false); r.press (0, Transport::stop); r.press (1, Transport::stop); r.settle();
+    s.decks[0].level = 0; s.playFrom (1, 0);
+    auto y = r.listen (2);
+    near (levelAt (y, 500, 48000, 24000), 0.4 * 0.8, 0.02, "tone dubbed from machine 1 to machine 2");
+    check (s.undo (1), "undo a recording"); r.settle(); s.playFrom (1, 0); y = r.listen (1);
+    check (rms (y, 24000) < 0.003, "   leaves blank tape", rms (y, 24000));
+    check (s.redo (1), "redo it"); r.settle(); s.playFrom (1, 0); y = r.listen (2);
+    near (levelAt (y, 500, 48000, 24000), 0.32, 0.02, "   brings the tone back");
+
+    // Varispeed, reverse, end of tape, winding, and holding the tape by hand.
+    r.press (1, Transport::stop); s.decks[0].level = 1; s.decks[0].semitones = 12; s.playFrom (0, 0); y = r.listen (1);
+    near (loudestPitch (y, 24000, 12000, 900, 1100), 1000, 5, "an octave up on the varispeed");
+    r.run (2.5);
+    check (s.decks[0].transport == (int) Transport::stop, "the machine stops when the tape runs out");
+    r.press (0, Transport::reverse); y = r.listen (1); check (rms (y, 24000) > 0.1, "reverse plays");
+    r.press (0, Transport::windBack); r.run (4);
+    near (s.decks[0].place, 0, 0.5, "winds back to the start and stops, inches"); check (s.decks[0].transport == 0, "   and stops");
+    s.decks[0].goTo = 20.0; r.run (0.1); near (s.decks[0].place, 20, 0.01, "goes to a place");
+    s.decks[0].handTarget = 23.0; r.press (0, Transport::hand); y = r.listen (1);
+    near (s.decks[0].place, 23, 0.02, "follows the hand"); check (rms (y) > 0.02, "   audibly", rms (y));
+
+    // Lacing rules, and echo with feedback from any machine.
+    s.load (0, Strip::blank (10).looped(), "Short", "Load"); r.settle();
+    check (! s.setLaced (true, why) && why.isNotEmpty(), "a short loop cannot go round three machines");
+    s.load (0, Strip::blank (2).looped(), "Tiny", "Load"); r.settle();
+    check (! r.record (0, true), "a loop shorter than the heads cannot be recorded on");
+    s.load (0, Strip::blank (400), "Echo", "Load"); r.settle(); s.decks[0].semitones = 0;
+    check (s.setLaced (true, why), "a long tape can be laced");
+    s.decks[1].level = s.decks[2].level = 0;       // listen to machine 1 alone
+    s.decks[1].echo = 0.6f; r.microphone = [start = r.clock] (int64_t i) { return strike ((double) (i - start) / sr - 1); };
+    s.decks[0].hearInput = true; r.record (0, true); r.press (0, Transport::play);
+    y = r.listen (5);
+    int repeats = 0; for (int k = 1; k < 4; ++k) { const auto t = (size_t) ((1.1 + 0.9 * k) * sr); if (rms (y, t + 100, t + 1500) > 1.5 * rms (y, t - 2500, t - 1000)) ++repeats; }
+    check (repeats == 3, "echo repeats through machine 2, times", repeats, 3);
+    s.decks[1].echo = 1.3f; y = r.listen (12);
+    float peak = 0; for (auto v : y) peak = std::max (peak, std::abs (v));
+    check (peak <= 0.981f && peak > 0.5f, "runaway echo reaches the loudspeakers limited, peak", peak, 0.98);
+    check (! s.setLaced (false, why), "cannot unlace while recording");
+}
+
+static void editing()
+{
+    Room r; auto& s = r.studio; juce::String why; auto& d = s.decks[0];
+    Audio x ((size_t) (sr * 2)); Noise n (3); for (auto& v : x) v = 0.3f * n.next();
+    s.load (0, fromAudio (x, sr, 15), "Noise", "Load"); r.settle();
+    const auto original = d.strip.samples();
+    auto same = [&] (const Audio& a) { const auto b = d.strip.samples(); if (a.size() != b.size()) return 9.0; double w = 0; for (size_t i = 0; i < a.size(); ++i) w = std::max (w, (double) std::abs (a[i] - b[i])); return w; };
+
+    d.markA = 14; d.markB = 9;                              // marks may be set in either order
+    check (s.cutOut (0, 45), "cut out"); r.settle();
+    near (d.strip.lengthInches(), 25, 1e-3, "tape is shorter by the piece, inches"); near (s.shelf.back().strip.lengthInches(), 5, 1e-3, "the piece is on the shelf, inches");
+    near (d.place, 9, 0.01, "the join is at the head");
+    d.markA = 9; check (s.insertShelf (0, 0, false, 45), "put it back"); r.settle();
+    check (same (original) < 1e-4, "the tape is whole again", same (original), 0);
+    check (s.turnOver (0), "turn over"); r.settle(); check (s.turnOver (0), "and again"); r.settle(); check (same (original) < 1e-4, "same tape");
+    d.markA = 2; s.insertLeader (0, 3, 45); r.settle(); near (d.strip.lengthInches(), 33, 1e-3, "leader inserted, inches");
+    size_t hint = 0; check (d.strip.read (inches (3.5), hint) == 0, "leader is silent");
+    int undone = 0; while (s.undo (0)) { ++undone; r.settle(); if (undone == 5) check (same (original) == 0, "five undos: exactly the original"); }
+    check (undone == 6, "every change could be undone", undone, 6);
+    int redone = 0; while (s.redo (0)) { ++redone; r.settle(); }
+    check (redone == 6 && std::abs (d.strip.lengthInches() - 33) < 1e-3, "and redone", redone, 6);
+    d.markA = 5; d.markB = 5.5; check (! s.loopOut (0, 45, why) && why.isNotEmpty(), "a half-inch loop is refused");
+    d.markB = 12.5; check (s.loopOut (0, 45, why) && d.strip.isLoop(), "7.5 inch loop"); r.settle();
+    d.markA = 6; d.markB = 7; check (s.cutOut (0, 45) && d.strip.isLoop(), "cutting a loop leaves a loop"); near (d.strip.lengthInches(), 6.5, 1e-3, "   one inch shorter");
+    s.takeOffShelf (0); const auto left = s.shelf.size(); check (s.restoreToShelf() && s.shelf.size() == left + 1, "a tape taken off the shelf can be put back");
+
+    // beforeSound on awkward tapes.
+    check (edits::beforeSound (Strip::blank (10), 5, 45) == 5, "blank tape: stays put");
+    const double q = edits::beforeSound (fromAudio (x, sr, 15), 15, 45); check (q >= 12 && q <= 18, "continuous noise: stays within reach", q, 15);
+
+    // A dub is one generation: right length, right place, slightly noisier.
+    Audio c ((size_t) (sr * 0.5), 0.0f); for (size_t i = 0; i < 4800; ++i) c[9600 + i] = 0.4f * (float) std::sin (2 * pi * 1000 * (double) i / sr);
+    for (double ips : { 7.5, 15.0, 30.0 })
+    {
+        const auto t = edits::dub (fromAudio (c, sr, 15), ips, 15, s.soundSettings());
+        near (t.lengthInches(), 7.5 * 15 / ips, 0.01, "dub at " + juce::String (ips) + " ips: length");
+        const auto e = edits::envelope (t, 0, t.lengthInches()); size_t k = 0; while (k < e.size() && e[k] < 0.1f) ++k;
+        near ((double) k / 100, 3.0 * 15 / ips, 0.03, "   sound begins at, inches");
+    }
+}
+
+static void files()
+{
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-test", "");
+    juce::String error;
+    {
+        Room r; auto& s = r.studio;
+        Audio x ((size_t) sr); Noise n (4); for (auto& v : x) v = 0.9f * n.next();
+        const auto noise = fromAudio (x, sr, 15);
+        s.load (0, Strip::join (noise, Strip::blank (100)), "Noise & blank", "Load"); s.load (1, noise.looped(), "Loop", "Load"); r.settle();
+        s.putOnShelf (noise.piece (1000, 9000), juce::String::fromUTF8 ("Pi\xc3\xa8" "ce <1>"), "notes \"quoted\"");
+        s.decks[0].markA = 1.5; s.decks[2].semitones = -7; s.decks[1].nominal = 7.5f; s.spacing = 20;
+        check (s.save (dir, error), "project saved " + error); check (! s.changedSinceSave, "nothing left unsaved");
+        const int count = dir.getNumberOfChildFiles (juce::File::findFiles);
+        dir.getChildFile ("my own recording.wav").replaceWithText ("keep me");
+        dir.getChildFile ("shelf1-old-idea.wav").replaceWithText ("keep me too");
+        juce::Thread::sleep (5); check (s.save (dir, error), "saved again");
+        check (dir.getNumberOfChildFiles (juce::File::findFiles) == count + 2, "old tapes tidied away, other files left alone", dir.getNumberOfChildFiles (juce::File::findFiles), count + 2);
+
+        Room q; auto& o = q.studio;
+        check (o.open (dir, error), "project opened " + error); q.settle();
+        check (o.decks[0].strip.samples() == s.decks[0].strip.samples() && o.decks[1].strip.samples() == s.decks[1].strip.samples()
+               && o.shelf[0].strip.samples() == s.shelf[0].strip.samples(), "every tape is identical, sample for sample");
+        check (o.decks[1].strip.isLoop() && ! o.decks[0].strip.isLoop() && o.decks[1].nominal == 7.5f && o.spacing == 20 && o.decks[2].semitones == -7
+               && o.decks[0].markA == 1.5 && o.shelf[0].name == s.shelf[0].name && o.shelf[0].notes == s.shelf[0].notes, "settings, names and marks return");
+
+        // A project with a missing tape must fail without disturbing the session.
+        for (auto& f : dir.findChildFiles (juce::File::findFiles, false, "machine2-*.wav")) f.deleteFile();
+        o.decks[0].name = "Still here";
+        check (! o.open (dir, error) && error.contains ("machine2") && o.decks[0].name == "Still here", "missing tape is reported and the session kept: " + error.fromLastOccurrenceOf ("\\", false, false));
+        check (! Studio::writeTape (dir.getChildFile ("b.wav"), Strip::blank (5), 15, error), "blank tape is not exported: " + error);
+        check (Studio::writeTape (dir.getChildFile ("n.wav"), noise, 15, error), "tape exported");
+        Strip back; check (Studio::readAudio (dir.getChildFile ("n.wav"), back, error), "and imported"); near (back.lengthInches(), 15, 0.01, "same length, inches");
+        check (! Studio::readAudio (dir.getChildFile ("my own recording.wav"), back, error), "not audio: " + error);
+    }
+    dir.deleteRecursively();
+
+    // The user's own reference recordings, if present: MP3s in both mono and stereo.
+    for (auto& f : juce::File ("E:\\Claude\\Radiophonic").findChildFiles (juce::File::findFiles, false, "*.mp3"))
+    {
+        if (f.getSize() > 1000000) continue;
+        Strip t; const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        check (Studio::readAudio (f, t, error) && t.lengthInches() > 100, "MP3 imported: " + f.getFileName().substring (0, 30) + ", seconds of sound", t.lengthInches() / 15);
+        std::cout << "      took " << (juce::Time::getMillisecondCounterHiRes() - t0) / 1000 << " s\n";
+    }
+}
+
+int main (int argc, char** argv)
+{
+    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files } };
+    for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
+    std::cout << failures << " failure(s)\n";
+    return failures != 0;
+}
