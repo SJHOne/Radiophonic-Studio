@@ -9,9 +9,9 @@ public:
     void initialise (const juce::String& args) override
     {
         const juce::File dir (args.unquoted());
-        Studio s; MidiMap m (s); s.prepare (48000);
+        Studio s; MidiMap m (s); Rack rack (s); rack.prepare (48000, 480);
         {
-            MainView v (s, m);
+            MainView v (s, m, rack);
             const auto run = [&] (double seconds)
             {
                 std::vector<float> in (480), l (480), r (480); static int64_t clock = 0;
@@ -19,7 +19,7 @@ public:
                 {
                     for (auto& x : in) { const double t = std::fmod ((double) clock++ / 48000, 0.6); x = (float) (0.5 * std::exp (-6 * t) * std::sin (2 * tape::pi * 330 * t)); }
                     const float* ip[] = { in.data() }; float* op[] = { l.data(), r.data() };
-                    s.process (ip, 1, op, 2, 480);
+                    rack.process (ip, 1, op, 2, 480);
                     if (i % 3 == 0) v.refreshNow();
                 }
             };
@@ -35,6 +35,7 @@ public:
             s.setRecord (0, false, why); s.decks[0].transport = 0; run (0.5);
             s.decks[0].markA = 40; s.decks[0].markB = 49; s.copyOut (0, 45); s.decks[0].markA = edits::beforeSound (s.decks[0].strip, 40, 45); s.decks[0].goTo = 43.0; run (0.1);
             s.load (1, s.shelf[0].strip.looped(), "Loop 1", "x"); s.putOnShelf (s.decks[1].strip, "A tape with quite a long name to check", "notes"); run (0.2); s.decks[1].transport = 1; run (1);
+            s.rackNames[0] = "Synthi V"; s.decks[2].source = (int) Source::plugin1; run (0.05);
             shoot ("3 marked.png");
             v.choose (1); shoot ("4 loop.png");
             s.decks[1].transport = 0; run (0.5); v.choose (0); s.setLaced (true, why); s.decks[0].transport = 1; run (1); v.setSize (1120, 760); shoot ("5 laced small.png");

@@ -1,0 +1,96 @@
+#pragma once
+#include "Look.h"
+#include "Rack.h"
+
+/** One plugin slot. */
+class SlotView : public juce::Component
+{
+public:
+    std::function<void (juce::String)> onMessage;
+
+    SlotView (Studio& s, MidiMap& m, Rack& r, int n)
+        : studio (s), rack (r), number (n), level (s, m, "plugin" + juce::String (n + 1) + ".level", "Level", 0.8, percent)
+    {
+        name.setTooltip ("Load, change or remove a VST3 plugin"); name.onClick = [this] { menu(); };
+        open.setButtonText ("Open"); open.setTooltip ("Open the plugin's own window"); open.onClick = [this] { rack.showWindow (number); };
+        const char* sources[] = { "No input", "Input 1", "Input 2", "Machine 1", "Machine 2", "Machine 3", "Plugin 1", "Plugin 2", "Plugin 3" };
+        for (int i = 0; i < 9; ++i) if (i != 6 + n) input.addItem (sources[i], i + 1);
+        input.setTooltip ("Sound sent into the plugin, for effects");
+        input.onChange = [this] { rack.setInput (number, (Source) (input.getSelectedId() - 1)); };
+        for (auto* c : std::initializer_list<juce::Component*> { &name, &open, &input }) { c->setWantsKeyboardFocus (false); addAndMakeVisible (c); }
+        addAndMakeVisible (level);
+        refresh();
+    }
+    void refresh()
+    {
+        level.refresh();
+        name.setButtonText (juce::String (number + 1) + "  " + (rack.isBusy (number) ? "Checking..." : rack.isMissing (number) ? rack.nameOf (number) + " (missing)" : rack.isLoaded (number) ? rack.nameOf (number) : juce::String ("Load a plugin")));
+        name.setEnabled (! rack.isBusy (number));
+        open.setEnabled (rack.isLoaded (number));
+        input.setEnabled (rack.takesAudio (number));
+        input.setSelectedId ((int) rack.getInput (number) + 1, juce::dontSendNotification);
+        repaint (meter);
+    }
+    void paint (juce::Graphics& g) override { drawMeter (g, meter.toFloat(), studio.rackMeter[(size_t) number], true); }
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        level.setBounds (r.removeFromRight (54).withHeight (62));
+        name.setBounds (r.removeFromTop (28).reduced (1));
+        meter = r.removeFromBottom (10).reduced (2, 1);
+        auto row = r.removeFromTop (27);
+        open.setBounds (row.removeFromLeft (60).reduced (1)); input.setBounds (row.reduced (1));
+    }
+
+private:
+    void load (const juce::PluginDescription& d) { say ("Loading " + d.name + "..."); juce::Timer::callAfterDelay (50, [safe = SafePointer<SlotView> (this), d] { if (safe != nullptr) safe->rack.load (safe->number, d, safe->finished()); }); }
+    void load (const juce::File& f) { say ("Checking " + f.getFileNameWithoutExtension() + ". The first time takes a few seconds."); rack.load (number, f, finished()); }
+    std::function<void (bool, juce::String)> finished()
+    {
+        return [safe = SafePointer<SlotView> (this)] (bool ok, juce::String text)
+        {
+            if (safe == nullptr) return;
+            auto& r = safe->rack; const int n = safe->number;
+            if (ok && r.isInstrument (n) && r.getKeys() < 0 && safe->keysFree && safe->keysFree()) { r.setKeys (n); text << ". The MIDI keyboard now plays it"; }
+            safe->say (text);
+            if (ok) r.showWindow (n);
+        };
+    }
+    void say (const juce::String& t) { if (onMessage) onMessage (t); }
+    void menu()
+    {
+        juce::PopupMenu p;
+        if (rack.isLoaded (number) || rack.isMissing (number)) { p.addItem ("Remove " + rack.nameOf (number), [this] { const auto n = rack.nameOf (number); rack.remove (number); say (n + " removed. The menu can bring it back."); }); }
+        if (const auto was = rack.removedName (number); was.isNotEmpty())
+            p.addItem ("Bring back " + was, [this, was] { say (rack.bringBack (number) ? was + " is back" : was + " could not be loaded"); });
+        if (p.getNumItems() > 0) p.addSeparator();
+
+        auto known = rack.known;
+        std::sort (known.begin(), known.end(), [] (auto& a, auto& b) { return a.name.compareIgnoreCase (b.name) < 0; });
+        if (! known.empty()) p.addSectionHeader ("Used before");
+        for (auto& d : known) p.addItem (d.name + (d.isInstrument ? "" : "  (effect)"), [this, d] { juce::File f (d.fileOrIdentifier); if (d.lastFileModTime == f.getLastModificationTime()) load (d); else load (f); });
+        p.addSectionHeader ("Installed VST3");
+        std::map<juce::String, juce::PopupMenu> folders; juce::PopupMenu loose;
+        for (auto& path : rack.findFiles())
+        {
+            const juce::File f (path);
+            auto folder = f.getParentDirectory();
+            while (folder.getParentDirectory().getFileName() != "VST3" && folder.getFileName() != "VST3" && folder.getParentDirectory() != folder) folder = folder.getParentDirectory();
+            auto& to = folder.getFileName() == "VST3" || folder.getParentDirectory() == folder ? loose : folders[folder.getFileName()];
+            to.addItem (f.getFileNameWithoutExtension(), [this, f] { load (f); });
+        }
+        for (auto& [n, m] : folders) p.addSubMenu (n, m);
+        if (loose.getNumItems() > 0) p.addSubMenu ("Others", loose);
+        p.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (name));
+    }
+
+public:
+    std::function<bool()> keysFree;                      // the keyboard is not playing a tape machine
+
+private:
+    Studio& studio; Rack& rack; const int number;
+    Knob level;
+    juce::TextButton name, open;
+    juce::ComboBox input;
+    juce::Rectangle<int> meter;
+};

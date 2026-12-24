@@ -3,9 +3,9 @@
 A software version of the BBC Radiophonic Workshop's 1963-68 tape rooms.
 Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 
-**State:** phases 0 to 2. The tape bench app works. The VST3 plugin is still an empty shell.
+**State:** phases 0 to 3. The tape bench app works and can use VST3 plugins. Our own VST3 plugin is still an empty shell.
 
-Run `build\full\RadiophonicStudioApp_artefacts\Release\Radiophonic Studio.exe`
+Double-click `Radiophonic Studio.bat` to run it.
 
 ## First session
 1. Machine 1 is set to **Input 1**. Press **REC**, make a sound, press **STOP**. Its replay is muted
@@ -23,6 +23,18 @@ Run `build\full\RadiophonicStudioApp_artefacts\Release\Radiophonic Studio.exe`
 ## Keys
 Space play/stop, R record, 1-3 choose machine, A and B mark, Q A to silence, N set B one note after A,
 Enter play from A, C copy, X cut out, L loop, D dub at speed, J join on, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S save.
+
+## Plugins
+Three slots at the lower right hold VST3 instruments or effects.
+1. Press **Load a plugin** and choose one. The first time, it is tried in a separate process, so a faulty plugin
+   cannot take the app down. Loading an instrument also points the MIDI keyboard at it, if the keyboard was off.
+2. To record it, choose it in a tape machine's source menu and press **REC**. You hear the plugin itself through its
+   **Level** knob; the tape is muted while recording unless **Hear rec** is ticked.
+3. For an effect, choose what goes into it: an input, a tape machine or another plugin. Then record the effect on
+   another machine. A machine reaches an effect one audio block late (about 5 ms at 256 samples).
+
+Plugins and their settings are saved with the project. If one is missing when a project opens, its settings are
+kept. Plugins are heard and recorded in mono. MIDI knobs not tied to the bench go to the plugin being played.
 
 ## Tape sound
 The knobs along the top set the character of every machine. Double-click one for its standard setting.
@@ -43,6 +55,7 @@ part of the recording. There is no autosave.
 - `dsp/` tape engine, plain C++17, no JUCE: `Pages.h`, `Strip.h` (tape and splicing), `Resample.h` (speed, head losses),
   `Sound.h` (equalisation, saturation, hiss), `Bench.h` (up to three machines on one tape)
 - `studio/` three machines, shelf, edits, undo and files, with no interface; shared with the plugin later
+- `host/` the plugin rack, app only
 - `ui/` the bench; `app/` audio, MIDI and window; `plugin/` VST3 shell
 - `tests/` engine, workflow and interface tests, window snapshots, audio demo
 
@@ -58,4 +71,5 @@ To check the audio interface, playing only silence and keeping nothing:
 ## Rules for using the engine
 - One control thread loads tapes, takes snapshots and calls `Bench::service()` about every 50 ms.
 - The audio thread only calls `process()` and `setPosition()`.
+- In the app, `Rack` runs the plugins and then `Studio`; it holds a slot's lock while its plugin runs.
 - A loaded tape waits until recording stops before it is swapped in.

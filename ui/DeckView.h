@@ -38,11 +38,12 @@ public:
         nominal.onChange = [this] { deck.nominal = nominal.getSelectedId() == 1 ? 7.5f : 15.0f; studio.changedSinceSave = true; };
         source.addItem ("No source", 1); source.addItem ("Input 1", 2); source.addItem ("Input 2", 3);
         for (int i = 0; i < 3; ++i) if (i != number) source.addItem ("Machine " + juce::String (i + 1), 4 + i);
+        for (int i = 0; i < 3; ++i) source.addItem ("Plugin " + juce::String (i + 1), 7 + i);
         source.setTooltip ("What this machine records");
         source.onChange = [this] { deck.source = source.getSelectedId() - 1; studio.changedSinceSave = true; };
         erase.setButtonText ("Erase"); erase.setTooltip ("Erase old sound while recording. Turn off to add sound on sound.");
         erase.onClick = [this] { deck.erase = erase.getToggleState(); studio.changedSinceSave = true; };
-        hear.setButtonText ("Hear rec"); hear.setTooltip ("Hear the replay head while recording from an input. Use headphones, or the loudspeakers may howl.");
+        hear.setButtonText ("Hear rec"); hear.setTooltip ("Hear the replay head while recording from an input or plugin. With a microphone use headphones, or the loudspeakers may howl.");
         hear.onClick = [this] { deck.hearInput = hear.getToggleState(); };
         for (auto* c : std::initializer_list<juce::Component*> { &nominal, &source, &erase, &hear }) { c->setWantsKeyboardFocus (false); addAndMakeVisible (c); }
         refresh();
@@ -76,6 +77,8 @@ public:
         record.setToggleState (deck.record, juce::dontSendNotification);
         nominal.setSelectedId (driver().nominal < 11 ? 1 : 2, juce::dontSendNotification);
         nominal.setEnabled (! other); speed.setEnabled (! other); speed.slider.setEnabled (! other);
+        for (int i = 0; i < 3; ++i)
+            if (const auto& n = studio.rackNames[(size_t) i]; n != shownPlugins[(size_t) i]) { shownPlugins[(size_t) i] = n; source.changeItemText (7 + i, n.isEmpty() ? "Plugin " + juce::String (i + 1) : juce::String (i + 1) + ": " + n); if (deck.source == 6 + i) source.setSelectedId (0, juce::dontSendNotification); }
         source.setSelectedId (deck.source + 1, juce::dontSendNotification);
         erase.setToggleState (deck.erase, juce::dontSendNotification);
         hear.setToggleState (deck.hearInput, juce::dontSendNotification);
@@ -205,6 +208,7 @@ private:
     Knob speed, input, level, echo;
     juce::TextButton toStart, back, reverse, stop, play, on, record;
     juce::ComboBox nominal, source;
+    std::array<juce::String, 3> shownPlugins;
     juce::ToggleButton erase, hear;
     juce::Rectangle<float> reels, meterIn, meterOut;
     double angle = 0; float lastAngle = 0; int holding = -1;

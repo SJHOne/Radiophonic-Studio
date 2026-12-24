@@ -1,6 +1,7 @@
 #pragma once
 #include "DeckView.h"
 #include "EditBlock.h"
+#include "RackView.h"
 
 /** The whole bench. Knows nothing of audio devices, so it can be drawn and tested without them. */
 class MainView : public juce::Component, public juce::FileDragAndDropTarget, private juce::ListBoxModel, private juce::Timer
@@ -11,7 +12,7 @@ public:
     juce::File project;
     juce::String deviceNote;                             // shown when no message is
 
-    MainView (Studio& s, MidiMap& m) : studio (s), midi (m), block (s),
+    MainView (Studio& s, MidiMap& m, Rack& r) : studio (s), midi (m), rack (r), block (s),
         spacing (s, m, "spacing", "Spacing", 12, [] (double v) { return juce::String (v, 1) + " in"; }),
         hiss (s, m, "hiss", "Hiss", -62, [] (double v) { return v <= -90 ? juce::String ("off") : juce::String (v, 0) + " dB"; }),
         saturation (s, m, "saturation", "Saturation", 1, percent),
@@ -26,6 +27,13 @@ public:
             d->onSelect = [this, i] { choose (i); };
             d->onMessage = [this] (juce::String t) { say (t); };
             addAndMakeVisible (d);
+        }
+        for (int i = 0; i < Rack::slots; ++i)
+        {
+            auto* v = plugins.add (new SlotView (s, m, r, i));
+            v->onMessage = [this] (juce::String t) { say (t); };
+            v->keysFree = [this] { return midi.keysDeck < 0; };
+            addAndMakeVisible (v);
         }
         addAndMakeVisible (block);
         for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) addAndMakeVisible (k);
@@ -48,10 +56,11 @@ public:
         for (auto id : { juce::ToggleButton::textColourId, juce::ToggleButton::tickColourId, juce::ToggleButton::tickDisabledColourId }) { lace.setColour (id, colours::cream); sound.setColour (id, colours::cream); }
 
         keys.addItem ("Keyboard off", 1);
-        for (int i = 0; i < 3; ++i) keys.addItem ("Keys play " + juce::String (i + 1), i + 2);
-        keys.setTooltip ("MIDI keys set this machine's speed in semitones and play from mark A. Middle C is the recorded pitch.");
+        for (int i = 0; i < 3; ++i) keys.addItem ("Keys play machine " + juce::String (i + 1), i + 2);
+        for (int i = 0; i < Rack::slots; ++i) keys.addItem ("Keys play plugin " + juce::String (i + 1), i + 5);
+        keys.setTooltip ("What the MIDI keyboard plays. A tape machine changes speed in semitones and plays from mark A; middle C is the recorded pitch.");
         keys.setSelectedId (1, juce::dontSendNotification);
-        keys.onChange = [this] { midi.keysDeck = keys.getSelectedId() - 2; };
+        keys.onChange = [this] { const int k = keys.getSelectedId(); midi.keysDeck = k < 5 ? k - 2 : -1; rack.setKeys (k < 5 ? -1 : k - 5); };
         keys.setWantsKeyboardFocus (false); addAndMakeVisible (keys);
 
         // Editing.
@@ -137,9 +146,10 @@ public:
     {
         g.fillAll (colours::room);
         g.setColour (colours::bench); g.fillRect (benchArea);
-        g.setColour (colours::panel); g.fillRoundedRectangle (editArea.toFloat(), 6); g.fillRoundedRectangle (shelfArea.toFloat(), 6);
+        g.setColour (colours::panel); g.fillRoundedRectangle (editArea.toFloat(), 6); g.fillRoundedRectangle (shelfArea.toFloat(), 6); g.fillRoundedRectangle (rackArea.toFloat(), 6);
         g.fillRoundedRectangle (knobArea.toFloat(), 6);
         g.setColour (colours::ink); g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.drawText ("PLUGINS", rackArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
         g.drawText ("TAPE SHELF", shelfArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
 
         const auto& d = studio.decks[(size_t) deckNow()];
@@ -175,6 +185,9 @@ public:
         statusArea = r.removeFromBottom (20); r.removeFromBottom (4);
 
         shelfArea = r.removeFromRight (250); r.removeFromRight (8);
+        rackArea = shelfArea.removeFromBottom (244); shelfArea.removeFromBottom (8);
+        auto q = rackArea.reduced (8); q.removeFromTop (20);
+        for (auto* v : plugins) { v->setBounds (q.removeFromTop (66)); q.removeFromTop (4); }
         auto s = shelfArea.reduced (8); s.removeFromTop (20);
         auto buttons = s.removeFromBottom (60); s.removeFromBottom (4);
         list.setBounds (s);
@@ -227,8 +240,10 @@ public:
 private:
     void timerCallback() override
     {
-        studio.tick();
+        studio.tick(); rack.tick(); rack.setTempo (tempo());
         for (auto* d : decks) d->refresh();
+        for (auto* v : plugins) v->refresh();
+        keys.setSelectedId (rack.getKeys() >= 0 ? rack.getKeys() + 5 : midi.keysDeck + 2, juce::dontSendNotification);
         for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) k->refresh();
         block.refresh();
         lace.setToggleState (studio.laced, juce::dontSendNotification); sound.setToggleState (studio.tapeSound, juce::dontSendNotification);
@@ -252,11 +267,11 @@ private:
     int deckNow() const { return studio.laced ? 0 : selected; }
     double angle() const { return angleBox.getSelectedId(); }
     double first() const { const auto& d = studio.decks[(size_t) deckNow()]; return juce::jmin (d.markA, d.markB); }
+    double tempo() const { const double t = bpm.getText().getDoubleValue(); return juce::jlimit (20.0, 400.0, t > 0 ? t : 120.0); }
     double noteInches() const
     {
         const double beats[] = { 4, 2, 1, 0.5, 0.25, 2.0 / 3, 1.0 / 3 };
-        const double tempo = juce::jlimit (20.0, 400.0, bpm.getText().getDoubleValue() > 0 ? bpm.getText().getDoubleValue() : 120.0);
-        return beats[juce::jlimit (0, 6, noteBox.getSelectedId() - 1)] * 60 / tempo * studio.decks[(size_t) deckNow()].ips();
+        return beats[juce::jlimit (0, 6, noteBox.getSelectedId() - 1)] * 60 / tempo() * studio.decks[(size_t) deckNow()].ips();
     }
     void mark (bool a) { auto& d = studio.decks[(size_t) deckNow()]; (a ? d.markA : d.markB) = block.head(); }
     void snap()
@@ -302,7 +317,8 @@ private:
             const auto f = c.getResult(); juce::String error;
             if (f == juce::File()) return;
             if (! studio.open (f, error)) { say (error); return; }
-            project = f; choose (0); say ("Opened " + f.getFileName()); changed();
+            if (rack.getKeys() >= 0) midi.keysDeck = -1;
+            project = f; choose (0); say (rack.problem.isNotEmpty() ? rack.problem : "Opened " + f.getFileName()); changed();
         });
     }
     void importFiles()
@@ -399,7 +415,8 @@ private:
     }
 
     Look look;
-    Studio& studio; MidiMap& midi;
+    Studio& studio; MidiMap& midi; Rack& rack;
+    juce::OwnedArray<SlotView> plugins;
     juce::OwnedArray<DeckView> decks;
     EditBlock block;
     Knob spacing, hiss, saturation, wow, flutter, master;
@@ -411,7 +428,7 @@ private:
     juce::TooltipWindow tips { this, 600 };
     std::unique_ptr<juce::FileChooser> chooser;
     juce::ThreadPool jobs { juce::ThreadPoolOptions{}.withNumberOfThreads (2) };
-    juce::Rectangle<int> benchArea, editArea, shelfArea, infoArea, statusArea, meterArea, knobArea;
+    juce::Rectangle<int> benchArea, editArea, shelfArea, rackArea, infoArea, statusArea, meterArea, knobArea;
     juce::String message; juce::File masterFile;
     int selected = 0, messageAge = 0; size_t shelfCount = 0; bool wasChanged = false, dropping = false;
 };

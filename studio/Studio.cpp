@@ -12,6 +12,7 @@ Studio::Studio()
         controls[id + "level"] = { &d.level, 0, 1, label + "replay level" };
         controls[id + "echo"]  = { &d.echo, 0, 1.3f, label + "echo feedback" };
     }
+    for (int i = 0; i < 3; ++i) controls["plugin" + juce::String (i + 1) + ".level"] = { &rackLevel[(size_t) i], 0, 1, "Plugin " + juce::String (i + 1) + " monitor level" };
     controls["spacing"] = { &spacing, 6, 40, "Distance between machines" };
     controls["master"] = { &master, 0, 1, "Monitor level" };
     controls["hiss"] = { &hiss, -90, -30, "Hiss (fully down is off)" };
@@ -28,6 +29,8 @@ void Studio::reset()
     laced = false;
     shelf.clear();
     lastRemoved.reset();
+    for (auto& l : rackLevel) l = 0.8f;
+    if (onReset) onReset();
     for (int i = 0; i < 3; ++i)
     {
         auto& d = decks[(size_t) i];
@@ -126,7 +129,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
     const juce::ScopedNoDenormals noDenormals;
     const bool isLaced = laced;
     const float fade = 1.0f - std::exp (-1.0f / (0.01f * (float) rate));
-    std::array<float, 3> inPeak {}, outPeak {};
+    std::array<float, 3> inPeak {}, outPeak {}, rackPeak {};
     float masterPeak = 0;
 
     for (int start = 0; start < numSamples; start += chunk)
@@ -142,8 +145,9 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             const float* from = nullptr;
             if (src == Source::input1 && numIn > 0 && in[0] != nullptr) from = in[0] + start;
             else if (src == Source::input2 && numIn > 1 && in[1] != nullptr) from = in[1] + start;
+            else if (src >= Source::plugin1) { if (const auto* p = rackAudio[(size_t) src - (size_t) Source::plugin1]) from = p + start; }
             else if (src >= Source::machine1 && (size_t) src - (size_t) Source::machine1 != m) from = heard[(size_t) src - (size_t) Source::machine1].data();
-            live[m] = src == Source::input1 || src == Source::input2;
+            live[m] = src == Source::input1 || src == Source::input2 || src >= Source::plugin1;
             for (int i = 0; i < n; ++i)
             {
                 const float x = from != nullptr ? gain * from[i] : 0.0f;
@@ -175,7 +179,10 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             }
         }
 
-        // Monitor. While recording from a microphone the replay is kept off the loudspeakers, to avoid howl.
+        for (size_t m = 0; m < 3; ++m) if (replayOut[m] != nullptr) std::copy_n (heard[m].data(), n, replayOut[m] + start);
+
+        // Monitor. While recording from a microphone the replay is kept off the loudspeakers, to avoid howl;
+        // from a plugin, because the plugin itself is already heard.
         std::array<float, 3> target {};
         for (size_t m = 0; m < 3; ++m)
         {
@@ -195,6 +202,14 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
                 outPeak[m] = juce::jmax (outPeak[m], std::abs (x));
                 sum += x;
             }
+            for (size_t k = 0; k < 3; ++k)
+            {
+                rackHearing[k] += fade * (rackLevel[k] - rackHearing[k]);
+                if (rackAudio[k] == nullptr) continue;
+                const float x = rackHearing[k] * rackAudio[k][start + i];
+                rackPeak[k] = juce::jmax (rackPeak[k], std::abs (x));
+                sum += x;
+            }
             masterNow += fade * (master - masterNow);
             mix[(size_t) i] = overload (sum * masterNow, 0.98f);
             masterPeak = juce::jmax (masterPeak, std::abs (mix[(size_t) i]));
@@ -212,7 +227,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
 
     const auto hold = [&] (std::atomic<float>& meter, float peak)
     { meter = juce::jmax (peak, meter.load() * std::exp (-(float) numSamples / (0.35f * (float) rate))); };
-    for (size_t m = 0; m < 3; ++m) { hold (decks[m].inputMeter, inPeak[m]); hold (decks[m].outputMeter, outPeak[m]); }
+    for (size_t m = 0; m < 3; ++m) { hold (decks[m].inputMeter, inPeak[m]); hold (decks[m].outputMeter, outPeak[m]); hold (rackMeter[m], rackPeak[m]); }
     hold (masterMeter, masterPeak);
 }
 
@@ -637,6 +652,7 @@ bool Studio::save (const juce::File& folder, juce::String& error)
         e->setAttribute ("name", t.name); e->setAttribute ("notes", t.notes);
         if (! writeStrip (folder, *e, "shelf" + juce::String (++n) + "-" + stamp + ".wav", t.strip, error)) return false;
     }
+    if (onSave) onSave (xml);
     if (! xml.writeTo (folder.getChildFile ("project.xml"))) { error = "Could not write the project file."; return false; }
 
     // Only now remove tapes left by earlier saves of this project, recognised by our own naming.
@@ -678,7 +694,7 @@ bool Studio::open (const juce::File& folder, juce::String& error)
     {
         auto& d = decks[i];
         d.name = e->getStringAttribute ("name"); d.nominal = e->getDoubleAttribute ("nominal", 15) < 11 ? 7.5f : 15.0f;
-        d.source = juce::jlimit (0, 5, e->getIntAttribute ("source"));
+        d.source = juce::jlimit (0, (int) Source::plugin3, e->getIntAttribute ("source"));
         d.erase = e->getBoolAttribute ("erase", true); d.hearInput = e->getBoolAttribute ("hearInput");
         put (d, machines[i]);
         d.markA = juce::jlimit (0.0, d.strip.lengthInches(), e->getDoubleAttribute ("markA"));
@@ -687,6 +703,7 @@ bool Studio::open (const juce::File& folder, juce::String& error)
     }
     tapeSound = xml->getBoolAttribute ("tapeSound", true);
     laced = xml->getBoolAttribute ("laced");
+    if (onOpen) onOpen (*xml);
     changedSinceSave = false;
     return true;
 }

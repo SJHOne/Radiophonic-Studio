@@ -41,6 +41,12 @@ if(RS_BUILD_JUCE)
   target_include_directories(studio INTERFACE studio)
   target_link_libraries(studio INTERFACE radiophonic_dsp juce::juce_audio_formats juce::juce_events)
 
+  # VST3 plugin slots beside the tape machines. App only.
+  add_library(rack INTERFACE)
+  target_include_directories(rack INTERFACE host)
+  target_compile_definitions(rack INTERFACE JUCE_PLUGINHOST_VST3=1)
+  target_link_libraries(rack INTERFACE studio juce::juce_audio_utils)
+
   juce_add_console_app(studio_tests PRODUCT_NAME "studio_tests")
   target_sources(studio_tests PRIVATE tests/studio_tests.cpp)
   target_compile_definitions(studio_tests PRIVATE ${RS_COMMON_DEFS})
@@ -59,7 +65,7 @@ if(RS_BUILD_JUCE)
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:RadiophonicStudioApp,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:RadiophonicStudioApp,JUCE_VERSION>")
   target_include_directories(RadiophonicStudioApp PRIVATE ui)
-  target_link_libraries(RadiophonicStudioApp PRIVATE studio juce::juce_audio_utils
+  target_link_libraries(RadiophonicStudioApp PRIVATE rack
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
   juce_add_plugin(RadiophonicStudio
@@ -82,15 +88,33 @@ if(RS_BUILD_JUCE)
   target_sources(ui_snapshot PRIVATE tests/ui_snapshot.cpp)
   target_include_directories(ui_snapshot PRIVATE ui)
   target_compile_definitions(ui_snapshot PRIVATE ${RS_COMMON_DEFS})
-  target_link_libraries(ui_snapshot PRIVATE studio juce::juce_audio_utils juce::juce_recommended_config_flags)
+  target_link_libraries(ui_snapshot PRIVATE rack juce::juce_recommended_config_flags)
 
   # Presses the real buttons and keys, with no audio device.
   juce_add_gui_app(ui_test PRODUCT_NAME "ui_test")
   target_sources(ui_test PRIVATE tests/ui_test.cpp)
   target_include_directories(ui_test PRIVATE ui)
   target_compile_definitions(ui_test PRIVATE ${RS_COMMON_DEFS})
-  target_link_libraries(ui_test PRIVATE studio juce::juce_audio_utils juce::juce_recommended_config_flags)
+  target_link_libraries(ui_test PRIVATE rack juce::juce_recommended_config_flags)
   add_test(NAME ui COMMAND ui_test "${CMAKE_BINARY_DIR}/ui_test.txt")
+
+  # A tiny synth that can be told to misbehave, and the plugin rack's tests.
+  juce_add_plugin(TestSynth PRODUCT_NAME "Test Synth" COMPANY_NAME "Radiophonic Studio Project"
+    BUNDLE_ID "local.radiophonicstudio.testsynth" PLUGIN_MANUFACTURER_CODE Rsto PLUGIN_CODE Rtst
+    FORMATS VST3 IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE COPY_PLUGIN_AFTER_BUILD FALSE)
+  target_sources(TestSynth PRIVATE tests/fixture/TestSynth.cpp)
+  target_compile_definitions(TestSynth PUBLIC ${RS_COMMON_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(TestSynth PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+  juce_add_console_app(rack_tests PRODUCT_NAME "rack_tests")
+  target_sources(rack_tests PRIVATE tests/rack_tests.cpp)
+  target_compile_definitions(rack_tests PRIVATE ${RS_COMMON_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
+  target_link_libraries(rack_tests PRIVATE rack juce::juce_recommended_config_flags)
+  add_dependencies(rack_tests TestSynth_VST3 RadiophonicStudio_VST3 RadiophonicStudioApp)
+  get_target_property(TEST_SYNTH TestSynth_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
+  get_target_property(SHELL_PLUGIN RadiophonicStudio_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
+  foreach(group check session project effect)
+    add_test(NAME rack_${group} COMMAND rack_tests ${group} $<TARGET_FILE:RadiophonicStudioApp> "${TEST_SYNTH}" "${SHELL_PLUGIN}")
+  endforeach()
 
   # Lists audio drivers and MIDI inputs without opening any of them.
   juce_add_console_app(list_devices PRODUCT_NAME "list_devices")

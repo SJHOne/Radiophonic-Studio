@@ -4,7 +4,7 @@
 class Devices : private juce::AudioIODeviceCallback, private juce::MidiInputCallback
 {
 public:
-    Devices (Studio& s, MidiMap& m, juce::PropertiesFile& p) : studio (s), midi (m), settings (p)
+    Devices (Studio& s, MidiMap& m, Rack& r, juce::PropertiesFile& p) : studio (s), midi (m), rack (r), settings (p)
     {
         const auto saved = settings.getXmlValue ("audio");
         juce::String error;
@@ -57,20 +57,21 @@ private:
         }
         return false;
     }
-    void audioDeviceAboutToStart (juce::AudioIODevice* d) override { studio.stopMaster(); studio.prepare (d->getCurrentSampleRate()); }
+    void audioDeviceAboutToStart (juce::AudioIODevice* d) override { studio.stopMaster(); rack.prepare (d->getCurrentSampleRate(), d->getCurrentBufferSizeSamples()); }
     void audioDeviceStopped() override {}
     void audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int n, const juce::AudioIODeviceCallbackContext&) override
     {
-        studio.process (in, numIn, out, numOut, n);
+        rack.process (in, numIn, out, numOut, n);
         ++blocks;
     }
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
     {
+        if (! midi.takes (m)) rack.midiIn (m);           // straight to the plugin being played, with no delay
         if (m.isController() || m.isNoteOnOrOff())
             juce::MessageManager::callAsync ([this, m, ok = alive] { if (*ok) midi.handle (m); });
     }
 
-    Studio& studio; MidiMap& midi; juce::PropertiesFile& settings;
+    Studio& studio; MidiMap& midi; Rack& rack; juce::PropertiesFile& settings;
     juce::String problem;
     std::shared_ptr<bool> alive = std::make_shared<bool> (true);         // message thread only
 };
@@ -80,15 +81,15 @@ class StudioApp : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override    { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override          { return false; }
+    bool moreThanOneInstanceAllowed() override          { return getCommandLineParameters().contains ("--check-plugin"); }
 
     /** --check-audio <file>: opens the default interface for two seconds, writes a report, and quits.
         Plays only silence, keeps no sound and changes no settings. */
     void checkAudio (const juce::File& report)
     {
         blank = std::make_unique<juce::PropertiesFile> (juce::File::createTempFile (".settings"), juce::PropertiesFile::Options{});
-        studio = std::make_unique<Studio>(); midi = std::make_unique<MidiMap> (*studio);
-        devices = std::make_unique<Devices> (*studio, *midi, *blank);
+        studio = std::make_unique<Studio>(); midi = std::make_unique<MidiMap> (*studio); rack = std::make_unique<Rack> (*studio);
+        devices = std::make_unique<Devices> (*studio, *midi, *rack, *blank);
         devices->keepSettings = false;
         juce::Timer::callAfterDelay (2000, [this, report]
         {
@@ -105,24 +106,31 @@ public:
 
     void initialise (const juce::String& args) override
     {
+        if (const auto a = getCommandLineParameterArray(); a.size() == 3 && a[0] == "--check-plugin")
+        {
+            juce::MessageManager::callAsync ([a] { Rack::checkPluginAndExit (a[1], juce::File (a[2])); });
+            return;
+        }
         if (args.startsWith ("--check-audio ")) { checkAudio (juce::File (args.fromFirstOccurrenceOf (" ", false, false).unquoted())); return; }
         juce::PropertiesFile::Options o;
         o.applicationName = getApplicationName(); o.folderName = "Radiophonic Studio"; o.filenameSuffix = ".settings"; o.osxLibrarySubFolder = "Application Support";
         properties.setStorageParameters (o);
         auto& p = *properties.getUserSettings();
         studio = std::make_unique<Studio>();
-        midi = std::make_unique<MidiMap> (*studio);
+        midi = std::make_unique<MidiMap> (*studio); rack = std::make_unique<Rack> (*studio);
         midi->fromText (p.getValue ("midi"));
+        if (const auto x = p.getXmlValue ("plugins")) rack->knownFromXml (*x);
+        rack->onKnown = [this] { properties.getUserSettings()->setValue ("plugins", rack->knownToXml().get()); };
         midi->onLearned = [this] { properties.getUserSettings()->setValue ("midi", midi->toText()); window->view->say ("MIDI knob tied"); };
-        devices = std::make_unique<Devices> (*studio, *midi, p);
+        devices = std::make_unique<Devices> (*studio, *midi, *rack, p);
         window = std::make_unique<Window> (*this);
     }
     void shutdown() override
     {
-        if (window == nullptr) { devices.reset(); midi.reset(); studio.reset(); return; }
+        if (window == nullptr) { devices.reset(); rack.reset(); midi.reset(); studio.reset(); return; }
         properties.getUserSettings()->setValue ("window", window->getWindowStateAsString());
         properties.getUserSettings()->setValue ("midi", midi->toText());
-        devices.reset(); window.reset(); midi.reset(); studio.reset();
+        devices.reset(); window.reset(); rack.reset(); midi.reset(); studio.reset();
         properties.saveIfNeeded();
     }
     void systemRequestedQuit() override { window->view->ifSaved ([] { quit(); }); }
@@ -133,7 +141,7 @@ private:
         explicit Window (StudioApp& a) : DocumentWindow (JUCE_APPLICATION_NAME_STRING, colours::room, allButtons)
         {
             setUsingNativeTitleBar (true);
-            view = new MainView (*a.studio, *a.midi);
+            view = new MainView (*a.studio, *a.midi, *a.rack);
             view->deviceNote = a.devices->describe();
             view->onAudioSettings = [this, &a] { showAudio (a); };
             view->onTitle = [this, &a]
@@ -171,7 +179,7 @@ private:
 
     juce::ApplicationProperties properties;
     std::unique_ptr<juce::PropertiesFile> blank;
-    std::unique_ptr<Studio> studio; std::unique_ptr<MidiMap> midi; std::unique_ptr<Devices> devices; std::unique_ptr<Window> window;
+    std::unique_ptr<Studio> studio; std::unique_ptr<MidiMap> midi; std::unique_ptr<Rack> rack; std::unique_ptr<Devices> devices; std::unique_ptr<Window> window;
 };
 
 START_JUCE_APPLICATION (StudioApp)

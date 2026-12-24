@@ -8,8 +8,8 @@ public:
     const juce::String getApplicationVersion() override { return "1"; }
     void initialise (const juce::String& args) override
     {
-        report = juce::File (args.unquoted()); s.prepare (48000);
-        v = std::make_unique<MainView> (s, m);
+        report = juce::File (args.unquoted()); r.prepare (48000, 480);
+        v = std::make_unique<MainView> (s, m, r);
         v->addToDesktop (0); v->setVisible (false);
         script(); startTimer (60);
     }
@@ -32,7 +32,7 @@ private:
         {
             for (auto& x : in) { const double t = (double) clock++ / 48000 - 0.8; x = t < 0 ? 0.0f : (float) (0.5 * std::exp (-5 * t) * std::sin (2 * tape::pi * 330 * t)); }
             const float* ip[] = { in.data() }; float* op[] = { l.data(), r.data() };
-            s.process (ip, 1, op, 2, 480);
+            this->r.process (ip, 1, op, 2, 480);
             if (i % 3 == 0) v->refreshNow();
         }
     }
@@ -98,6 +98,20 @@ private:
             m.handle (juce::MidiMessage::noteOff (1, 67)); check (d.transport == 0, "and stops on release"); m.keysDeck = -1; d.semitones = 0;
         });
 
+        // The keyboard plays either a machine or a plugin, never both.
+        step ([&]
+        {
+            juce::ComboBox* keys = nullptr;
+            for (auto* c : v->getChildren()) if (auto* b = dynamic_cast<juce::ComboBox*> (c); b != nullptr && b->indexOfItemId (7) >= 0 && b->getItemText (0) == "Keyboard off") keys = b;
+            check (keys != nullptr, "keyboard menu"); if (keys == nullptr) return;
+            keys->setSelectedId (6, juce::sendNotificationSync); check (r.getKeys() == 1 && m.keysDeck == -1, "keys play plugin 2");
+            v->refreshNow(); check (keys->getSelectedId() == 6, "and the menu shows it");
+            keys->setSelectedId (3, juce::sendNotificationSync); check (r.getKeys() == -1 && m.keysDeck == 1, "keys play machine 2");
+            keys->setSelectedId (1, juce::sendNotificationSync); check (r.getKeys() == -1 && m.keysDeck == -1, "keyboard off");
+            m.map[128 + 21] = "hiss"; m.fromText (m.toText());
+            check (m.takes (juce::MidiMessage::controllerEvent (1, 21, 5)) && ! m.takes (juce::MidiMessage::controllerEvent (1, 1, 5)), "only knobs tied to the bench are kept from plugins");
+        });
+
         // Import a file dropped on the window; a bad one must only be reported.
         step ([&]
         {
@@ -122,7 +136,7 @@ private:
         setApplicationReturnValue (failures != 0); quit();
     }
 
-    Studio s; MidiMap m { s }; std::unique_ptr<MainView> v;
+    Studio s; MidiMap m { s }; Rack r { s }; std::unique_ptr<MainView> v;
     std::vector<std::function<void()>> steps; std::function<bool()> waiting;
     size_t next = 0, count = 0; int failures = 0, patience = 0; int64_t clock = 0;
     juce::String log; juce::File report, wav, bad;

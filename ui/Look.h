@@ -99,7 +99,7 @@ public:
             if (learning.isNotEmpty())
             {
                 forget (learning);
-                map[key] = learning; learning.clear();
+                map[key] = learning; learning.clear(); publish();
                 if (onLearned) onLearned();
             }
             if (const auto at = map.find (key); at != map.end())
@@ -125,6 +125,7 @@ public:
     void forget (const juce::String& id)
     {
         for (auto i = map.begin(); i != map.end();) i = i->second == id ? map.erase (i) : std::next (i);
+        publish();
     }
     bool isMapped (const juce::String& id) const { return std::any_of (map.begin(), map.end(), [&] (auto& e) { return e.second == id; }); }
     juce::String toText() const { juce::StringArray a; for (auto& [k, v] : map) a.add (juce::String (k) + "=" + v); return a.joinIntoString (";"); }
@@ -133,9 +134,14 @@ public:
         map.clear();
         for (auto& e : juce::StringArray::fromTokens (t, ";", ""))
             if (e.contains ("=")) map[e.upToFirstOccurrenceOf ("=", false, false).getIntValue()] = e.fromFirstOccurrenceOf ("=", false, false);
+        publish();
     }
+    /** Any thread: is this a controller tied to one of our knobs, and so not for plugins? */
+    bool takes (const juce::MidiMessage& m) const { return m.isController() && taken[(size_t) (m.getChannel() * 128 + m.getControllerNumber())]; }
 
 private:
+    void publish() { for (size_t i = 0; i < taken.size(); ++i) taken[i] = map.count ((int) i) > 0; }
+    std::array<std::atomic<bool>, 17 * 128> taken {};
     Studio& studio;
     int held = -1;
 };

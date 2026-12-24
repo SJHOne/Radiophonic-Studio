@@ -2,11 +2,12 @@
 #include "Edits.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <map>
 
 enum class Transport { stop, play, reverse, windBack, windOn, hand };
-enum class Source { none, input1, input2, machine1, machine2, machine3 };
+enum class Source { none, input1, input2, machine1, machine2, machine3, plugin1, plugin2, plugin3 };
 
 /** One tape machine: controls, what the audio thread reports back, and the tape on it. */
 struct Deck
@@ -67,12 +68,21 @@ public:
     std::atomic<float> saturation { 1 };                 // 0 none, 1 the standard tape, more overloads sooner
     std::atomic<bool> tapeSound { true };
     std::atomic<float> masterMeter { 0 };
+    std::array<std::atomic<float>, 3> rackLevel { 0.8f, 0.8f, 0.8f }, rackMeter {};   // plugins heard directly
 
     // Audio thread --------------------------------------------------------------------------------
     void prepare (double sampleRate);                      // with audio stopped
     void process (const float* const* in, int numIn, float* const* out, int numOut, int numSamples);
 
+    /** Set before each process(): plugin sound to use as sources, and where to leave the machines' replay. */
+    std::array<const float*, 3> rackAudio {};
+    std::array<float*, 3> replayOut {};
+
     // Message thread ------------------------------------------------------------------------------
+    std::array<juce::String, 3> rackNames;                 // empty where there is no plugin
+    std::function<void (juce::XmlElement&)> onSave;        // let the plugin rack share the project file
+    std::function<void (const juce::XmlElement&)> onOpen;
+    std::function<void()> onReset;
     void tick();                                           // about 30 times a second
 
     bool canEdit (int deck) const;
@@ -125,7 +135,7 @@ private:
     double rate = 48000;
     static constexpr int chunk = 64;
     std::array<std::array<float, chunk>, 3> heard {}, feeds {};
-    std::array<float, 3> hearing {};
+    std::array<float, 3> hearing {}, rackHearing {};
     float masterNow = 0;
     std::unique_ptr<ShelfTape> lastRemoved;
 
