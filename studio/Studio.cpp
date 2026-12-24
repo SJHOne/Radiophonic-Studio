@@ -43,7 +43,7 @@ void SourceControls::reset()
         o.square = 0; o.mark = 0.5f; o.level = 0.7f; o.steady = 0; o.label = {};
         attack[i] = 0; decay[i] = 4; feed[i] = (float) i;
     }
-    unit = (float) second; octaves = 1; keyLevel = 1; drift = 1.5f; monitor = 0.8f;
+    unit = (float) extended; octaves = 1; keyLevel = 1; drift = 1.5f; monitor = 0.8f;
     wobOn = 0; wobDial = 0.45f; wobFine = 0; wobRate = 4; wobDepth = 4; wobScan = 0; wobLevel = 0.4f; noiseOn = 0; noiseLevel = 0.2f;
     gunDecay = 0.8f; gunCutoff = (float) (std::log (5000.0 / 60) / std::log (200.0)); gunRate = 0; gunRicochet = 0; gunLevel = 0.8f;
 }

@@ -43,7 +43,7 @@ Press **Sound sources** (or Tab). The MIDI keyboard then plays the keying unit, 
   fine tuning, or click the reading and type `440` or `C#4+20`. **KEYED** sounds only through the keying unit; **STEADY** sounds all the time.
   **MARK** changes the width of a square wave. Double-click the white strip to write a label.
 - **Keying unit.** Lever: attack. Knob: decay, from 0.2 to 5 seconds, then hold. **Let go** ends held notes.
-  - *Second unit*: eight circuits on the white keys. *All twelve keys*: the same with black keys. *First unit*: decay only, with a click.
+  - It starts as the second unit with all twelve keys. *As built*: only eight circuits, on the white keys. *First unit*: twelve keys, decay only, with a click.
   - The tuning menu sets a piano, Pythagorean or just scale, and can go back to the tuning before.
   - **Every octave** lets keys in other octaves play the same oscillators. The real unit had one octave.
 - **Wobbulator**: one turn of the dial covers 20 to 20,000 c/s. **Scan** sweeps the whole range by itself.

@@ -344,6 +344,7 @@ static void soundSources()
     Room r; auto& s = r.studio; auto& b = s.bench; juce::String why; s.tapeSound = false; b.drift = 0; b.monitor = 1;
     // Which key plays what.
     using P = std::pair<int, int>;
+    check (b.unitNow() == SourceControls::extended && b.circuitFor (61) == P (1, 0), "black keys play from the start"); s.setUnit (SourceControls::second);
     check (b.unitNow() == SourceControls::second && b.circuitFor (60) == P (0, 0) && b.circuitFor (64) == P (2, 0) && b.circuitFor (72) == P (7, 0) && b.circuitFor (61).first < 0, "eight circuits on the white keys");
     check (b.circuitFor (76) == P (2, 1) && b.circuitFor (48) == P (0, -1), "other octaves reach the same oscillators"); b.octaves = 0; check (b.circuitFor (76).first < 0, "   unless switched off"); b.octaves = 1;
     near (b.oscillator[5].hz(), 440, 0.01, "tuned with A at 440");
@@ -380,7 +381,7 @@ static void soundSources()
     check (c.oscillator[2].square == 1 && c.oscillator[2].label == "Wind" && c.decay[4] == 11 && c.attack[4] == 2 && c.feed[4] == 7 && c.gunRicochet == 1 && c.unitNow() == SourceControls::extended && o.decks[2].source == (int) Source::allSources, "and everything else");
     const auto file = dir.getChildFile ("project.xml"); auto xml = juce::parseXML (file); juce::Array<juce::XmlElement*> gone;
     for (auto* e : xml->getChildIterator()) { const auto id = e->getStringAttribute ("id"); if (e->hasTagName ("oscillator") || id.startsWith ("osc") || id.startsWith ("key") || id.startsWith ("wob") || id.startsWith ("gun") || id.startsWith ("noise") || id.startsWith ("sources")) gone.add (e); } for (auto* e : gone) xml->removeChildElement (e, true); xml->writeTo (file);
-    check (gone.size() > 100 && o.open (dir, error) && c.unitNow() == SourceControls::second && c.oscillator[2].label.isEmpty() && std::abs (c.oscillator[5].hz() - 440) < 0.01, "a project from before the sources opens too"); dir.deleteRecursively();
+    check (gone.size() > 100 && o.open (dir, error) && c.unitNow() == SourceControls::extended && c.oscillator[2].label.isEmpty() && std::abs (c.oscillator[9].hz() - 440) < 0.01, "a project from before the sources opens too"); dir.deleteRecursively();
 }
 
 int main (int argc, char** argv)

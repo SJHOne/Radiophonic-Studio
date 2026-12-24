@@ -152,7 +152,7 @@ public:
 
     KeyingView (Studio& s, MidiMap& m) : studio (s), level (s, m, "keying.level", "Output", 1, percent)
     {
-        unit.addItem ("Second unit: 8 circuits, white keys", 2); unit.addItem ("Second unit, all twelve keys", 3); unit.addItem ("First unit: 12 keys, decay only", 1);
+        unit.addItem ("Second unit, all twelve keys", 3); unit.addItem ("Second unit as built: 8 white keys", 2); unit.addItem ("First unit: 12 keys, decay only", 1);
         unit.setTooltip ("The second unit had eight circuits with attack and decay. The first had twelve, with decay only and a click as each note starts.");
         unit.onChange = [this] { studio.setUnit ((SourceControls::Unit) (unit.getSelectedId() - 1)); refresh(); resized(); repaint(); };
         tuning.addItem ("Tuned: piano scale", 1); tuning.addItem ("Tuned: Pythagorean", 2); tuning.addItem ("Tuned: just", 3); tuning.addItem ("Tuned by hand", 4); tuning.addSeparator(); tuning.addItem ("Back to the tuning before", 5);
@@ -285,6 +285,7 @@ private:
         if (held >= 0) studio.playKey (held, false);
         held = note;
         if (held >= 0) studio.playKey (held, true);
+        if (held >= 0 && studio.bench.circuitFor (held).first < 0 && onMessage) onMessage ("The real second unit had only eight circuits, here on the white keys. Choose \"all twelve keys\" for the black ones.");
         repaint();
     }
     Studio& studio; Knob level;
@@ -363,6 +364,7 @@ public:
         drift (s, m, "osc.drift", {}, 1.5, percent), monitor (s, m, "sources.monitor", {}, 0.8, percent)
     {
         for (int i = 0; i < sources::oscillators; ++i) { auto* o = bank.add (new OscillatorView (s, m, i)); o->onMessage = [this] (juce::String t) { if (onMessage) onMessage (t); }; addAndMakeVisible (o); }
+        keying.onMessage = [this] (juce::String t) { if (onMessage) onMessage (t); };
         addAndMakeVisible (keying); addAndMakeVisible (effects);
         for (auto* k : { &drift, &monitor }) { k->bare(); addAndMakeVisible (k); }
         drift.slider.setTooltip ("How far the oscillators wander in pitch, in cents"); monitor.slider.setTooltip ("How loudly the sources are heard. Does not change what is recorded.");
