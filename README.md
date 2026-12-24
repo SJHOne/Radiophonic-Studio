@@ -7,7 +7,7 @@ Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 can use VST3 plugins, and as two plugins for Cubase. The eight-track (phase 8), and artwork, manual and installer (phase 9), are still to come.
 
 - **App:** double-click `Radiophonic Studio.bat`.
-- **Cubase:** close it and double-click `Install plugins for Cubase.bat`. Do this again after every build.
+- **Cubase:** close it and double-click `Install plugins for Cubase.bat`. Do this again after every build. If Cubase is still open, it copies nothing and waits.
 
 There are four pages, **TAPE**, **SOUNDS**, **TREAT** and **CONSOLE**; the buttons are at the top right, and Tab steps through them.
 
