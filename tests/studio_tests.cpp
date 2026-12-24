@@ -384,9 +384,49 @@ static void soundSources()
     check (gone.size() > 100 && o.open (dir, error) && c.unitNow() == SourceControls::extended && c.oscillator[2].label.isEmpty() && std::abs (c.oscillator[9].hz() - 440) < 0.01, "a project from before the sources opens too"); dir.deleteRecursively();
 }
 
+/** The plan's test for phase 6: any source reaches any treatment and back to tape, including round a loop. */
+static void treating()
+{
+    Room r; auto& s = r.studio; auto& t = s.treat; auto& b = s.bench; s.tapeSound = false; b.drift = 0; b.monitor = 1; t.monitor = 1; b.wobDial = (float) (std::log (1000.0 / 20) / std::log (1000.0)); b.wobDepth = 0; b.wobLevel = 0.2f;
+    // Every jack into every socket. A ring modulator needs a signal as well as a carrier.
+    r.microphone = [] (int64_t i) { return 0.4f * (float) std::sin (2 * pi * 500 * (double) i / sr); }; b.wobOn = 1; b.noiseOn = 1; for (auto& o : b.oscillator) { o.steady = 1; } t.speed = 0.9f; for (auto& x : t.high) x = 1;
+    r.press (0, Transport::play); s.load (0, edits::copy (fromAudio (Audio (48000 * 2, 0.0f), sr, 15), 0, 30, 90), "x", "x"); int dead = 0; juce::String which;
+    Audio tone (96000); for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.4f * (float) std::sin (2 * pi * 600 * (double) i / sr); for (int m = 0; m < 3; ++m) { s.load (m, fromAudio (tone, sr, 15).looped(), "Tone", "x"); r.press (m, Transport::play); } r.run (1);
+    std::vector<float> plugin (512, 0.1f); for (size_t i = 0; i < plugin.size(); i += 2) plugin[i] = -0.1f; for (auto& p : s.rackAudio) p = plugin.data();
+    for (int from = 1; from < jacks; ++from) for (int to = 0; to < sockets; to += to >= intoPalace ? 7 : 1)
+    {
+        const auto src = (Source) from; if (isTreatment (src) || src == Source::input2 || src == Source::inputs) continue;            // those are covered below; the room has one microphone
+        for (auto& c : t.cord) c = 0; if (to == intoCarrier1) s.plug (intoRing1, Source::wobbulator); if (to == intoCarrier2) s.plug (intoRing2, Source::wobbulator);
+        s.plug (to, src); const int unit = TreatmentControls::unitOf (to); s.decks[2].source = (int) Source::filter1 + unit; if (src == Source::gunfire) s.fire (true); if (src == Source::keying) s.playKey (69, true); s.decks[2].inputMeter = 0; r.run (0.12); if (! (s.decks[2].inputMeter > 0.003f)) { ++dead; which << from << ">" << to << " "; } s.fire (false); if (src == Source::keying) s.releaseKeys (true);
+    }
+    check (dead == 0, "every source reaches every treatment, and a tape machine beyond it " + which, dead); s.rackAudio = {}; s.releaseKeys (true); r.run (2);
+    for (auto& c : t.cord) c = 0; b.wobOn = 0; b.noiseOn = 0; for (auto& o : b.oscillator) o.steady = 0; for (auto& d : s.decks) d.transport = 0; for (auto& x : t.high) x = 0; r.settle(); b.wobOn = 1; r.microphone = nullptr;
+
+    // Plugging in takes the source off the loudspeakers, and a chain adds no delay.
+    const double alone = levelAt (r.listen (1), 1000, 10000, 32768); near (alone, 0.2, 0.005, "the wobbulator alone"); s.plug (intoResponse, Source::wobbulator); r.run (0.2); near (levelAt (r.listen (1), 1000, 10000, 32768), 0.2, 0.005, "through a flat treatment it is heard once");
+    s.plug (intoFilter1, Source::response); s.plug (intoFilter2, Source::filter1); r.run (0.2); near (levelAt (r.listen (1), 1000, 10000, 32768), 0.2, 0.005, "and once at the end of a chain"); t.untreated = 1; r.run (0.2); near (levelAt (r.listen (1), 1000, 10000, 32768), 0.4, 0.005, "Untreated adds the original, exactly in step"); t.untreated = 0; t.low[1] = 9; r.run (0.2); check (levelAt (r.listen (1), 1000, 10000, 32768) < 0.005, "and the filter at the end works", levelAt (r.heard, 1000, 10000, 32768)); t.low[1] = 0;
+    // A loop of cords: mixer to response to filter and back into the mixer, with the wobbulator let in for a moment.
+    for (auto& c : t.cord) c = 0; b.wobOn = 0; s.plug (intoResponse, Source::mixer); s.plug (intoFilter1, Source::response); s.plug (intoMixer + 1, Source::filter1); s.plug (intoMixer, Source::wobbulator); t.responsePitch = 0.5f; r.run (0.5);
+    const auto round = [&] (float back) { t.mix[1] = 0; r.run (0.3); t.mix[1] = back; b.wobOn = 1; r.run (0.1); b.wobOn = 0; const double first = rms (r.listen (0.03)); r.run (1.5); return std::make_pair (first, rms (r.listen (0.3))); };
+    t.responseGain = 0; const auto calm = round (0.9f); check (calm.first > 1e-3 && calm.second < 0.05 * calm.first, "below unity gain a loop rings and dies away", calm.first, calm.second);
+    t.responseGain = 12; const auto wild = round (0.9f); check (wild.second > 0.1 && wild.second < 1, "above it the loop howls, and stays bounded", wild.second);
+    for (float x : r.heard) if (std::abs (x) > 0.981f) { check (false, "the monitor limiter holds", x); break; }
+    // Through tape: machine 1's replay, filtered, back to its own record head.
+    for (auto& c : t.cord) c = 0; t.responseGain = 0; r.run (0.5); check (rms (r.listen (0.2)) < 1e-6, "silent once unplugged", rms (r.heard)); juce::String why; s.tapeSound = true; t.mix[1] = 1; s.load (0, Strip::blank (Studio::reelInches), "Blank", "x"); s.load (1, fromAudio (tone, sr, 15), "Tone", "x"); r.settle(); s.plug (intoResponse, Source::machine1); s.plug (intoLimiter, Source::none); s.decks[0].source = (int) Source::response; s.decks[0].hearInput = true; t.responsePitch = 0.5f; t.responseGain = 12; s.setRecord (0, true, why); r.press (0, Transport::play); r.run (0.2); const double hiss = rms (r.listen (0.1)); check (hiss < 0.05, "   starting near silence", hiss); r.run (5); const double howl = rms (r.listen (1)); check (howl > 0.05 && howl < 1.5, "a loop through a treatment and tape builds up from hiss alone, bounded", howl); s.tapeSound = false; s.setRecord (0, false, why); r.press (0, Transport::stop); t.responseGain = 0; r.settle();
+
+    // A treated microphone stays off the loudspeakers until asked for, but reaches the tape.
+    for (auto& c : t.cord) c = 0; s.decks[0].source = 0; r.microphone = [] (int64_t i) { return 0.4f * (float) std::sin (2 * pi * 500 * (double) i / sr); }; s.patch (Studio::dalek); r.run (0.3); check (rms (r.listen (0.3)) < 1e-4, "a treated microphone is not heard at first", rms (r.heard)); s.decks[2].source = (int) Source::limiter; s.decks[2].inputMeter = 0; r.run (0.3); check (s.decks[2].inputMeter > 0.1f, "but can be recorded", s.decks[2].inputMeter); t.hearInputs = 1; r.run (0.3); r.listen (1); check (levelAt (r.heard, 470, 10000, 32768) > 0.05 && levelAt (r.heard, 500, 10000, 32768) < 0.02, "a Dalek: sidebands, no original", levelAt (r.heard, 470, 10000, 32768), levelAt (r.heard, 500, 10000, 32768));
+    s.swapCords(); check (t.plugged (intoRing1) == Source::none, "the cords before can be brought back"); s.swapCords(); check (t.plugged (intoRing1) == Source::input1, "   and exchanged again"); r.microphone = nullptr;
+    // Twelve oscillators round the Crystal Palace, with none of them switched to STEADY.
+    s.patch (Studio::bankThroughPalace); t.speed = 0.6f; r.run (0.5); r.listen (3); check (rms (r.heard) > 0.05, "the bank goes round the Crystal Palace", rms (r.heard)); check (s.palaceSpeed > 0.5, "   and its motor turns", s.palaceSpeed);
+
+    t.low[0] = 5; t.band[3] = 0.25f; t.beats = 3; const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-treat", ""); juce::String error; check (s.save (dir, error), "saved " + error); Room q; auto& o = q.studio; check (o.open (dir, error), "opened " + error);
+    check (o.treat.plugged (intoPalace + 15) == (Source) ((int) Source::oscillator1 + 7) && o.treat.low[0] == 5 && o.treat.band[3] == 0.25f && o.treat.beats == 3 && o.decks[2].source == (int) Source::limiter, "cords and settings return"); dir.deleteRecursively();
+}
+
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources } };
+    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;

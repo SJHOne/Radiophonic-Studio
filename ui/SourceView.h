@@ -1,5 +1,5 @@
 #pragma once
-#include "Look.h"
+#include "MachineStrip.h"
 
 namespace colours { const juce::Colour jason { 0xff9ec4c3 }, hammer { 0xff8d918c }, glow { 0xffe9b872 }; }
 
@@ -360,7 +360,7 @@ class SourceView : public juce::Component
 public:
     std::function<void (juce::String)> onMessage;
 
-    SourceView (Studio& s, MidiMap& m) : studio (s), keying (s, m), effects (s, m),
+    SourceView (Studio& s, MidiMap& m) : studio (s), keying (s, m), effects (s, m), machines (s),
         edge (s, m, "osc.edge", {}, 3500, percent), drift (s, m, "osc.drift", {}, 1.5, percent), monitor (s, m, "sources.monitor", {}, 0.8, percent)
     {
         for (int i = 0; i < sources::oscillators; ++i) { auto* o = bank.add (new OscillatorView (s, m, i)); o->onMessage = [this] (juce::String t) { if (onMessage) onMessage (t); }; addAndMakeVisible (o); }
@@ -369,45 +369,24 @@ public:
         for (auto* k : { &edge, &drift, &monitor }) { k->bare(); addAndMakeVisible (k); }
         edge.centreOn (3500); edge.slider.setTooltip ("How sharp the square waves are. Turn down for a softer, more flute-like tone. Sine waves are not affected.");
         drift.slider.setTooltip ("How far the oscillators wander in pitch, in cents"); monitor.slider.setTooltip ("How loudly the sources are heard. Does not change what is recorded.");
-        for (size_t i = 0; i < 3; ++i)
+        addAndMakeVisible (machines);
+        machines.onReady = [this] (int i)
         {
-            auto& x = machine[i];
-            x.record.setButtonText ("REC"); x.record.setTooltip ("Record on machine " + juce::String (i + 1) + ". If it is not listening to a sound source, it is switched to all of them.");
-            x.record.setColour (juce::TextButton::buttonOnColourId, colours::red); x.record.setColour (juce::TextButton::textColourOnId, colours::cream);
-            x.stop.setButtonText ("STOP"); x.play.setButtonText ("PLAY");
-            x.record.onClick = [this, i]
-            {
-                auto& d = studio.decks[i];
-                if (! d.record && d.source < (int) Source::keying) { d.source = (int) Source::allSources; if (onMessage) onMessage ("Machine " + juce::String (i + 1) + " now records all the sound sources"); }
-                if (machine[i].onRecord) machine[i].onRecord();
-            };
-            x.stop.onClick = [this, i] { if (machine[i].onStop) machine[i].onStop(); }; x.play.onClick = [this, i] { if (machine[i].onPlay) machine[i].onPlay(); };
-            for (auto* b : { &x.record, &x.stop, &x.play }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
-        }
+            auto& d = studio.decks[(size_t) i];
+            if (d.source < (int) Source::keying) { d.source = (int) Source::allSources; if (onMessage) onMessage ("Machine " + juce::String (i + 1) + " now records all the sound sources"); }
+            return true;
+        };
     }
     void refresh()
     {
         for (auto* o : bank) o->refresh();
         keying.refresh(); effects.refresh(); edge.refresh(); drift.refresh(); monitor.refresh();
-        for (size_t i = 0; i < 3; ++i)
-        {
-            machine[i].record.setToggleState (studio.decks[i].record, juce::dontSendNotification);
-            machine[i].play.setToggleState (studio.decks[studio.laced ? 0 : i].transport == (int) Transport::play, juce::dontSendNotification);
-        }
+        machines.refresh();
         repaint (strip);
     }
     void paint (juce::Graphics& g) override
     {
         g.setColour (colours::bench); g.fillRoundedRectangle (getLocalBounds().toFloat(), 4);
-        g.setColour (colours::cream); g.setFont (juce::FontOptions (12.0f));
-        const char* from[] = { "no source", "input 1", "input 2", "machine 1", "machine 2", "machine 3", "plugin 1", "plugin 2", "plugin 3", "inputs", "keying unit", "oscillators", "wobbulator", "white noise", "gunfire", "all sources" };
-        for (size_t i = 0; i < 3; ++i)
-        {
-            auto n = machine[i].name; g.setColour (colours::cream);
-            g.setFont (juce::FontOptions (12.0f)); g.drawText ("Machine " + juce::String (i + 1), n.removeFromTop (n.getHeight() / 2), juce::Justification::centredLeft);
-            g.setFont (juce::FontOptions (10.5f)); g.drawText (from[juce::jlimit (0, 15, studio.decks[i].source.load())], n, juce::Justification::centredLeft);
-            drawMeter (g, machine[i].meter.toFloat(), studio.decks[i].inputMeter, true);
-        }
         g.setColour (colours::cream); g.setFont (juce::FontOptions (12.0f));
         g.drawText ("Edge", edge.getRight() + 2, strip.getY(), 32, strip.getHeight(), juce::Justification::centredLeft);
         g.drawText ("Drift", drift.getRight() + 2, strip.getY(), 32, strip.getHeight(), juce::Justification::centredLeft);
@@ -420,22 +399,13 @@ public:
         auto s = strip; auto right = s.removeFromRight (208);
         for (auto* k : { &edge, &drift }) { k->setBounds (right.removeFromLeft (30).withSizeKeepingCentre (30, 30)); right.removeFromLeft (35); }
         monitor.setBounds (right.removeFromLeft (30).withSizeKeepingCentre (30, 30));
-        const int w = s.getWidth() / 3;
-        for (auto& x : machine)
-        {
-            auto m = s.removeFromLeft (w).reduced (3, 3); x.name = m.removeFromLeft (62);
-            const int bw = juce::jmin (46, (m.getWidth() - 22) / 3);
-            for (auto* b : { &x.record, &x.stop, &x.play }) b->setBounds (m.removeFromLeft (bw).reduced (1));
-            x.meter = m.reduced (4, 8).withWidth (juce::jmax (0, juce::jmin (90, m.getWidth() - 8)));
-        }
+        machines.setBounds (s);
         keying.setBounds (r.removeFromBottom (juce::jlimit (196, 260, r.getHeight() * 34 / 100)).reduced (2));
         effects.setBounds (r.removeFromRight (r.getWidth() * 37 / 100));
         for (int i = 0; i < bank.size(); ++i)
         { const int x = i % 3, y = i / 3; bank[i]->setBounds (juce::Rectangle<int>::leftTopRightBottom (r.getX() + r.getWidth() * x / 3, r.getY() + r.getHeight() * y / 4, r.getX() + r.getWidth() * (x + 1) / 3, r.getY() + r.getHeight() * (y + 1) / 4)); }
     }
-    struct Machine { juce::TextButton record, stop, play; juce::Rectangle<int> name, meter; std::function<void()> onRecord, onStop, onPlay; };
-    std::array<Machine, 3> machine;
-    juce::OwnedArray<OscillatorView> bank; Studio& studio; KeyingView keying; EffectsView effects;
+    juce::OwnedArray<OscillatorView> bank; Studio& studio; KeyingView keying; EffectsView effects; MachineStrip machines;
 
 private:
     Knob edge, drift, monitor; juce::Rectangle<int> strip;

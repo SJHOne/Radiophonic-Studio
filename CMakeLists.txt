@@ -31,6 +31,12 @@ foreach(group oscillator keying wobbulator gunfire repeatable)
   add_test(NAME source_${group} COMMAND source_tests ${group})
 endforeach()
 
+add_executable(treatment_tests tests/treatment_tests.cpp)
+target_link_libraries(treatment_tests PRIVATE radiophonic_dsp)
+foreach(group filters rings levels palace repeatable)
+  add_test(NAME treatment_${group} COMMAND treatment_tests ${group})
+endforeach()
+
 add_executable(tape_demo tests/demo.cpp)
 target_link_libraries(tape_demo PRIVATE radiophonic_dsp)
 
@@ -60,7 +66,7 @@ if(RS_BUILD_JUCE)
   target_sources(studio_tests PRIVATE tests/studio_tests.cpp)
   target_compile_definitions(studio_tests PRIVATE ${RS_COMMON_DEFS})
   target_link_libraries(studio_tests PRIVATE studio juce::juce_recommended_config_flags)
-  foreach(group session machines edits files character sources)
+  foreach(group session machines edits files character sources treating)
     add_test(NAME studio_${group} COMMAND studio_tests ${group})
   endforeach()
 

@@ -17,7 +17,7 @@ static double pitch (const Audio& x, double sr) { int n = 0; size_t a = 0, b = 0
 /** A pretend host. */
 struct Song : juce::AudioPlayHead
 {
-    juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (at); return p; }
+    juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (at); p.setBpm (120.0); p.setPpqPosition ((double) at / 24000); return p; }
     bool playing = false; int64_t at = 0;
 };
 struct Host
@@ -207,6 +207,11 @@ static void instruments()
     h.notes = { { 0, juce::MidiMessage::noteOn (1, 60, 1.0f) }, { 9001, juce::MidiMessage::noteOff (1, 60) }, { 12345, juce::MidiMessage::noteOn (1, 62, 1.0f) }, { 13333, juce::MidiMessage::noteOn (1, 76, 1.0f) }, { 40000, juce::MidiMessage::noteOff (1, 62) }, { 61000, juce::MidiMessage::noteOff (1, 76) } };
     const auto x = h.play (0, 3, 512, true), y = h.play (0, 3, 0, true); check (rms (x) > 0.05, "there is sound", rms (x)); check (x == y, "two renders are identical, whatever the block size", difference (x, y));
     h.prepare (false); h.idle(); const auto live = h.play (0, 3, 480, false); check (x == live, "and match playing", difference (x, live)); h.idle(); const auto again = h.play (0, 3, 512, true); check (x == again, "and a later render", difference (x, again));
+
+    // Again through treatments, with a loop of cords and the Crystal Palace in step with the song.
+    s.patch (Studio::bankThroughPalace); s.plug (intoPalace + 4, Source::ring1); s.plug (intoRing1, Source::keying); s.plug (intoCarrier1, Source::filter1); s.plug (intoFilter1, Source::palace); s.treat.low[0] = 4; s.treat.speed = 0.7f; s.decks[0].source = (int) Source::palace; h.prepare (false); h.idle();
+    const auto t1 = h.play (0, 3, 512, true), t2 = h.play (0, 3, 0, true); check (rms (t1) > 0.05 && t1 != x, "treated", rms (t1)); check (t1 == t2, "treatments: two renders are identical", difference (t1, t2)); h.prepare (false); h.idle(); const auto t3 = h.play (0, 3, 480, false); check (t1 == t3, "   and match playing", difference (t1, t3));
+    s.treat.beats = 2; h.prepare (false); h.idle(); const auto t4 = h.play (0, 3, 512, true), t5 = h.play (0, 3, 0, true); check (difference (t4, t5) < 1e-3, "locked to the beat too", difference (t4, t5));
 
     Host k (true); auto& c = k.p.studio; k.p.midi.keysDeck = MidiMap::keysPlayKeying; c.bench.drift = 0; c.setUnit (SourceControls::first); k.idle();
     k.notes = { { 0, juce::MidiMessage::noteOn (1, 69, 1.0f) }, { 24000, juce::MidiMessage::noteOff (1, 69) }, { 90007, juce::MidiMessage::noteOn (1, 60, 1.0f) } }; const auto z = k.play (0, 2.5, 512, true);

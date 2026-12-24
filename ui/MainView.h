@@ -3,7 +3,7 @@
 #include "EditBlock.h"
 #include "RackView.h"
 #include "HostPanel.h"
-#include "SourceView.h"
+#include "TreatmentView.h"
 
 /** The whole bench. Knows nothing of audio devices, so it can be drawn and tested without them.
     In the app it has a plugin rack; in the plugin it has none, and shows how to keep time with the song. */
@@ -43,12 +43,18 @@ public:
         bench.onMessage = [this] (juce::String t) { say (t); };
         for (size_t i = 0; i < 3; ++i)
         {
-            bench.machine[i].onRecord = [this, i] { choose ((int) i); decks[(int) i]->toggleRecord(); };
-            bench.machine[i].onStop = [this, i] { choose ((int) i); decks[(int) i]->stopAll(); };
-            bench.machine[i].onPlay = [this, i] { choose ((int) i); decks[(int) i]->press (Transport::play); };
+            for (auto* strip : { &bench.machines, &jackfield.machines })
+            {
+                strip->machine[i].onRecord = [this, i] { choose ((int) i); decks[(int) i]->toggleRecord(); };
+                strip->machine[i].onStop = [this, i] { choose ((int) i); decks[(int) i]->stopAll(); };
+                strip->machine[i].onPlay = [this, i] { choose ((int) i); decks[(int) i]->press (Transport::play); };
+            }
         }
-        addChildComponent (bench);
-        add (page, "Sound sources", "Switch between the tape bench and the sound sources (Tab)", [this] { showSources (! bench.isVisible()); });
+        jackfield.onMessage = [this] (juce::String t) { say (t); };
+        addChildComponent (bench); addChildComponent (jackfield);
+        const char* pages[] = { "TAPE", "SOUNDS", "TREATMENTS" }; const char* about[] = { "The tape machines and editing block", "The oscillators, keying unit, wobbulator, noise and gunfire", "The jackfield, treatments and Crystal Palace" };
+        for (int i = 0; i < 3; ++i) add (page[i], pages[i], juce::String (about[i]) + " (Tab for the next page)", [this, i] { showPage (i); });
+        page[0].setToggleState (true, juce::dontSendNotification);
         for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) addAndMakeVisible (k);
         wow.centreOn (0.003); flutter.centreOn (0.0015);
 
@@ -127,17 +133,20 @@ public:
         repaint();
     }
     void refreshNow() { timerCallback(); }
-    bool isSourcesShown() const { return bench.isVisible(); }
+    enum Page { tapePage, soundPage, treatmentPage };
+    int shownPage() const { return shown; }
     SourceView& sourcesPage() { return bench; }
-    /** The sound sources take the place of the machines and the editing block; the shelf stays. */
-    void showSources (bool on)
+    TreatmentView& treatmentsPage() { return jackfield; }
+    /** The other pages take the place of the machines and the editing block; the shelf stays. */
+    void showPage (int p)
     {
-        bench.setVisible (on); block.setVisible (! on);
-        for (auto* d : decks) d->setVisible (! on);
-        for (auto* c : std::initializer_list<juce::Component*> { &markA, &markB, &toSound, &goA, &cut, &copy, &keep, &loop, &turn, &leader, &dub, &undo, &redo, &setB, &angleBox, &noteBox, &bpm, &wave }) c->setVisible (! on);
-        page.setButtonText (on ? "Tape bench" : "Sound sources");
+        shown = p; const bool tape = p == tapePage;
+        bench.setVisible (p == soundPage); jackfield.setVisible (p == treatmentPage); block.setVisible (tape);
+        for (auto* d : decks) d->setVisible (tape);
+        for (auto* c : std::initializer_list<juce::Component*> { &markA, &markB, &toSound, &goA, &cut, &copy, &keep, &loop, &turn, &leader, &dub, &undo, &redo, &setB, &angleBox, &noteBox, &bpm, &wave }) c->setVisible (tape);
+        for (int i = 0; i < 3; ++i) page[i].setToggleState (i == p, juce::dontSendNotification);
         // Nothing else is using the keyboard: let it play what is on show.
-        if (on && midi.keysDeck < 0 && (rack == nullptr || rack->getKeys() < 0)) { midi.setKeys (MidiMap::keysPlayKeying); say ("The MIDI keyboard now plays the keying unit"); }
+        if (p == soundPage && midi.keysDeck < 0 && (rack == nullptr || rack->getKeys() < 0)) { midi.setKeys (MidiMap::keysPlayKeying); say ("The MIDI keyboard now plays the keying unit"); }
         repaint();
     }
     /** After the whole session has been replaced. */
@@ -177,14 +186,14 @@ public:
     {
         g.fillAll (colours::room);
         g.setColour (colours::bench); g.fillRect (benchArea);
-        g.setColour (colours::panel); if (! bench.isVisible()) g.fillRoundedRectangle (editArea.toFloat(), 6);
+        g.setColour (colours::panel); if (shown == tapePage) g.fillRoundedRectangle (editArea.toFloat(), 6);
         g.fillRoundedRectangle (shelfArea.toFloat(), 6); g.fillRoundedRectangle (rackArea.toFloat(), 6);
         g.fillRoundedRectangle (knobArea.toFloat(), 6);
         g.setColour (colours::ink); g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
         g.drawText (rack != nullptr ? "PLUGINS" : "WITH THE SONG", rackArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
         g.drawText ("TAPE SHELF", shelfArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
 
-        if (! bench.isVisible()) paintInfo (g);
+        if (shown == tapePage) paintInfo (g);
         g.setColour (colours::cream); g.setFont (juce::FontOptions (13.0f));
         g.drawText (jobs.getNumJobs() > 0 ? "Working..." : message.isNotEmpty() ? message : deviceNote, statusArea, juce::Justification::left);
         drawMeter (g, meterArea.toFloat(), studio.masterMeter, true);
@@ -207,11 +216,12 @@ public:
         auto bar = top.removeFromLeft (350);
         auto row = bar.removeFromTop (30);
         for (auto* b : { &newProject, &openProject, &saveProject, &import, &audio }) b->setBounds (row.removeFromLeft (68).reduced (2));
-        row = bar.removeFromTop (28); lace.setBounds (row.removeFromLeft (168).reduced (2)); sound.setBounds (row.removeFromLeft (84).reduced (2)); page.setBounds (row.reduced (2, 1));
+        row = bar.removeFromTop (28); lace.setBounds (row.removeFromLeft (168).reduced (2)); sound.setBounds (row.reduced (2));
         auto right = top.removeFromRight (290);
         row = right.removeFromTop (30);
         masterRec.setBounds (row.removeFromLeft (120).reduced (2)); keys.setBounds (row.reduced (2));
-        meterArea = right.removeFromTop (26).reduced (4, 7);
+        row = right.removeFromTop (30); meterArea = row.removeFromLeft (108).reduced (4, 9);
+        page[0].setBounds (row.removeFromLeft (46).reduced (1, 3)); page[1].setBounds (row.removeFromLeft (56).reduced (1, 3)); page[2].setBounds (row.reduced (1, 3));
         knobArea = top.withSizeKeepingCentre (juce::jmin (480, top.getWidth() - 10), 64);
         auto k = knobArea.reduced (6, 0);
         const int kw = k.getWidth() / 6;
@@ -230,7 +240,7 @@ public:
         row = buttons.removeFromTop (30); put.setBounds (row.removeFromLeft (row.getWidth() / 2).reduced (2)); insert.setBounds (row.reduced (2));
         join.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (2)); more.setBounds (buttons.reduced (2));
 
-        bench.setBounds (r);
+        bench.setBounds (r); jackfield.setBounds (r);
         editArea = r.removeFromBottom (juce::jlimit (230, 330, r.getHeight() * 36 / 100)); r.removeFromBottom (8);
         benchArea = r;
         auto dr = r.reduced (4);
@@ -256,8 +266,8 @@ public:
             return true;
         }
         auto* d = decks[selected];
-        if (k == juce::KeyPress::tabKey) { showSources (! bench.isVisible()); return true; }
-        if (bench.isVisible() && c != 'r' && k != juce::KeyPress::spaceKey && ! (c >= '1' && c <= '3')) return false;    // no unseen editing
+        if (k == juce::KeyPress::tabKey) { showPage ((shown + 1) % 3); return true; }
+        if (shown != tapePage && c != 'r' && k != juce::KeyPress::spaceKey && ! (c >= '1' && c <= '3')) return false;    // no unseen editing
         if (rack == nullptr && (k == juce::KeyPress::spaceKey || k == juce::KeyPress::returnKey)) return false;      // the host's own transport keys
         if (k == juce::KeyPress::spaceKey)
         {
@@ -286,7 +296,7 @@ private:
         for (auto* v : plugins) v->refresh();
         keys.setSelectedId (rack != nullptr && rack->getKeys() >= 0 ? rack->getKeys() + 5 : midi.keysDeck < 3 ? midi.keysDeck + 2 : midi.keysDeck + 5, juce::dontSendNotification);
         for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) k->refresh();
-        if (bench.isVisible()) bench.refresh(); else block.refresh();
+        if (shown == soundPage) bench.refresh(); else if (shown == treatmentPage) jackfield.refresh(); else block.refresh();
         lace.setToggleState (studio.laced, juce::dontSendNotification); sound.setToggleState (studio.tapeSound, juce::dontSendNotification);
         masterRec.setToggleState (studio.isMasterRunning(), juce::dontSendNotification);
         if (++messageAge > 30 * 8) message.clear();
@@ -463,8 +473,10 @@ private:
     juce::OwnedArray<DeckView> decks;
     EditBlock block;
     SourceView bench { studio, midi };
+    TreatmentView jackfield { studio, midi };
+    int shown = tapePage;
     Knob spacing, hiss, saturation, wow, flutter, master;
-    juce::TextButton newProject, openProject, saveProject, import, audio, masterRec, page, markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, put, insert, join, more;
+    juce::TextButton newProject, openProject, saveProject, import, audio, masterRec, page[3], markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, put, insert, join, more;
     juce::ToggleButton lace, sound, wave;
     juce::ComboBox keys, angleBox, noteBox;
     juce::Label bpm;

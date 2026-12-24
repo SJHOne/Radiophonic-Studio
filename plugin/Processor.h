@@ -14,7 +14,11 @@ public:
                           // Phase 5
                           "sources.monitor", "keying.level", "osc.drift", "wob.dial", "wob.fine", "wob.level", "noise.level", "gun.decay", "gun.cutoff", "gun.rate", "gun.level",
                           "osc1.dial", "osc2.dial", "osc3.dial", "osc4.dial", "osc5.dial", "osc6.dial", "osc7.dial", "osc8.dial", "osc9.dial", "osc10.dial", "osc11.dial", "osc12.dial",
-                          "osc1.level", "osc2.level", "osc3.level", "osc4.level", "osc5.level", "osc6.level", "osc7.level", "osc8.level", "osc9.level", "osc10.level", "osc11.level", "osc12.level", "osc.edge" })
+                          "osc1.level", "osc2.level", "osc3.level", "osc4.level", "osc5.level", "osc6.level", "osc7.level", "osc8.level", "osc9.level", "osc10.level", "osc11.level", "osc12.level", "osc.edge",
+                          // Phase 6
+                          "filter1.high", "filter1.low", "filter2.high", "filter2.low", "band1", "band2", "band3", "band4", "band5", "band6", "band7", "band8", "response.pitch", "response.gain",
+                          "ring1.pitch", "ring1.diodes", "ring1.level", "ring2.pitch", "ring2.diodes", "ring2.level", "shaper.drive", "shaper.level", "limiter.gain", "limiter.recovery",
+                          "palace.speed", "palace.inertia", "palace.vane", "palace.gap", "palace.tremolo", "palace.vibrato", "palace.level", "mixer1", "mixer2", "mixer3", "mixer4", "treat.monitor", "treat.untreated" })
         {
             auto& c = studio.controls.at (id);
             auto* p = new Parameter (id, c);
@@ -41,11 +45,11 @@ public:
         const juce::ScopedNoDenormals noDenormals;
         const int total = b.getNumSamples();
         const double rate = getSampleRate();
-        bool playing = false; double seconds = 0;
+        bool playing = false; double seconds = 0, bpm = 120, ppq = 0;
         if (auto* h = getPlayHead())
             if (const auto p = h->getPosition())
             {
-                playing = p->getIsPlaying();
+                playing = p->getIsPlaying(); bpm = p->getBpm().orFallback (120.0); ppq = p->getPpqPosition().orFallback (0.0);
                 if (const auto s = p->getTimeInSamples()) seconds = (double) *s / rate;
                 else if (const auto t = p->getTimeInSeconds()) seconds = *t;
             }
@@ -64,6 +68,7 @@ public:
             for (int c = 0; c < juce::jmin (2, numOut); ++c) out[c] = b.getWritePointer (c) + from;
             for (size_t m = 0; m < 3; ++m) studio.separateOut[m] = single[m] != nullptr ? single[m] + from : nullptr;
             studio.hostTime (playing, seconds + (playing ? from / rate : 0.0), to - from, isNonRealtime());
+            studio.setTempo (bpm, ppq + (playing ? from * bpm / (60 * rate) : 0.0), playing);
             studio.process (in, juce::jmin (2, numIn), out, juce::jmin (2, numOut), to - from);
         };
         studio.hostTime (playing, seconds, 0, isNonRealtime());       // starting the song clears the sources: before its first note, not after

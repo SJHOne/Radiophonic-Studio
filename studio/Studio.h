@@ -1,6 +1,7 @@
 #pragma once
 #include "Edits.h"
 #include "Sources.h"
+#include "Treatments.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <deque>
 #include <functional>
@@ -9,7 +10,14 @@
 
 enum class Transport { stop, play, reverse, windBack, windOn, hand };
 enum class Source { none, input1, input2, machine1, machine2, machine3, plugin1, plugin2, plugin3, inputs,      // inputs: 1 and 2 together
-                    keying, oscillators, wobbulator, noise, gunfire, allSources };
+                    keying, oscillators, wobbulator, noise, gunfire, allSources,
+                    filter1, filter2, bands, response, ring1, ring2, shaper, limiter, palace, mixer,      // as treatments::Unit
+                    oscillator1, oscillator12 = oscillator1 + 11, count };
+constexpr int jacks = (int) Source::count;
+inline bool isTreatment (Source s) { return s >= Source::filter1 && s <= Source::mixer; }
+
+/** Places a cord can be plugged into, apart from the tape machines and plugins, which keep their own. */
+enum Socket { intoFilter1, intoFilter2, intoBands, intoResponse, intoRing1, intoCarrier1, intoRing2, intoCarrier2, intoShaper, intoLimiter, intoPalace, intoMixer = intoPalace + 16, sockets = intoMixer + 4 };
 
 /** One tape machine: controls, what the audio thread reports back, and the tape on it. */
 struct Deck
@@ -87,6 +95,34 @@ struct SourceControls
     void reset();
 };
 
+/** Treatments and the cords between them. */
+struct TreatmentControls
+{
+    std::array<std::atomic<float>, sockets> cord;          // a Source; 0 is unplugged
+    std::array<std::atomic<float>, 2> high, low, ringPitch, diodes, ringLevel;
+    std::array<std::atomic<float>, 8> band;
+    std::array<std::atomic<float>, 4> mix;
+    std::atomic<float> narrow, responsePitch, responseGain, shaperDrive, shaperLevel, limiterGain, recovery;
+    std::atomic<float> speed, reverse, running, inertia, vane, gap, tremolo, vibrato, palaceLevel, beats;
+    std::atomic<float> monitor, untreated, hearInputs;
+
+    Source plugged (int socket) const { return (Source) juce::jlimit (0, jacks - 1, juce::roundToInt (cord[(size_t) socket].load())); }
+    static double ringHz (float x) { return std::pow (5000.0, (double) x); }
+    static double responseHz (float x) { return 60 * std::pow (200.0, (double) x); }
+    static double turns (float x) { return 0.02 * std::pow (1000.0, (double) x); }       // a second
+    static int beatsFor (float x) { return treatments::beatsPerTurn[(size_t) juce::jlimit (0, 6, juce::roundToInt (x))]; }
+    static int unitOf (int socket) { constexpr int u[] = { 0, 1, 2, 3, 4, 4, 5, 5, 6, 7 }; return socket >= intoMixer ? (int) treatments::mixer : socket >= intoPalace ? (int) treatments::palace : u[socket]; }
+    /** Does this cord close a loop, so that its sound comes one chunk late? */
+    bool isLate (int socket) const
+    {
+        std::array<unsigned, treatments::units> into {};
+        for (int k = 0; k < sockets; ++k) if (const auto c = plugged (k); isTreatment (c)) into[(size_t) unitOf (k)] |= 1u << ((int) c - (int) Source::filter1);
+        return socket < sockets && isTreatment (plugged (socket)) && treatments::Order (into).isLate ((int) plugged (socket) - (int) Source::filter1, unitOf (socket));
+    }
+    treatments::Settings settings() const;
+    void reset();
+};
+
 struct ShelfTape { juce::String name, notes; tape::Strip strip; juce::String lost; };
 
 /** Everything behind the tape bench except its interface, so the app and the plugin can share it.
@@ -141,6 +177,22 @@ public:
     void releaseKeys (bool quickly = false);               // quickly: also ends notes held at infinity
     bool isCircuitSounding (int circuit) const { return (soundingNow >> circuit) & 1; }
     std::atomic<float> sourceMeter { 0 };
+
+    // Treatments ------------------------------------------------------------------------------------
+    TreatmentControls treat;
+    std::atomic<double> palaceAngle { 0 }, palaceSpeed { 0 };                      // turns, and turns a second
+    std::atomic<uint64_t> rackUses { 0 };                  // jacks that plugins listen to, as bits
+    std::array<float*, (size_t) jacks> jackOut {};         // where to leave each jack's sound for them; may be null
+    /** Before process(): tempo, and in a host where the song is in quarter notes. */
+    void setTempo (double bpm, double ppq = 0, bool running = false) { beat.bpm = bpm; beat.ppq = ppq; beat.playing = running; }
+    double sampleRate() const { return rate; }
+    static juce::String jackName (Source, bool inPlugin);
+
+    /** Message thread. Each replaces the cords and can be taken back with swapCords(). */
+    enum Patch { unplugged, dalek, bankThroughPalace, noiseBands, tapeLoop };
+    void plug (int socket, Source);
+    void patch (Patch);
+    void swapCords();
 
     /** Message thread. */
     enum Tuning { equal, pythagorean, just, own };
@@ -228,6 +280,7 @@ private:
     struct KeyEvent { enum Kind { key, gun, releaseAll, letGo } kind; int circuit, octave, note; bool down; };
     void post (KeyEvent);
     void playEvents();
+    void startSounds (double seconds);                     // sources and treatments into a known state
     static std::vector<double> scale (Tuning, SourceControls::Unit);
     sources::Sources instruments;
     juce::SpinLock postLock;                               // between those who press keys; never taken to read them
@@ -236,6 +289,14 @@ private:
     std::array<std::array<float, 64>, 5> made {};          // keying unit, steady oscillators, wobbulator, noise, gunfire
     float sourcesHearing = 0;
     std::vector<double> tuningBefore;
+    treatments::Treatments units;
+    crystal::Transport beat;                               // audio thread
+    std::array<std::array<float, 64>, treatments::units> treated {};
+    std::array<std::array<float, 4 * 64>, treatments::units> treatedBefore {};     // for cords that close a loop
+    std::array<std::array<float, 64>, sources::oscillators> single {};
+    std::array<float, treatments::units> unitHearing {};
+    std::array<float, jacks> dryHearing {};                // turned down where a jack is plugged into a treatment
+    std::vector<float> cordsBefore;
 
     double rate = 48000;
     bool isRendering = false, wasPlaying = false, snap = false;         // audio thread

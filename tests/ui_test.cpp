@@ -117,7 +117,7 @@ private:
         key (juce::KeyPress::tabKey);
         step ([&]
         {
-            check (v->isSourcesShown() && m.keysDeck == MidiMap::keysPlayKeying, "Tab shows the sources, and the keyboard plays them"); v->refreshNow();
+            check (v->shownPage() == MainView::soundPage && m.keysDeck == MidiMap::keysPlayKeying, "Tab shows the sources, and the keyboard plays them"); v->refreshNow();
             auto& b = v->sourcesPage(); auto& k = b.keying; const auto at = [&] (int n) { return k.keyArea (n).getCentre().withY (k.keyArea (n).getBottom() - 6); };
             const auto now = juce::Time::getCurrentTime(); const auto press = [&] (juce::Point<float> p) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys::leftButtonModifier, 0.5f, 0, 0, 0, 0, &k, &k, now, p, now, 1, false); };
             k.mouseDown (press (at (64))); run (0.1); check (s.isCircuitSounding (4), "pressing a key on screen plays its circuit"); k.mouseDrag (press (at (67))); run (0.1); check (s.isCircuitSounding (7), "sliding to the next plays that"); k.mouseUp (press (at (67))); run (1); check (! s.isCircuitSounding (7), "letting go ends it");
@@ -125,10 +125,32 @@ private:
             m.toSources (juce::MidiMessage::noteOn (1, 60, 1.0f)); run (0.1); check (s.isCircuitSounding (0), "the MIDI keyboard plays too"); m.setKeys (-1); run (1); check (! s.isCircuitSounding (0), "switching the keyboard away ends its notes"); m.setKeys (MidiMap::keysPlayKeying);
             auto* o = b.bank[3]; for (auto* c : o->getChildren()) if (auto* l = dynamic_cast<juce::Label*> (c); l != nullptr && l->getText().contains ("c/s")) l->setText ("Bb3 +10", juce::sendNotificationSync); near (s.bench.oscillator[3].hz(), 233.08 * std::pow (2, 10 / 1200.0), 0.05, "a pitch can be typed"); check (s.tuning() == Studio::own, "and counts as tuned by hand");
             check (readFrequency ("440") == 440 && readFrequency ("1.5k") == 1500 && std::abs (readFrequency ("C#4") - 277.18) < 0.01 && readFrequency ("hello") == 0 && readFrequency ("") == 0 && readFrequency ("B") == 0 && readFrequency ("5") == 0, "and nonsense is refused");
-            s.decks[2].source = (int) Source::machine1; b.machine[2].record.onClick(); run (0.2); check (s.decks[2].record && s.decks[2].source == (int) Source::allSources && s.decks[2].transport == 1, "REC here records the sources"); b.machine[2].stop.onClick(); run (0.4); check (! s.decks[2].record && s.decks[2].transport == 0, "and STOP stops");
+            s.decks[2].source = (int) Source::machine1; b.machines.machine[2].record.onClick(); run (0.2); check (s.decks[2].record && s.decks[2].source == (int) Source::allSources && s.decks[2].transport == 1, "REC here records the sources"); b.machines.machine[2].stop.onClick(); run (0.4); check (! s.decks[2].record && s.decks[2].transport == 0, "and STOP stops");
             count = s.shelf.size();
         });
-        step ([&] { check (! v->keyPressed (juce::KeyPress ('c', juce::ModifierKeys(), 'c')) && s.shelf.size() == count, "editing keys do nothing while the tape is out of sight"); }); key (juce::KeyPress::tabKey); step ([&] { check (! v->isSourcesShown(), "and back"); m.setKeys (-1); });
+        step ([&] { check (! v->keyPressed (juce::KeyPress ('c', juce::ModifierKeys(), 'c')) && s.shelf.size() == count, "editing keys do nothing while the tape is out of sight"); }); key (juce::KeyPress::tabKey);
+
+        // The jackfield, worked with the mouse.
+        step ([&]
+        {
+            check (v->shownPage() == MainView::treatmentPage, "Tab again shows the treatments"); m.setKeys (-1); v->refreshNow(); auto& f = v->treatmentsPage().field;
+            const auto now = juce::Time::getCurrentTime(); const auto event = [&] (juce::Point<float> p, juce::Point<float> from) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys::leftButtonModifier, 0.5f, 0, 0, 0, 0, &f, &f, now, from, now, 1, p != from); };
+            const auto drag = [&] (juce::Point<float> a, juce::Point<float> b) { f.mouseDown (event (a, a)); f.mouseDrag (event (b, a)); f.mouseUp (event (b, a)); }; const auto click = [&] (juce::Point<float> a) { f.mouseDown (event (a, a)); f.mouseUp (event (a, a)); };
+            drag (f.outputAt (Source::wobbulator), f.inputAt (intoRing1)); check (s.treat.plugged (intoRing1) == Source::wobbulator, "dragging plugs a cord in");
+            click (f.outputAt (Source::oscillator12)); click (f.inputAt (intoPalace + 15)); check (s.treat.plugged (intoPalace + 15) == Source::oscillator12, "so does clicking both ends");
+            drag (f.inputAt (intoLimiter), f.outputAt (Source::ring1)); check (s.treat.plugged (intoLimiter) == Source::ring1, "or dragging backwards");
+            drag (f.outputAt (Source::limiter), f.inputAt (Jackfield::firstRecord + 1)); check (s.decks[1].source == (int) Source::limiter, "and into tape");
+            drag (f.outputAt (Source::machine2), f.inputAt (Jackfield::firstRecord + 1)); check (s.decks[1].source == (int) Source::limiter, "a machine is not plugged straight into itself");
+            drag (f.inputAt (intoLimiter), f.inputAt (intoShaper)); check (s.treat.plugged (intoLimiter) == Source::none && s.treat.plugged (intoShaper) == Source::ring1, "a cord can be moved");
+            click (f.inputAt (intoShaper)); check (s.treat.plugged (intoShaper) == Source::none, "a click unplugs"); s.swapCords(); check (s.treat.plugged (intoShaper) == Source::ring1, "and it can be put back");
+            drag (f.inputAt (intoShaper), { 3, 3 }); check (s.treat.plugged (intoShaper) == Source::none, "dropping the end anywhere else unplugs it");
+            s.decks[2].source = 0; v->treatmentsPage().machines.machine[2].record.onClick(); check (! s.decks[2].record, "REC with nothing plugged in says so instead");
+            v->treatmentsPage().apply (Studio::bankThroughPalace); s.treat.speed = 0.7f; run (1); v->refreshNow(); check (s.palaceSpeed > 0.2, "a set-up runs"); v->treatmentsPage().apply (Studio::unplugged); s.decks[1].source = 0;
+            for (int i = 0; i < Jackfield::ends; ++i) if (f.inputAt (i) == juce::Point<float>()) check (false, "every input has a jack");
+            int hidden = 0; for (int i = 1; i < jacks; ++i) hidden += f.outputAt ((Source) i) == juce::Point<float>(); check (hidden == 0, "every output has a jack"); count = s.shelf.size();
+        });
+        step ([&] { check (! v->keyPressed (juce::KeyPress ('c', juce::ModifierKeys(), 'c')) && s.shelf.size() == count, "no unseen editing here either"); });
+        key (juce::KeyPress::tabKey); step ([&] { check (v->shownPage() == MainView::tapePage, "and back to the tape bench"); });
 
         // Import a file dropped on the window; a bad one must only be reported.
         step ([&]

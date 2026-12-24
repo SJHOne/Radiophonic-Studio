@@ -25,6 +25,7 @@ struct Settings
     struct Oscillator { double hz = 440; bool square = false; float mark = 0.5f, level = 0.7f; bool steady = false; };
     struct Circuit { int attack = 0; double decay = 0.2; int feed = 0; };       // attack -1: simply switched on; decay < 0: held
     std::array<Oscillator, oscillators> oscillator;
+    unsigned tapped = 0;                                                        // oscillators whose own jacks are in use, as bits
     std::array<Circuit, circuits> circuit;
     double edge = 13000;                                                        // how far up a square wave's harmonics reach, c/s
     float keyLevel = 1, drift = 1.5f;                                           // drift in cents
@@ -32,7 +33,7 @@ struct Settings
     struct { bool on = false; float level = 0.3f; } noise;
     struct { double decay = 0.6, cutoff = 5000, rate = 0; bool ricochet = false; float level = 0.8f; } gun;    // rate 0: single shots
 };
-struct Outputs { float *steady, *keyed, *wobbulator, *noise, *gun; };
+struct Outputs { float *steady, *keyed, *wobbulator, *noise, *gun; float* const* single = nullptr; };       // single: one for each oscillator
 
 /** A step with nothing above the audio band, for square waves without false tones. */
 class SmoothStep
@@ -202,9 +203,12 @@ public:
             for (auto& o : osc)
             {
                 o.phase += o.step;
-                if (! o.on) continue;
+                if (! o.on) { if (out.single != nullptr) out.single[&o - osc.data()][i] = 0; continue; }
                 o.gate += towards (o.wanted - o.gate, ramp);
-                steady += o.gate * o.level * tone (o, o.wave, 0, s.oscillator[(size_t) (&o - osc.data())]);
+                const auto which = (size_t) (&o - osc.data());
+                const float x = o.level * tone (o, o.wave, 0, s.oscillator[which]);
+                steady += o.gate * x;
+                if (out.single != nullptr) out.single[which][i] = o.tapped ? 0.5f * x : 0.0f;
             }
             for (size_t c = 0; c < key.size(); ++c)
             {
@@ -237,7 +241,7 @@ public:
 
 private:
     static constexpr int tick = 32;
-    struct Osc { uint64_t phase = 0, step = 0; double pitch = 0; float level = 0, gate = 0, wanted = 0; bool on = false; Wave wave; };
+    struct Osc { uint64_t phase = 0, step = 0; double pitch = 0; float level = 0, gate = 0, wanted = 0; bool on = false, tapped = false; Wave wave; };
     struct Key { Keyer keyer; Wave wave; int octave = 0, note = -1; bool on = false, hurry = false; };
 
     static float towards (float want, float most) { return std::clamp (want, -most, most); }      // move by at most this much
@@ -281,7 +285,8 @@ private:
             const double breath = 1 + 0.004 * std::sin (2 * pi * t * 0.61 * k + (double) i) + 0.002 * std::sin (2 * pi * t * 2.3 * k);
             o.level += fade * (w.level * (float) breath - o.level);
             o.wanted = w.steady ? 1.0f : 0.0f; if (snap) o.gate = o.wanted;
-            const bool on = w.steady || o.gate > 0;
+            o.tapped = (s.tapped >> i) & 1;
+            const bool on = w.steady || o.gate > 0 || o.tapped;
             if (on && ! o.on) o.wave.clear();
             o.on = on;
         }

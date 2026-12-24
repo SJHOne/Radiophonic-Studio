@@ -13,8 +13,12 @@ public:
     {
         name.setTooltip ("Load, change or remove a VST3 plugin"); name.onClick = [this] { menu(); };
         open.setButtonText ("Open"); open.setTooltip ("Open the plugin's own window"); open.onClick = [this] { rack.showWindow (number); };
-        const char* sources[] = { "No input", "Input 1", "Input 2", "Machine 1", "Machine 2", "Machine 3", "Plugin 1", "Plugin 2", "Plugin 3" };
-        for (int i = 0; i < 9; ++i) if (i != 6 + n) input.addItem (sources[i], i + 1);
+        for (int i = 0; i < jacks; ++i)
+        {
+            if (i == (int) Source::plugin1 + n) continue;
+            if (i == (int) Source::keying || i == (int) Source::filter1 || i == (int) Source::oscillator1) input.addSeparator();
+            input.addItem (i == 0 ? juce::String ("No input") : Studio::jackName ((Source) i, false), i + 1);
+        }
         input.setTooltip ("Sound sent into the plugin, for effects");
         input.onChange = [this] { rack.setInput (number, (Source) (input.getSelectedId() - 1)); };
         for (auto* c : std::initializer_list<juce::Component*> { &name, &open, &input }) { c->setWantsKeyboardFocus (false); addAndMakeVisible (c); }

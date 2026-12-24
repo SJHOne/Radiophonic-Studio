@@ -44,6 +44,8 @@ public:
         incoming.ensureSize (8192);
         for (auto& r : replay) r.assign ((size_t) block, 0.0f);
         for (auto& r : ring) r.assign ((size_t) juce::nextPowerOfTwo (2 * block), 0.0f);
+        for (auto& r : jackSound) r.assign ((size_t) block, 0.0f);
+        for (auto& r : jackRing) r.assign ((size_t) juce::nextPowerOfTwo (2 * block), 0.0f);
         written = 0;
         for (auto& s : slot)
         {
@@ -66,10 +68,15 @@ public:
             for (int c = 0; c < numIn; ++c)  ip[(size_t) c] = in[c] != nullptr ? in[c] + start : nullptr;
             for (int c = 0; c < numOut; ++c) op[(size_t) c] = out[c] != nullptr ? out[c] + start : nullptr;
             runPlugins (ip.data(), numIn, n);
+            studio.setTempo (head.bpm);
             for (size_t i = 0; i < 3; ++i) { studio.rackAudio[i] = slot[i].out.data(); studio.replayOut[i] = replay[i].data(); }
+            for (size_t j = (size_t) Source::keying; j < jackSound.size(); ++j) studio.jackOut[j] = jackSound[j].data();
+            uint64_t uses = 0; for (auto& s : slot) uses |= uint64_t (1) << s.input.load(); studio.rackUses = uses;
             studio.process (ip.data(), numIn, op.data(), numOut, n);
             for (size_t m = 0; m < 3; ++m)
                 for (int i = 0; i < n; ++i) ring[m][(size_t) (written + i) & (ring[m].size() - 1)] = replay[m][(size_t) i];
+            for (size_t j = (size_t) Source::keying; j < jackSound.size(); ++j)
+                for (int i = 0; i < n; ++i) jackRing[j][(size_t) (written + i) & (jackRing[j].size() - 1)] = jackSound[j][(size_t) i];
             written += n;
             head.samples += n;
         }
@@ -88,7 +95,7 @@ public:
     int getKeys() const { return keys; }
     void setInput (int n, Source s) { slot[(size_t) n].input = (int) s; studio.changedSinceSave = true; }
     Source getInput (int n) const { return (Source) slot[(size_t) n].input.load(); }
-    void setTempo (double bpm) { head.bpm = bpm; }
+    void setTempo (double bpm) { head.bpm = bpm; }                       // read by plugins and by the Crystal Palace
 
     bool isLoaded (int n) const { return slot[(size_t) n].plugin != nullptr; }
     bool isBusy (int n) const { return slot[(size_t) n].busy; }
@@ -307,7 +314,12 @@ private:
                     const auto& r = ring[(size_t) src - (size_t) Source::machine1];
                     for (int i = 0; i < n; ++i) to[i] = r[(size_t) (written - block + i) & (r.size() - 1)];
                 }
-                else if (src >= Source::plugin1 && (size_t) src - (size_t) Source::plugin1 != k)
+                else if (src >= Source::keying)
+                {
+                    const auto& r = jackRing[(size_t) src];
+                    for (int i = 0; i < n; ++i) to[i] = r[(size_t) (written - block + i) & (r.size() - 1)];
+                }
+                else if (src >= Source::plugin1 && src <= Source::plugin3 && (size_t) src - (size_t) Source::plugin1 != k)
                     std::copy_n (slot[(size_t) src - (size_t) Source::plugin1].out.data(), n, to);
             }
 
@@ -420,7 +432,7 @@ private:
         for (auto* e : r->getChildWithTagNameIterator ("slot"))
         {
             if (n >= slots) break;
-            slot[(size_t) n].input = juce::jlimit (0, (int) Source::plugin3, e->getIntAttribute ("input"));
+            slot[(size_t) n].input = juce::jlimit (0, jacks - 1, e->getIntAttribute ("input"));
             if (const auto* x = e->getChildByName ("plugin"))
             {
                 juce::String error;
@@ -462,6 +474,7 @@ private:
     juce::MidiMessageCollector collector;
     juce::MidiBuffer incoming;
     std::array<std::vector<float>, 3> replay, ring;
+    std::array<std::vector<float>, (size_t) jacks> jackSound, jackRing;             // sources and treatments, for plugins
     int64_t written = 0;
     double rate = 48000; int block = 512;
     std::atomic<int> keys { -1 };

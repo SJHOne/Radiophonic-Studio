@@ -3,7 +3,7 @@
 A software version of the BBC Radiophonic Workshop's 1963-68 tape rooms.
 Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 
-**State:** phases 0 to 5. The tape bench and the sound sources work as an app, which can use VST3 plugins, and as plugins for Cubase.
+**State:** phases 0 to 6. The tape bench, sound sources, treatments and jackfield work as an app, which can use VST3 plugins, and as plugins for Cubase.
 
 Double-click `Radiophonic Studio.bat` to run it.
 
@@ -30,14 +30,14 @@ Three slots at the lower right hold VST3 instruments or effects.
    cannot take the app down. Loading an instrument also points the MIDI keyboard at it, if the keyboard was off.
 2. To record it, choose it in a tape machine's source menu and press **REC**. You hear the plugin itself through its
    **Level** knob; the tape is muted while recording unless **Hear rec** is ticked.
-3. For an effect, choose what goes into it: an input, a tape machine or another plugin. Then record the effect on
+3. For an effect, choose what goes into it: an input, a tape machine, a sound source, a treatment or another plugin. Then record the effect on
    another machine. A machine reaches an effect one audio block late (about 5 ms at 256 samples).
 
 Plugins and their settings are saved with the project. If one is missing when a project opens, its settings are
 kept. Plugins are heard and recorded in mono. MIDI knobs not tied to the bench go to the plugin being played.
 
 ## Sound sources
-Press **Sound sources** (or Tab). The MIDI keyboard then plays the keying unit, unless it was already playing something else.
+Press **SOUNDS** (or Tab). The MIDI keyboard then plays the keying unit, unless it was already playing something else.
 
 - **Twelve oscillators**, laid out like a Jason AG-10. The dial runs backwards, as on the original. Hold Ctrl while dragging for
   fine tuning, or click the reading and type `440` or `C#4+20`. **KEYED** sounds only through the keying unit; **STEADY** sounds all the time.
@@ -52,6 +52,22 @@ Press **Sound sources** (or Tab). The MIDI keyboard then plays the keying unit, 
 To record, press **REC** beside a machine at the foot of the page. The source menu on the tape bench can choose one source alone.
 While recording in the app you hear the source itself; tick **Hear rec** on the machine to hear the tape too, for echo.
 In Cubase you hear both, so turn **Monitor** at the foot of the page down to hear only tape.
+
+## Treatments and jackfield
+Press **TREATMENTS** (or Tab again). Outputs are the upper rows of jacks and inputs the lower ones.
+- **Plugging:** drag from one jack to another, or click one and then the other. Click a plugged input to take the cord out.
+  Right-click a jack for a list. Point at a jack to pick out its own cords. **CORDS BACK** undoes the last change of cord.
+  An output can feed any number of inputs; an input takes one cord, so use the **Mixer** to join sounds.
+- **To tape:** plug a treatment into **Rec 1**, **2** or **3**, then press **REC** at the foot of the page.
+- **Hearing:** a sound plugged into a treatment is no longer heard directly; **Untreated** brings the original back.
+  In the app, treated inputs are silent until you press **MICS MUTED**, because a microphone may howl. Use headphones.
+- **Loops:** cords may go round in a circle, best through the Mixer. The cord marked LOOP carries its sound about 1 ms late.
+  Above unity a loop howls, but it cannot grow without limit.
+- **Set-ups** has ready-made patches: Dalek voice, oscillators round the Crystal Palace, two bands of noise, and tape repeats.
+
+The units: two filters with nine cut-offs each way, response control, octave (or third-octave) filter, two ring modulators,
+square-wave shaper, limiter, mixer, and the Crystal Palace, which steps round sixteen inputs. An empty Crystal Palace input carries
+on the sound before it. **Locked to** turns it in time with the song in Cubase, or with the tempo box in the app.
 
 ## In Cubase
 Close Cubase and double-click `Install plugins for Cubase.bat`. There are two plugins:
@@ -74,7 +90,7 @@ never change your tapes. Playing in real time with **REC** on does record.
 or press **Tapes** to keep them in the song's own folder. If tapes go missing, **Tapes** can look for them.
 Nothing is deleted from the folder automatically, because older versions of a song may still need it.
 
-Every knob can be automated. **Save** and **Open** in the plugin exchange projects with the app.
+Knobs can be automated; cords, switches and **Locked to** cannot. **Save** and **Open** in the plugin exchange projects with the app.
 
 ## Tape sound
 The knobs along the top set the character of every machine. Double-click one for its standard setting.
@@ -94,6 +110,7 @@ part of the recording. There is no autosave.
 ## Code
 - `dsp/` tape engine, plain C++17, no JUCE: `Pages.h`, `Strip.h` (tape and splicing), `Resample.h` (speed, head losses),
   `Sound.h` (equalisation, saturation, hiss), `Bench.h` (up to three machines on one tape)
+- `dsp/Treatments.h` the treatments, and the order to run them in; `dsp/crystal/` the Crystal Palace, copied unchanged from its own project
 - `studio/` three machines, shelf, edits, undo and files, with no interface; shared with the plugin later
 - `host/` the plugin rack, app only
 - `ui/` the bench; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
@@ -111,6 +128,7 @@ To check the audio interface, playing only silence and keeping nothing:
 ## Rules for using the engine
 - One control thread loads tapes, takes snapshots and calls `Bench::service()` about every 50 ms.
 - `dsp/Sources.h` holds the sound sources. They advance on a clock counted from `begin()`, so renders do not depend on block size.
+- Treatments restart whenever the song starts, and rest when nothing is plugged in. `Studio::process` runs them in cord order; only a cord that closes a loop is late, by one 64-sample chunk.
 - New automatable knobs go at the end of the list in `plugin/Processor.h`.
 - The audio thread only calls `process()`, `setPosition()` and `begin()`.
 - In the app, `Rack` runs the plugins and then `Studio`; it holds a slot's lock while its plugin runs.
