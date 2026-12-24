@@ -7,17 +7,18 @@ class Jackfield : public juce::Component, public juce::TooltipClient
 {
 public:
     std::function<void (juce::String)> onMessage;
-    static constexpr int firstRecord = sockets, ends = sockets + 3;          // the tape machines' record amplifiers follow the treatments' inputs
+    static constexpr int firstRecord = sockets, firstTrack = sockets + 3, ends = firstTrack + EightTrack::tracks;          // the tape machines' record amplifiers follow the treatments' inputs
 
     explicit Jackfield (Studio& s) : studio (s) { setTitle ("Jackfield"); shown.fill (-1); }
 
     /** What is plugged into an input. */
-    Source at (int socket) const { return socket >= firstRecord ? (Source) studio.decks[(size_t) (socket - firstRecord)].source.load() : studio.treat.plugged (socket); }
-    bool isAllowed (int socket, Source s) const { return socket < firstRecord || s != (Source) ((int) Source::machine1 + socket - firstRecord); }
+    Source at (int socket) const { return socket >= firstRecord ? (Source) recorder (socket).source.load() : studio.treat.plugged (socket); }
+    bool isAllowed (int socket, Source s) const { return socket < firstRecord || s != (socket >= firstTrack ? EightTrack::jack (socket - firstTrack) : (Source) ((int) Source::machine1 + socket - firstRecord)); }
+    Deck& recorder (int socket) const { return socket >= firstTrack ? (Deck&) studio.eight.track[(size_t) (socket - firstTrack)] : studio.decks[(size_t) (socket - firstRecord)]; }
     void plug (int socket, Source s)
     {
-        if (! isAllowed (socket, s)) { say ("A machine cannot record its own replay directly: that would howl. Send it through a treatment or the mixer."); return; }
-        if (socket >= firstRecord) { studio.decks[(size_t) (socket - firstRecord)].source = (int) s; studio.changedSinceSave = true; }
+        if (! isAllowed (socket, s)) { say (socket >= firstTrack ? "A track is silent while it records, so it cannot record itself. Copy it to another track." : "A machine cannot record its own replay directly: that would howl. Send it through a treatment or the mixer."); return; }
+        if (socket >= firstRecord) { recorder (socket).source = (int) s; studio.changedSinceSave = true; }
         else studio.plug (socket, s);
         if (s != Source::none) say (Studio::jackName (s, studio.inPlugin) + " into " + nameOf (socket) + (studio.isLate (socket) ? ". This cord closes a loop, so its sound arrives " + lateness() + " late." : juce::String()));
         repaint();
@@ -25,6 +26,7 @@ public:
     static juce::String nameOf (int socket)
     {
         static const char* names[] = { "Filter 1", "Filter 2", "Octave filter", "Response", "Ring mod 1", "Ring mod 1 carrier", "Ring mod 2", "Ring mod 2 carrier", "Shaper", "Limiter" };
+        if (socket >= firstTrack) return "8-track " + juce::String (socket - firstTrack + 1) + " record";
         if (socket >= firstRecord) return "Machine " + juce::String (socket - firstRecord + 1) + " record";
         if (socket >= intoGroup1) return "Group " + juce::String (socket - intoGroup1 + 1) + " return";
         if (socket >= intoMixer) return "Mixer " + juce::String (socket - intoMixer + 1);
@@ -73,7 +75,7 @@ public:
         holes.clear(); rows.clear(); hover = nullptr;
         auto r = getLocalBounds().reduced (6, 5); const int gap = juce::jmax (4, r.getHeight() / 9), h = (r.getHeight() - gap) / 5;
         ring = juce::jlimit (5.0f, 8.0f, (float) h * 0.15f);
-        std::vector<int> sound, treated, single, in, record, palace, desk, back;
+        std::vector<int> sound, treated, single, in, record, palace, desk, back, tracks, onTracks;
         for (int i = (int) Source::input1; i <= (int) Source::allSources; ++i) if (! (studio.inPlugin && i >= (int) Source::plugin1 && i <= (int) Source::plugin3)) sound.push_back (i);
         for (int i = (int) Source::filter1; i <= (int) Source::mixer; ++i) treated.push_back (i);
         for (int i = (int) Source::oscillator1; i <= (int) Source::oscillator12; ++i) single.push_back (i);
@@ -81,7 +83,8 @@ public:
         for (int i = intoMixer; i < intoGroup1; ++i) in.push_back (i);
         for (int i = intoGroup1; i < sockets; ++i) back.push_back (i);
         for (int i = (int) Source::group1; i <= (int) Source::console; ++i) desk.push_back (i);
-        for (int i = firstRecord; i < ends; ++i) record.push_back (i);
+        for (int t = 0; t < EightTrack::tracks; ++t) { tracks.push_back ((int) EightTrack::jack (t)); onTracks.push_back (firstTrack + t); }
+        for (int i = firstRecord; i < firstTrack; ++i) record.push_back (i);
         for (int i = intoPalace; i < intoMixer; ++i) palace.push_back (i);
         const auto line = [this] (juce::Rectangle<int> a, juce::String name, bool out, const std::vector<int>& what)
         {
@@ -94,10 +97,10 @@ public:
         };
         line (r.removeFromTop (h), "SOUNDS OUT", true, sound);
         auto b = r.removeFromTop (h); line (b.removeFromLeft (b.getWidth() * 10 / 16), "TREATMENTS OUT", true, treated); line (b, "CONSOLE OUT", true, desk);
-        line (r.removeFromTop (h), "OSCILLATORS OUT, ONE BY ONE", true, single);
+        auto o = r.removeFromTop (h); line (o.removeFromLeft (o.getWidth() * 12 / 20), "OSCILLATORS OUT, ONE BY ONE", true, single); line (o, "EIGHT-TRACK OUT", true, tracks);
         r.removeFromTop (gap);
         auto c = r.removeFromTop (h); const int each = c.getWidth() / 20; line (c.removeFromLeft (each * 14), "INTO TREATMENTS", false, in); line (c.removeFromLeft (each * 3), "BACK INTO GROUPS", false, back); line (c, "INTO TAPE", false, record);
-        line (r, "INTO THE CRYSTAL PALACE  (an empty one carries on the sound before it)", false, palace);
+        line (r.removeFromLeft (r.getWidth() * 16 / 24), "INTO THE CRYSTAL PALACE  (an empty one carries on the sound before it)", false, palace); line (r, "INTO THE EIGHT-TRACK", false, onTracks);
     }
 
     void mouseMove (const juce::MouseEvent& e) override { mouse = e.position; const auto* h = holeAt (mouse); if (h != hover || held.active) { hover = h; repaint(); } }
@@ -138,7 +141,9 @@ private:
     void say (const juce::String& t) { if (onMessage) onMessage (t); }
     juce::String labelOf (bool out, int i) const
     {
+        if (out && i >= (int) Source::track1) return juce::String (i - (int) Source::track1 + 1);
         if (out) return i >= (int) Source::oscillator1 && i <= (int) Source::oscillator12 ? juce::String (i - (int) Source::oscillator1 + 1) : Studio::jackName ((Source) i, studio.inPlugin);
+        if (i >= firstTrack) return juce::String (i - firstTrack + 1);
         if (i >= firstRecord) return "Rec " + juce::String (i - firstRecord + 1);
         if (i >= intoPalace && i < intoMixer) return juce::String (i - intoPalace + 1);
         if (i >= intoGroup1) return "Group " + juce::String (i - intoGroup1 + 1);

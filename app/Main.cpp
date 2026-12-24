@@ -58,7 +58,7 @@ private:
         }
         return false;
     }
-    void audioDeviceAboutToStart (juce::AudioIODevice* d) override { studio.stopMaster(); rack.prepare (d->getCurrentSampleRate(), d->getCurrentBufferSizeSamples()); }
+    void audioDeviceAboutToStart (juce::AudioIODevice* d) override { studio.stopMaster(); studio.eight.inputDelay = d->getInputLatencyInSamples(); studio.eight.outputDelay = d->getOutputLatencyInSamples(); rack.prepare (d->getCurrentSampleRate(), d->getCurrentBufferSizeSamples()); }
     void audioDeviceStopped() override {}
     void audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int n, const juce::AudioIODeviceCallbackContext&) override
     {

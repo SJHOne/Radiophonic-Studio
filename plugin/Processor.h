@@ -22,7 +22,10 @@ public:
                           // Phase 7
                           "channel1.fader", "channel2.fader", "channel3.fader", "channel4.fader", "channel5.fader", "channel6.fader", "channel7.fader", "channel8.fader", "channel9.fader", "channel10.fader", "channel11.fader", "channel12.fader", "channel13.fader", "channel14.fader", "channel15.fader", "channel16.fader", "channel17.fader", "channel18.fader", "channel19.fader", "channel20.fader",
                           "channel1.echo", "channel2.echo", "channel3.echo", "channel4.echo", "channel5.echo", "channel6.echo", "channel7.echo", "channel8.echo", "channel9.echo", "channel10.echo", "channel11.echo", "channel12.echo", "channel13.echo", "channel14.echo", "channel15.echo", "channel16.echo", "channel17.echo", "channel18.echo", "channel19.echo", "channel20.echo",
-                          "group1.fader", "group2.fader", "group3.fader", "echo1.fader", "echo2.fader", "main.fader", "plate.time", "plate.bass", "drum.time", "drum.repeats", "room.time", "room.distance" })
+                          "group1.fader", "group2.fader", "group3.fader", "echo1.fader", "echo2.fader", "main.fader", "plate.time", "plate.bass", "drum.time", "drum.repeats", "room.time", "room.distance",
+                          // Phase 8
+                          "eight.speed", "track1.level", "track2.level", "track3.level", "track4.level", "track5.level", "track6.level", "track7.level", "track8.level",
+                          "track1.input", "track2.input", "track3.input", "track4.input", "track5.input", "track6.input", "track7.input", "track8.input" })
         {
             auto& c = studio.controls.at (id);
             auto* p = new Parameter (id, c);

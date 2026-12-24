@@ -3,13 +3,13 @@
 A software version of the BBC Radiophonic Workshop's 1963-68 tape rooms.
 Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 
-**State:** phases 0 to 7 are built: tape bench, sound sources, treatments, jackfield, console and echo. They work as an app, which
-can use VST3 plugins, and as two plugins for Cubase. The eight-track (phase 8), and artwork, manual and installer (phase 9), are still to come.
+**State:** phases 0 to 8 are built: tape bench with five kinds of tape machine, sound sources, treatments, jackfield, console, echo and eight-track.
+They work as an app, which can use VST3 plugins, and as two plugins for Cubase. Still to come: artwork, manual and installer (phase 9).
 
 - **App:** double-click `Radiophonic Studio.bat`.
 - **Cubase:** close it and double-click `Install plugins for Cubase.bat`. Do this again after every build. If Cubase is still open, it copies nothing and waits.
 
-There are four pages, **TAPE**, **SOUNDS**, **TREAT** and **CONSOLE**; the buttons are at the top right, and Tab steps through them.
+There are five pages, **TAPE**, **SOUNDS**, **TREAT**, **CONSOLE** and **8-TRACK**; the buttons are at the top right, and Tab steps through them.
 
 ## First session
 1. Machine 1 is set to **Input 1**. Press **REC**, make a sound, press **STOP**. Its replay is muted
@@ -24,8 +24,22 @@ There are four pages, **TAPE**, **SOUNDS**, **TREAT** and **CONSOLE**; the butto
    Above 100% it runs away.
 7. **REC MASTER** records everything you hear to a WAV file.
 
+## Kinds of tape machine
+The left-hand menu under each machine's buttons chooses what kind it is, and its speed in inches a second. The tape stays on.
+- **Philips**, 7.5 or 15: the standard, quick to start. Every machine is one until you change it.
+- **Motosacoche**, 15 only: takes fifteen seconds to get up to speed, so everything played or recorded meanwhile swoops. **Varispeed** glides just as slowly.
+  For a clean recording, let it run up first and then press **REC**.
+- **Reflectograph**, 3 to 8: any speed between, set with **Varispeed**, which shows inches a second. It goes no lower or higher, from the MIDI keyboard either.
+- **Ferrograph**, 7.5 or 15: a small machine, with more hiss, wow and flutter, and a little duller.
+- **BTR/2**, 7.5 or 15: a big studio machine, quieter, steadier and slower to start.
+
+The knobs along the top still set the sound of them all; each kind adds its own share. **Dub at speed** uses the kind of machine the tape is on.
+With **One tape through all three**, machine 1's kind counts for all. In Cubase, a machine that starts with the song starts at full speed, whichever it is.
+The speeds, and the Motosacoche's fifteen seconds, come from written sources (for the Ferrograph and BTR/2, only from our plan); the differences in sound are guesses.
+
 ## Keys
-Tab next page. The rest work on the **TAPE** page; on the others only Space, R, 1-3 and the Ctrl keys do. In Cubase, Space and Enter stay with Cubase.
+Tab next page. The rest work on the **TAPE** page; on **SOUNDS**, **TREAT** and **CONSOLE** only Space, R, 1-3 and the Ctrl keys do.
+On **8-TRACK**: Space play/stop, 1-8 choose track, R ready to record, A and B mark, Enter play from A, Ctrl+Z / Ctrl+Y undo and redo a track. In Cubase, Space and Enter stay with Cubase.
 
 Space play/stop, R record, 1-3 choose machine, A and B mark, Q A to silence, N set B one note after A,
 Enter play from A, C copy, X cut out, L loop, D dub at speed, J join on, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S save.
@@ -79,19 +93,39 @@ on the sound before it. **Locked to** turns it in time with the song in Cubase, 
 Press **CONSOLE**. Nothing is plugged in at first, and everything is heard as before. **PLUGGING > Normal plugging** connects
 the machines, inputs and sound sources; or press a name strip above a fader to choose. What is plugged into the console is then
 heard only through it.
-- **Channels:** 1 to 8 go by group 1 (they are meant for the eight-track, but take anything), 9 to 19 by group 2 or 3, and 20 straight to
+- **Channels:** 1 to 8, for the eight-track, go by group 1, 9 to 19 by group 2 or 3, and 20 straight to
   the main fader. The switch above each fader changes this. The white line on a fader is the line-up mark: no change in level.
 - **Echo:** the small knob is the ten-position mixture switch, from all direct (0) to all echo (9). **E1/E2** chooses the echo.
   Two of the three devices can be used at once: a **plate**, a **drum** with seven heads, and an echo **room**.
 - **Groups through a treatment:** in normal plugging, group 2 passes through Filter 1 and group 3 through Filter 2. To use something else, plug
   **Group 2** (console out) into a treatment and the treatment into **Group 2** (back into groups) on the jackfield. If a group goes silent, look there.
-- **Remote start:** **CUE** winds the machines marked **WITH ALL** to their mark A, and **START ALL** starts them at exactly the same moment.
+- **Remote start:** **CUE** winds the machines marked **WITH ALL** to their mark A, and **START ALL** starts them at exactly the same moment. The fourth start is the eight-track's.
 - **Master tape:** **REC** records the main output on to a fourth machine, for up to ten minutes. Press **STOP** and it is on the tape shelf.
   (**REC MASTER** at the top is different: it records everything you hear to a WAV file.) Autosave covers a master once it is on the shelf.
   Stop the master tape before saving the project.
 - **Microphones** (app only): opening a microphone's fader mutes the loudspeaker, as it might howl. With headphones on, press **MICS MUTED**.
 - **Tone and dim:** **TONE** sends 1,000 c/s through the main fader. **DIM** (app only) turns the loudspeaker down 20 dB; recordings are not changed.
 - **Meter:** line-up tone reads 4; aim for peaks of 6. Every fader can be tied to a MIDI fader with a right-click.
+
+## Eight-track
+Press **8-TRACK**. Eight tracks lie side by side on one tape, so whatever you record while listening to one track stays in step with it.
+The Workshop's way of building up a piece, for which the tracks start ready plugged:
+1. Put a rhythm loop on machine 1. On the eight-track press **REC** on track 1. On the console press **START ALL**, then **STOP** when it is long enough.
+   (**START ALL** starts every machine marked **WITH ALL**, so switch that off for machines 2 and 3.) Turn machine 1's level down.
+2. Choose what track 8 records, press its **REC**, then **|<** and **PLAY**. You hear track 1 while you record the part on 8.
+3. When it is right, copy it: press **REC** on track 2, which records track 8, then **|<** and **PLAY**.
+4. **WIPE** track 8 and do the next part, copying to 3, and so on.
+5. To mix, use **Normal plugging** on the console: tracks 1 to 8 come up on channels 1 to 8. Record it with the master tape.
+
+- **One head per track:** a track is silent while it records, as on the real machine, so there is no tape echo here.
+- **REC** only gets a track ready; it records while the tape plays. Press it during play to drop in and out. Stopping takes every track out of record.
+- **Erasing:** only track 8 had an erase head. Recording again on tracks 1 to 7 leaves a ghost of the old sound, so **WIPE** first,
+  or tick **Erase head on every track**.
+- **Playing along** (app only): sound from the inputs, keys and plugins is moved back by the delay that the audio interface reports, so it lies where you played it.
+- **Copying through** a treatment or the console keeps step too. Choose it as the track's source, or use the jacks at the right of the jackfield.
+- **Tape shelf:** **TO SHELF** copies the chosen track, from A to B if marked. **Lay at A** puts a tape from the shelf on the chosen track.
+- **Speed** runs from 0 to 40 inches a second, and changes every track's pitch together. The tape holds ten minutes at 15.
+- In Cubase, tick **Eight-track starts with the song**.
 
 ## In Cubase
 Close Cubase and double-click `Install plugins for Cubase.bat`. There are two plugins:
@@ -139,14 +173,14 @@ Cubase's auto save includes the plugin.
 
 ## Code
 - `dsp/` tape engine, plain C++17, no JUCE: `Pages.h`, `Strip.h` (tape and splicing), `Resample.h` (speed, head losses),
-  `Sound.h` (equalisation, saturation, hiss), `Bench.h` (up to three machines on one tape)
+  `Sound.h` (equalisation, saturation, hiss), `Bench.h` (up to three machines on one tape), `Machines.h` (the kinds of machine)
 - `dsp/Sources.h` oscillators, keying units, wobbulator, noise and gunfire
 - `dsp/Echo.h` plate, drum and room; the console itself is in `Studio::process`, with `Wiring` working out what feeds what
 - `dsp/Treatments.h` the treatments, and the order to run them in; `dsp/crystal/` the Crystal Palace, copied unchanged from its own project
-- `studio/` three machines, shelf, edits, undo and files, with no interface; shared by the app and the plugins (`Edits.h` cutting and joining, `TapeStore.h` the plugins' tape files)
+- `studio/` three machines, eight-track, shelf, edits, undo and files, with no interface; shared by the app and the plugins (`Edits.h` cutting and joining, `TapeStore.h` the plugins' tape files)
 - `studio/Autosave.h` the app's safety copies; they reuse the plugin's tape files named after their contents
 - `host/` the plugin rack, app only
-- `ui/` the four pages; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
+- `ui/` the five pages; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
 - `tests/` engine, workflow and interface tests, window snapshots, audio demo
 
 ## Build and test (PowerShell)
@@ -155,7 +189,7 @@ Cubase's auto save includes the plugin.
     & "$bin\cmake.exe" --build build/full --config Release --parallel
     & "$bin\ctest.exe" --test-dir build/full -C Release -j8
 
-Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 46 test groups; add `-R console`, for example,
+Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 49 test groups; add `-R console`, for example,
 to run only those with that word in their name. Both plugins should also pass pluginval at strictness 10; there is a copy in
 `E:\Claude\CrystalPalace\tools\pluginval`.
 
@@ -169,6 +203,8 @@ To check the audio interface, playing only silence and keeping nothing:
 - New jacks (`Source`) and sockets (`Socket`) also go at the end of their lists, because projects save them as numbers. New features must start
   "not in use", so that older projects sound the same.
 - New automatable knobs go at the end of the list in `plugin/Processor.h`.
+- The eight-track is eight tapes following one transport: `Bench` writes the path it took to `trace`, and the tracks follow it as `path`. Tracks that play run before
+  the treatments and console, and tracks that record run after them, so copies are exactly in step.
 - The audio thread only calls `process()`, `setPosition()` and `begin()`.
 - In the app, `Rack` runs the plugins and then `Studio`; it holds a slot's lock while its plugin runs.
 - A loaded tape waits until recording stops before it is swapped in.

@@ -88,7 +88,7 @@ private:
         if (! folder.createDirectory()) { finished ("could not create " + folder.getFullPathName()); return; }
         for (auto* e : xml.getChildIterator())
         {
-            if (! (e->hasTagName ("machine") || e->hasTagName ("shelf")) || n >= tapes.size()) continue;
+            if (! Studio::isTape (*e) || n >= tapes.size()) continue;
             const auto& s = tapes[n++];
             // Most tapes are the same as last time, and need not even be read.
             const auto same = std::find_if (written.begin(), written.end(), [&] (auto& w) { return w.first.sharesAllWith (s) && (w.second.isEmpty() || folder.getChildFile (w.second).existsAsFile()); });

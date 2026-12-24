@@ -3,6 +3,7 @@
 #include "Sources.h"
 #include "Treatments.h"
 #include "Echo.h"
+#include "Machines.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <deque>
 #include <functional>
@@ -14,7 +15,8 @@ enum class Source { none, input1, input2, machine1, machine2, machine3, plugin1,
                     keying, oscillators, wobbulator, noise, gunfire, allSources,
                     filter1, filter2, bands, response, ring1, ring2, shaper, limiter, palace, mixer,      // as treatments::Unit
                     oscillator1, oscillator12 = oscillator1 + 11,
-                    group1, group2, group3, echo1, echo2, console, count };      // groups: before their faders; console: the main output
+                    group1, group2, group3, echo1, echo2, console,                // groups: before their faders; console: the main output
+                    track1, track8 = track1 + 7, count };             // the eight-track's
 constexpr int jacks = (int) Source::count;
 inline bool isTreatment (Source s) { return s >= Source::filter1 && s <= Source::mixer; }
 
@@ -24,11 +26,15 @@ enum Socket { intoFilter1, intoFilter2, intoBands, intoResponse, intoRing1, into
 /** One tape machine: controls, what the audio thread reports back, and the tape on it. */
 struct Deck
 {
+    /** pages, seed: see tape::Bench. */
+    explicit Deck (size_t pages = 256, uint32_t seed = 0) : bench (std::make_unique<tape::Bench> (pages, seed)) {}
+
     // Controls: set from any thread.
     std::atomic<int> transport { 0 };
     std::atomic<bool> record { false }, erase { true }, hearInput { false };
     std::atomic<float> nominal { 15 }, semitones { 0 }, inputGain { 1 }, level { 0.8f }, echo { 0 };
     std::atomic<int> source { 1 };
+    std::atomic<int> kind { tape::philips };               // see tape::KindOfMachine; change it with Studio::setKind
     std::atomic<double> handTarget { 0 };                  // inches at the replay head
     std::atomic<double> goTo { std::numeric_limits<double>::quiet_NaN() };
 
@@ -41,7 +47,9 @@ struct Deck
     std::atomic<bool> busy { false };                      // still laying down a recording
     std::atomic<float> inputMeter { 0 }, outputMeter { 0 };
 
-    double ips() const { return nominal.load() * std::pow (2.0, semitones.load() / 12.0); }
+    const tape::KindOfMachine& machine() const { return tape::KindOfMachine::of (kind); }
+    double ips() const { return ipsAt (semitones); }
+    double ipsAt (double varispeed) const { return machine().ips (nominal, varispeed); }
 
     // Message thread only.
     struct State { tape::Strip strip; juce::String what; };
@@ -55,15 +63,46 @@ struct Deck
 
 private:
     friend class Studio;
-    std::unique_ptr<tape::Bench> bench = std::make_unique<tape::Bench>(), renderBench;
+    std::unique_ptr<tape::Bench> bench, renderBench;
     std::atomic<double> keyPlace { 0 };                    // the earlier mark, for the audio thread
     bool followed = false;                                 // audio thread
     int64_t startIn = -1;                                  // samples until it starts, or -1
     struct Before { double place; int transport; float semitones; bool record; } before {};
     std::atomic<double> length { 0 };
-    std::atomic<bool> loop { false };
+    std::atomic<bool> loop { false }, hasSound { false };
     bool needsLoad = false, recorded = false, asked = false, askedFinal = false;
     int sinceAsked = 0;
+};
+
+/** The Leevers-Rich eight-track (BBC Monograph 51, section 4.5): one-inch tape, 0 to 40 inches a second. Each track has a single
+    head for both recording and replay, all in line across the tape. So whatever is recorded while listening to another track
+    lies exactly beside it, a copy from track to track stays in step, and a track is silent while it records. Only track 8 has an erase head. */
+struct EightTrack
+{
+    static constexpr int tracks = 8;
+    static constexpr double inches = 15 * 60 * 10;         // ten minutes at 15 ips
+    struct Reel : Deck { Reel() : Deck (2) {} } reel;      // moves the tape and keeps the marks; its own strip is not used
+    struct Track : Deck { explicit Track (int n) : Deck (96, 104729u * (uint32_t) (n + 1)) {} };
+    std::array<Track, (size_t) tracks> track { Track (0), Track (1), Track (2), Track (3), Track (4), Track (5), Track (6), Track (7) };
+    std::atomic<float> speed { 15 };
+    std::atomic<bool> eraseAll { false };                  // not so on the real machine, where new sound on tracks 1 to 7 joined the old
+    std::atomic<int> inputDelay { 0 }, outputDelay { 0 };  // of the audio interface, in samples: the app sets them
+    bool hasEraseHead (int t) const { return t == tracks - 1 || eraseAll; }
+    static Source jack (int t) { return (Source) ((int) Source::track1 + t); }
+
+private:
+    friend class Studio;
+    std::array<std::atomic<bool>, (size_t) tracks> took {};           // set when a take begins, so that not even the shortest is overlooked
+    // Audio thread.
+    std::array<std::array<float, 64>, (size_t) tracks> out {};
+    std::array<double, 65> path {};
+    std::array<bool, (size_t) tracks> recording {};        // from when the head changes over until all of the take is on the tape
+    std::array<int, (size_t) tracks> fading {}, late {};   // samples until it changes over, or -1
+    std::array<float, (size_t) tracks> hearing {};
+    int still = 1 << 30;                                   // samples since the tape last moved
+    // Message thread.
+    std::vector<int> undo, redo;                           // which track each change was made to
+    bool wasPlaying = false;
 };
 
 /** The controls of the sound sources. All are plain numbers so that each can be tied to a MIDI knob and saved. */
@@ -190,6 +229,7 @@ public:
     const bool inPlugin;
 
     std::array<Deck, 3> decks;
+    EightTrack eight;
     std::deque<ShelfTape> shelf;
 
     // Shared controls, any thread.
@@ -247,10 +287,20 @@ public:
     void normalPlugging();
     void unplugConsole();
     void swapConsole();                                    // back to the plugging before
-    /** Starts machines together, at the same sample; bits 0 to 2. */
+    /** Starts machines together, at the same sample; bits 0 to 2, and 3 for the eight-track. */
     void remoteStart (int which) { starting |= which; }
     void remoteStop (int which);
     void cue (int which);                                  // each to its own mark A
+
+    // Eight-track -----------------------------------------------------------------------------------
+    /** Message thread. */
+    void moveEight (Transport);                            // anything but playing puts every track out of record
+    bool armTrack (int track, bool on, juce::String& why); // records whenever the tape plays
+    bool isTrackFree (int track) const { return isFree (eight.track[(size_t) track]); }
+    bool wipeTrack (int track);
+    bool trackToShelf (int track);                         // A to B, or everything on it
+    bool shelfToTrack (int shelfIndex, int track);         // laid down from mark A
+    bool undoEight(), redoEight();
 
     /** The master tape: records the console's main output, and goes on the shelf when stopped. Message thread. */
     static constexpr double masterInches = 15 * 60 * 10;   // ten minutes
@@ -284,6 +334,8 @@ public:
     bool canRecord (int deck, juce::String& why) const;
     bool setRecord (int deck, bool on, juce::String& why);
     bool setLaced (bool on, juce::String& why);
+    /** Puts another kind of machine in a deck's place, with its tape. nominal: the speed wanted, if it has that. */
+    bool setKind (int deck, int kind, double nominal, juce::String& why);
 
     void load (int deck, const tape::Strip&, const juce::String& name, const juce::String& what);
     void change (int deck, const tape::Strip&, const juce::String& what);
@@ -301,7 +353,8 @@ public:
     bool turnOver (int deck);
     bool insertShelf (int deck, int shelfIndex, bool atEnd, double angle);
     bool insertLeader (int deck, double inches, double angle);
-    tape::BenchSettings soundSettings() const;
+    tape::BenchSettings soundSettings() const;             // of the standard machine
+    tape::BenchSettings soundSettings (int deck) const;    // of the kind of machine that this deck is
 
     void playFrom (int deck, double inches);
 
@@ -325,6 +378,7 @@ public:
     int findLost (const juce::File& folder);               // how many were found
     static std::vector<float> soundOn (const tape::Strip&);                             // up to the last recording
     static bool writeRaw (const juce::File&, const std::vector<float>&, juce::String& error);
+    static bool isTape (const juce::XmlElement& e) { return e.hasTagName ("machine") || e.hasTagName ("shelf") || e.hasTagName ("track"); }
     static bool readStrip (const juce::File& folder, const juce::XmlElement&, tape::Strip&, juce::String& error);
     bool changedSinceSave = false;
 
@@ -348,6 +402,14 @@ private:
     tape::Bench& engine (Deck& d) { return isRendering ? *d.renderBench : *d.bench; }
     void beginRender(), endRender();
     void startWithHost (Deck&, double secondsPastCue);
+    std::array<Deck*, 4> movers() { return { &decks[0], &decks[1], &decks[2], &eight.reel }; }      // everything with a transport
+    std::vector<Deck*> tapes();                            // everything with a tape on it
+    static bool isFree (const Deck& d) { return ! d.recorded && ! d.record && ! d.busy && ! d.needsLoad; }
+    void fetch (Deck&, bool wanted);
+    bool stepBack (Deck&), stepForward (Deck&);
+    void changeTrack (int, const tape::Strip&, const juce::String& what);
+    void noteTrack (int);
+    void runEight (int numSamples);                        // moves the tape and plays every track that is not recording
 
     struct KeyEvent { enum Kind { key, gun, releaseAll, letGo } kind; int circuit, octave, note; bool down; };
     void post (KeyEvent);
@@ -383,6 +445,7 @@ private:
 
     double rate = 48000;
     bool isRendering = false, wasPlaying = false, snap = false;         // audio thread
+    std::atomic<bool> renderingNow { false };              // the same, for others
     double nextSeconds = 0, nowSeconds = 0;
     juce::CriticalSection stripLock;                       // a render copies tapes that the message thread owns
     static constexpr int chunk = 64;

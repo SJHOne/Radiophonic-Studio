@@ -234,6 +234,55 @@ static void editing()
     }
 }
 
+/** The other tape machines: speeds, run-up, character, and what a project keeps. */
+static void kindsOfMachine()
+{
+    juce::String why, error;
+    Audio tone ((size_t) (sr * 40)); for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.4f * (float) std::sin (2 * pi * 500 * (double) i / sr);
+    const auto reel = fromAudio (tone, sr, 15);
+    {
+        Room r; auto& s = r.studio; auto& d = s.decks[0]; s.wow = s.flutter = 0;
+        s.load (0, reel, "Tone", "Load"); r.settle();
+        const auto pitch = [&] (int kind, double nominal, float semitones, double wait) { r.press (0, Transport::stop); r.run (2); s.setKind (0, kind, nominal, why); d.semitones = semitones; s.playFrom (0, 0); r.run (wait); const auto x = r.listen (0.5); return loudestPitch (x, 0, x.size(), 60, 1100); };
+
+        // The Motosacoche: only 15 inches a second, and fifteen seconds to reach it.
+        s.setKind (0, motosacoche, 7.5, why); check (d.nominal == 15, "a Motosacoche has only one speed");
+        d.goTo = 0.0; r.press (0, Transport::play); r.run (1); const double early = d.speed; r.run (6.5); const double half = d.speed; r.run (7.5);
+        check (early > 2 && early < 6, "Motosacoche after 1 s, ips", early, 4); check (half > 12 && half < 14.5, "   after 7.5 s", half, 13.5); near (d.speed, 15, 0.2, "   after 15 s, up to speed");
+        r.press (0, Transport::stop); r.run (1); check (std::abs (d.speed) < 0.1, "   and stops within a second", d.speed);
+        d.goTo = 300.0; r.press (0, Transport::windBack); r.run (8); near (d.place, 0, 2, "   winds back to the start, inches"); check (d.transport == 0, "   where it stops");
+
+        // The Reflectograph: any speed from 3 to 8, and no other.
+        near (pitch (reflectograph, 15, 0, 3), 250, 2, "Reflectograph with the knob in the middle: 7.5 ips"); near (pitch (reflectograph, 15, -12, 3), 125, 1.5, "   an octave down: 3.75");
+        near (pitch (reflectograph, 15, -24, 3), 100, 1.5, "   never slower than 3"); near (pitch (reflectograph, 15, 12, 3), 500 * 8 / 15.0, 2, "   nor faster than 8");
+        for (int k : { philips, ferrograph, btr2 }) { near (pitch (k, 7.5, 0, 3), 250, 2, juce::String (KindOfMachine::of (k).name) + " at 7.5"); near (pitch (k, 15, 0, 3), 500, 4, "   and at 15"); }
+        r.press (0, Transport::stop); r.settle(); d.semitones = 0;
+
+        r.record (0, true); check (! s.setKind (0, btr2, 15, why), "not changed while recording: " + why); r.record (0, false); r.settle();
+    }
+
+    // Each has its own noise and steadiness.
+    const auto hiss = [&] (int kind)
+    {
+        Room r; auto& s = r.studio; s.setKind (0, kind, 15, why); s.decks[0].nominal = (float) KindOfMachine::of (kind).fast; r.record (0, true); r.press (0, Transport::play); r.run (kind == motosacoche ? 24 : 5);
+        r.record (0, false); r.press (0, Transport::stop); r.settle(); const double end = s.decks[0].place; s.playFrom (0, end * 0.4); r.run (1); return 20 * std::log10 (rms (r.listen (0.8)));
+    };
+    const double standard = hiss (philips); near (hiss (ferrograph) - standard, 3, 1, "a Ferrograph hisses more than a Philips, dB"); near (hiss (btr2) - standard, -3, 1, "and a BTR/2 less, dB");
+    {
+        Room r; auto& s = r.studio; const auto a = s.soundSettings(), b = s.soundSettings (0);
+        check (a.sound.hissDb == b.sound.hissDb && a.sound.ceiling == b.sound.ceiling && a.sound.gapUm == b.sound.gapUm && a.wow == b.wow && a.flutter == b.flutter && a.startSeconds == b.startSeconds && a.stopSeconds == b.stopSeconds, "a Philips is exactly the machine it was before");
+        s.tapeSound = false; s.setKind (0, ferrograph, 15, why); check (s.soundSettings (0).sound.clean && s.soundSettings (0).wow == 0 && s.soundSettings (0).flutter == 0, "with Tape sound off, every kind is clean");
+    }
+
+    // Saving, and projects from before there was a choice.
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-kinds", "");
+    Room a; a.studio.setKind (0, reflectograph, 7.5, why); a.studio.setKind (1, btr2, 7.5, why); a.studio.setKind (2, motosacoche, 15, why); check (a.studio.save (dir, error), "saved " + error);
+    Room b; auto& o = b.studio; check (o.open (dir, error) && o.decks[0].kind == reflectograph && o.decks[0].nominal == 7.5f && o.decks[1].kind == btr2 && o.decks[1].nominal == 7.5f && o.decks[2].kind == motosacoche, "the machines return with the project " + error);
+    const auto file = dir.getChildFile ("project.xml"); auto xml = juce::parseXML (file); for (auto* e : xml->getChildWithTagNameIterator ("machine")) e->removeAttribute ("kind"); xml->writeTo (file);
+    check (o.open (dir, error) && o.decks[0].kind == philips && o.decks[0].nominal == 7.5f && o.decks[2].kind == philips, "an older project opens with three Philips machines");
+    o.reset(); dir.deleteRecursively();
+}
+
 static void files()
 {
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-test", "");
@@ -393,6 +442,7 @@ static void treating()
     r.press (0, Transport::play); s.load (0, edits::copy (fromAudio (Audio (48000 * 2, 0.0f), sr, 15), 0, 30, 90), "x", "x"); int dead = 0; juce::String which;
     Audio tone (96000); for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.4f * (float) std::sin (2 * pi * 600 * (double) i / sr); for (int m = 0; m < 3; ++m) { s.load (m, fromAudio (tone, sr, 15).looped(), "Tone", "x"); r.press (m, Transport::play); } r.run (1);
     std::vector<float> plugin (512, 0.1f); for (size_t i = 0; i < plugin.size(); i += 2) plugin[i] = -0.1f; for (auto& p : s.rackAudio) p = plugin.data();
+    { auto longer = fromAudio (tone, sr, 15); for (int i = 0; i < 6; ++i) longer = Strip::join (longer, longer); s.putOnShelf (longer, "Long tone", ""); for (int i = 0; i < 8; ++i) s.shelfToTrack (0, i); r.settle(); s.moveEight (Transport::play); r.run (0.5); }
     // Something in every group and both echoes, so that the console's outputs carry sound too.
     for (int c : { 0, 8, 9 }) { s.desk.source[(size_t) c] = (float) Source::wobbulator; s.desk.fader[(size_t) c] = 0.75f; s.desk.echo[(size_t) c] = 4; } s.desk.chain[8] = 1; s.desk.route[9] = 1; r.run (0.5);
     for (int from = 1; from < jacks; ++from) for (int to = 0; to < sockets; to += to >= intoPalace ? 7 : 1)
@@ -401,6 +451,7 @@ static void treating()
         for (auto& c : t.cord) c = 0; if (to == intoCarrier1) s.plug (intoRing1, Source::wobbulator); if (to == intoCarrier2) s.plug (intoRing2, Source::wobbulator);
         s.plug (to, src); const int unit = TreatmentControls::unitOf (to); s.decks[2].source = (int) Source::filter1 + unit; if (src == Source::gunfire) s.fire (true); if (src == Source::keying) s.playKey (69, true); s.decks[2].inputMeter = 0; r.run (0.12); if (! (s.decks[2].inputMeter > 0.003f)) { ++dead; which << from << ">" << to << " "; } s.fire (false); if (src == Source::keying) s.releaseKeys (true);
     }
+    check (s.eight.reel.transport == (int) Transport::play, "the eight-track ran throughout"); s.moveEight (Transport::stop); r.run (1);
     check (dead == 0, "every source reaches every treatment, and a tape machine beyond it " + which, dead); s.rackAudio = {}; s.releaseKeys (true); s.desk.reset(); r.run (2);
     for (auto& c : t.cord) c = 0; b.wobOn = 0; b.noiseOn = 0; for (auto& o : b.oscillator) o.steady = 0; for (auto& d : s.decks) d.transport = 0; for (auto& x : t.high) x = 0; r.settle(); b.wobOn = 1; r.microphone = nullptr;
 
@@ -508,9 +559,81 @@ static void autosaving()
     temp.deleteRecursively();
 }
 
+/** The eight-track (BBC Monograph 51, section 4.5). The plan's test for phase 8: a guide on track 1, each part recorded on 8
+    while listening to it, copied to a free track, 8 cleared, and so on, with everything in step. */
+static void eightTrack()
+{
+    Room r; auto& s = r.studio; auto& e = s.eight; juce::String why; s.wow = 0.002f; s.flutter = 0.001f;      // an unsteady machine must keep step too
+    const auto free = [&] { for (int i = 0; i < 100; ++i) { bool all = e.reel.speed == 0; for (int t = 0; t < 8; ++t) all = all && s.isTrackFree (t); if (all) return true; r.run (0.02); } return false; };
+    const auto rewind = [&] { s.moveEight (Transport::stop); r.run (0.4); const bool ok = free(); e.reel.goTo = 0.0; r.run (0.05); return ok; };
+    const auto pass = [&] (int track, double seconds) { rewind(); check (track < 0 || s.armTrack (track, true, why), "armed " + why); s.moveEight (Transport::play); r.run (seconds); s.moveEight (Transport::stop); r.run (0.5); return free(); };
+    const auto on = [&] (int t, double from, double seconds) { const auto a = inches (from); return e.track[(size_t) t].strip.piece (a, a + (int64_t) (seconds * 96000), 90, 90).samples(); };
+    /** How many tape samples (1/6400 inch) b lies after a. */
+    const auto apart = [] (const Audio& a, const Audio& b, int most)
+    {
+        const auto fit = [&] (int lag) { double sum = 0; for (size_t i = (size_t) most; i + (size_t) most < a.size(); i += 3) sum += (double) a[i] * b[(size_t) ((int64_t) i + lag)]; return sum; };
+        int best = 0; double top = -1; for (int lag = -most; lag <= most; ++lag) if (const double v = fit (lag); v > top) { top = v; best = lag; }
+        const double l = fit (best - 1), h = fit (best + 1), d = l - 2 * top + h; return best + (std::abs (best) < most && d != 0 ? 0.5 * (l - h) / d : 0.0);
+    };
+    const auto tone = [] (double hz, double seconds) { Audio x ((size_t) (seconds * sr)); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.3f * (float) std::sin (2 * pi * hz * (double) i / sr); return x; };
+    Audio ticks (48000 * 5); { Noise n (77); for (size_t i = 0; i < ticks.size(); ++i) { static float y = 0; y += 0.3f * (n.next() - y); ticks[i] = y * (float) std::exp (-14 * std::fmod ((double) i / sr, 0.4 + 0.05 * (double) (i / 48000))); } }
+
+    // Track 1: a rhythm from a loop on another machine. Both start together, from one button.
+    check (e.track[0].source == (int) Source::machine1 && e.track[1].source == (int) Source::track8 && e.track[7].source == (int) Source::input1, "plugged ready for the method");
+    s.load (0, fromAudio (ticks, sr, 15).looped(), "Rhythm", "x"); r.settle(); check (s.armTrack (0, true, why), "track 1 armed"); s.remoteStart (1 | 8); r.run (0.02); check (s.decks[0].place == e.reel.place && e.reel.place > 0, "START ALL: the loop and the eight-track at the same sample", e.reel.place, s.decks[0].place);
+    r.run (4); s.remoteStop (1 | 8); r.run (0.5); check (free(), "track 1 is on the tape"); check (! e.track[0].record, "stopping takes it out of record"); const auto guide = on (0, 10, 2); check (rms (guide) > 0.02, "the guide", rms (guide)); s.decks[0].level = 0;
+
+    // A player who hears the guide and plays exactly along. The interface delays what they hear, and what is heard of them.
+    constexpr int delay = 2232; e.inputDelay = 1000; e.outputDelay = delay - 1000; s.master = 1; for (auto& t : e.track) t.level = 1;
+    r.microphone = [&] (int64_t i) { const auto then = (int64_t) r.heard.size() + (i - r.clock) - delay; return then >= 0 && then < (int64_t) r.heard.size() ? r.heard[(size_t) then] : 0.0f; };
+    r.heard.clear(); check (pass (7, 4), "a part on track 8"); near (apart (guide, on (7, 10, 2), 60), 0, 0.6, "it lies beside the guide it was played to, in 1/6400 inch");
+    e.inputDelay = 0; e.outputDelay = 0; e.track[6].source = (int) Source::input1; r.heard.clear(); e.track[7].level = 0; check (pass (6, 4), "the same, not allowing for the interface"); near (apart (guide, on (6, 10, 2), 4600), 2.0 * delay, 3, "   would be late"); check (s.wipeTrack (6), "wiped"); e.track[6].source = (int) Source::track8; r.microphone = nullptr;
+
+    // Copied to 2, directly; to 3 by way of a filter; to 4 by way of the whole console.
+    check (pass (1, 4), "copied to track 2"); near (apart (on (7, 10, 2), on (1, 10, 2), 60), 0, 0.05, "exactly in step"); near (rms (on (1, 10, 2)) / rms (on (7, 10, 2)), 1, 0.05, "   at the same level");
+    s.plug (intoResponse, Source::track8); e.track[2].source = (int) Source::response; check (pass (2, 4), "to track 3 through a treatment"); near (apart (on (7, 10, 2), on (2, 10, 2), 60), 0, 0.6, "   in step"); s.plug (intoResponse, Source::none);
+    s.desk.source[7] = (float) Source::track8; s.desk.fader[7] = ConsoleControls::unity; e.track[3].source = (int) Source::console; check (pass (3, 4), "to track 4 through the console"); near (apart (on (7, 10, 2), on (3, 10, 2), 60), 0, 0.05, "   in step"); s.unplugConsole();
+    { auto x = on (7, 10, 2); for (int again = 0; again < 3; ++again) { e.track[4].source = (int) Source::track8; e.track[7].source = (int) (Source) ((int) Source::track1 + 4); if (! pass (again % 2 == 0 ? 4 : 7, 4)) check (false, "pass"); } near (apart (x, on (4, 10, 2), 60), 0, 0.15, "still in step after going back and forth three times"); }
+
+    // One head: a track is silent while it records, and the others play on.
+    check (s.wipeTrack (7) && s.isTrackFree (7), "track 8 cleared, ready for the next part"); for (auto& t : e.track) t.level = 0; e.track[7].level = 1; e.track[7].source = (int) Source::wobbulator; s.bench.wobOn = 1; s.bench.monitor = 0; s.bench.wobLevel = 0.3f; r.run (0.5); s.wow = s.flutter = 0;
+    rewind(); s.armTrack (7, true, why); s.moveEight (Transport::play); r.run (1); check (rms (r.listen (1)) < 1e-6, "no sound from a track that is recording", rms (r.heard)); s.moveEight (Transport::stop); r.run (0.5); free(); check (rms (on (7, 10, 0.5)) > 0.1, "but it is recorded");
+    e.reel.goTo = 8.0; r.run (0.1); s.moveEight (Transport::play); r.run (0.6); near (rms (r.listen (0.3)), rms (on (7, 20, 0.3)), 0.01, "and plays back at its own level");
+
+    // Dropping in and out, without a click.
+    s.bench.wobOn = 0; { double step = 0; r.run (0.3); r.heard.clear(); s.armTrack (7, true, why); r.run (0.1); s.armTrack (7, false, why); r.run (0.3); for (size_t i = 1; i < r.heard.size(); ++i) step = std::max (step, (double) std::abs (r.heard[i] - r.heard[i - 1])); check (step < 0.06, "dropping in and out is smooth", step); } rewind();
+
+    // Erasing. Only track 8 has a head for it.
+    s.shelfToTrack (s.putOnShelf (fromAudio (tone (500, 4), sr, 15), "Tone", ""), 7); s.shelfToTrack ((int) s.shelf.size() - 1, 5); r.settle(); e.track[7].source = e.track[5].source = (int) Source::input2; near (rms (on (5, 20, 0.5)), 0.3 / std::sqrt (2.0), 0.01, "a tape from the shelf laid on a track");
+    pass (7, 3); pass (5, 3); check (rms (on (7, 20, 0.5)) < 0.003, "recording silence on 8 erases it", rms (on (7, 20, 0.5))); check (rms (on (5, 20, 0.5)) > 0.03, "on 6 a ghost of the old sound stays", rms (on (5, 20, 0.5))); check (s.undoEight() && s.undoEight(), "both undone"); r.settle(); near (rms (on (5, 20, 0.5)), 0.3 / std::sqrt (2.0), 0.01, "   and back again"); near (rms (on (7, 20, 0.5)), 0.3 / std::sqrt (2.0), 0.01, "   both"); check (s.redoEight(), "redone"); r.settle(); check (rms (on (7, 20, 0.5)) < 0.003, "   the right one first"); s.undoEight(); r.settle(); e.eraseAll = true; pass (5, 3); check (rms (on (5, 20, 0.5)) < 0.003, "with erase heads on every track it goes completely"); e.eraseAll = false;
+    { const auto tapes = s.shelf.size(); e.reel.markA = 10; e.reel.markB = 25; check (s.trackToShelf (7) && s.shelf.size() == tapes + 1, "a stretch of a track copied to the shelf"); near (s.shelf.back().strip.lengthInches(), 15, 0.001, "   A to B"); e.reel.markA = e.reel.markB = 0; check (! s.trackToShelf (6), "not from a blank track"); }
+
+    // Speed, from nothing to 40 inches a second.
+    const auto at = [&] (float ips) { e.speed = ips; rewind(); e.reel.goTo = 5.0; r.run (0.05); s.moveEight (Transport::play); r.run (0.6); const auto x = r.listen (0.3); s.moveEight (Transport::stop); return loudestPitch (x, 0, x.size(), 50, 2000); };
+    near (at (30), 1000, 6, "twice the speed, twice the pitch"); near (at (40), 1333, 8, "40 inches a second"); near (at (3.75f), 125, 2, "a quarter"); e.speed = 0; rewind(); s.moveEight (Transport::play); r.run (1); near (e.reel.place, 0, 1e-6, "and at nothing it stands still"); e.speed = 15; r.run (1); check (e.reel.place > 8, "until it is turned up", e.reel.place); rewind();
+    s.moveEight (Transport::windOn); r.run (1.5); check (e.reel.place > 25, "winds", e.reel.place); s.moveEight (Transport::windBack); r.run (6); near (e.reel.place, 0, 0.5, "and back to the start"); check (e.reel.transport == 0, "   where it stops"); e.reel.markA = e.reel.markB = 12; s.cue (8); r.run (0.3); near (e.reel.place, 12, 0.001, "CUE goes to its mark"); e.reel.markA = e.reel.markB = 0;
+
+    // Even the shortest take must not be lost.
+    e.track[6].source = (int) Source::noise; s.bench.noiseOn = 1; rewind(); s.moveEight (Transport::play); r.run (0.8); { Audio l (128); float* op[] = { l.data(), l.data() }; s.armTrack (6, true, why); for (int i = 0; i < 3; ++i) s.process (nullptr, 0, op, 2, 128); s.armTrack (6, false, why); for (int i = 0; i < 6; ++i) s.process (nullptr, 0, op, 2, 128); } r.run (0.3); rewind(); check (e.track[6].strip.usedLength() > 0, "a take of a few thousandths of a second is kept"); s.undoEight(); r.settle(); check (e.track[6].strip.usedLength() == 0, "   and can be undone"); s.bench.noiseOn = 0;
+
+    // The mix: tracks 1 to 8 come up on channels 1 to 8.
+    s.normalPlugging(); check (s.desk.plugged (0) == Source::track1 && s.desk.plugged (7) == Source::track8, "normal plugging puts the tracks on channels 1 to 8"); e.reel.goTo = 5.0; r.run (0.1); s.moveEight (Transport::play); r.run (0.6); for (int c = 0; c < 7; ++c) s.desk.fader[(size_t) c] = 0; s.desk.fader[7] = ConsoleControls::unity; r.run (0.3); near (rms (r.listen (0.3)), 0.3 / std::sqrt (2.0), 0.01, "track 8 through the console, heard once"); s.desk.fader[7] = 0; r.run (0.3); check (rms (r.listen (0.3)) < 1e-4, "and faded out by its fader"); rewind(); s.unplugConsole();
+
+    // Saving.
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-eight", ""); juce::String error; e.track[1].name = "Bass"; e.reel.markA = 3; e.speed = 22; e.eraseAll = true; e.track[4].level = 0.33f;
+    s.armTrack (0, true, why); s.moveEight (Transport::play); r.run (0.3); check (! s.save (dir, error), "not while recording: " + error); rewind(); s.undoEight(); r.settle(); check (s.save (dir, error), "saved " + error);
+    Room q; auto& o = q.studio; check (o.open (dir, error), "opened " + error); bool same = true; for (size_t t = 0; t < 8; ++t) same = same && Studio::soundOn (o.eight.track[t].strip) == Studio::soundOn (e.track[t].strip) && o.eight.track[t].source == e.track[t].source; check (same, "all eight tracks return, with their plugging"); check (o.eight.track[1].name == "Bass" && o.eight.reel.markA == 3 && o.eight.speed == 22 && o.eight.eraseAll && o.eight.track[4].level == 0.33f, "and names, marks, speed and levels");
+    check (s.save (dir, error) && dir.findChildFiles (juce::File::findFiles, false, "track*.wav").size() == 7, "saving again leaves no old tracks behind", dir.findChildFiles (juce::File::findFiles, false, "track*.wav").size());
+    { const auto f = dir.getChildFile ("project.xml"); auto xml = juce::parseXML (f); xml->deleteAllChildElementsWithTagName ("track"); xml->deleteAllChildElementsWithTagName ("eight"); xml->writeTo (f); check (o.open (dir, error) && o.eight.track[0].strip.usedLength() == 0 && o.eight.speed == 22 && ! o.eight.eraseAll, "an older project opens with a blank eight-track " + error); }
+    dir.deleteRecursively();
+
+    // Cost.
+    for (int t = 0; t < 8; ++t) s.shelfToTrack (s.putOnShelf (fromAudio (tone (300 + 50 * t, 5), sr, 15), "T", ""), t); r.settle(); e.speed = 15; const auto time = [&] { const auto t0 = juce::Time::getMillisecondCounterHiRes(); r.run (2); return (juce::Time::getMillisecondCounterHiRes() - t0) / 20; }; rewind(); const double idle = time(); s.moveEight (Transport::play); const double busy = time(); std::cout << "      load at rest " << idle << "%, playing eight tracks " << busy << "%\n"; check (busy - idle < 40, "eight tracks fit comfortably in real time", busy - idle);
+}
+
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving }, { "console", console } };
+    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "kinds", kindsOfMachine }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving }, { "console", console }, { "eight", eightTrack } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;

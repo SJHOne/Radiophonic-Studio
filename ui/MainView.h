@@ -4,6 +4,7 @@
 #include "RackView.h"
 #include "HostPanel.h"
 #include "ConsoleView.h"
+#include "EightView.h"
 
 /** The whole bench. Knows nothing of audio devices, so it can be drawn and tested without them.
     In the app it has a plugin rack; in the plugin it has none, and shows how to keep time with the song. */
@@ -52,9 +53,10 @@ public:
         }
         jackfield.onMessage = [this] (juce::String t) { say (t); };
         desk.onMessage = [this] (juce::String t) { say (t); };
-        addChildComponent (bench); addChildComponent (jackfield); addChildComponent (desk);
-        const char* pages[] = { "TAPE", "SOUNDS", "TREAT", "CONSOLE" }; const char* about[] = { "The tape machines and editing block", "The oscillators, keying unit, wobbulator, noise and gunfire", "The jackfield, treatments and Crystal Palace", "The mixing console, echo, remote starts and master tape" };
-        for (int i = 0; i < 4; ++i) add (page[i], pages[i], juce::String (about[i]) + " (Tab for the next page)", [this, i] { showPage (i); });
+        multitrack.onMessage = [this] (juce::String t) { say (t); };
+        addChildComponent (bench); addChildComponent (jackfield); addChildComponent (desk); addChildComponent (multitrack);
+        const char* pages[] = { "TAPE", "SOUNDS", "TREAT", "CONSOLE", "8-TRACK" }; const char* about[] = { "The tape machines and editing block", "The oscillators, keying unit, wobbulator, noise and gunfire", "The jackfield, treatments and Crystal Palace", "The mixing console, echo, remote starts and master tape", "The Leevers-Rich eight-track, for building up music in parts that keep step" };
+        for (int i = 0; i < numPages; ++i) add (page[i], pages[i], juce::String (about[i]) + " (Tab for the next page)", [this, i] { showPage (i); });
         page[0].setToggleState (true, juce::dontSendNotification);
         for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) addAndMakeVisible (k);
         wow.centreOn (0.003); flutter.centreOn (0.0015);
@@ -134,19 +136,22 @@ public:
         repaint();
     }
     void refreshNow() { timerCallback(); }
-    enum Page { tapePage, soundPage, treatmentPage, consolePage };
+    enum Page { tapePage, soundPage, treatmentPage, consolePage, eightPage, numPages };
     int shownPage() const { return shown; }
     SourceView& sourcesPage() { return bench; }
     TreatmentView& treatmentsPage() { return jackfield; }
     ConsoleView& consoleView() { return desk; }
+    EightView& eightView() { return multitrack; }
     /** The other pages take the place of the machines and the editing block; the shelf stays. */
     void showPage (int p)
     {
         shown = p; const bool tape = p == tapePage;
-        bench.setVisible (p == soundPage); jackfield.setVisible (p == treatmentPage); desk.setVisible (p == consolePage); block.setVisible (tape);
+        bench.setVisible (p == soundPage); jackfield.setVisible (p == treatmentPage); desk.setVisible (p == consolePage); multitrack.setVisible (p == eightPage); block.setVisible (tape);
+        // The shelf serves whichever machine is on show.
+        put.setButtonText (p == eightPage ? "Lay at A" : "Lace up"); put.setTooltip (p == eightPage ? "Put the chosen tape on the chosen track, from mark A (double-click)" : "Put the chosen tape on the selected machine (double-click)"); insert.setEnabled (p != eightPage); join.setEnabled (p != eightPage);
         for (auto* d : decks) d->setVisible (tape);
         for (auto* c : std::initializer_list<juce::Component*> { &markA, &markB, &toSound, &goA, &cut, &copy, &keep, &loop, &turn, &leader, &dub, &undo, &redo, &setB, &angleBox, &noteBox, &bpm, &wave }) c->setVisible (tape);
-        for (int i = 0; i < 4; ++i) page[i].setToggleState (i == p, juce::dontSendNotification);
+        for (int i = 0; i < numPages; ++i) page[i].setToggleState (i == p, juce::dontSendNotification);
         // Nothing else is using the keyboard: let it play what is on show.
         if (p == soundPage && midi.keysDeck < 0 && (rack == nullptr || rack->getKeys() < 0)) { midi.setKeys (MidiMap::keysPlayKeying); say ("The MIDI keyboard now plays the keying unit"); }
         repaint();
@@ -227,11 +232,11 @@ public:
         auto row = bar.removeFromTop (30);
         for (auto* b : { &newProject, &openProject, &saveProject, &import, &audio }) b->setBounds (row.removeFromLeft (68).reduced (2));
         row = bar.removeFromTop (28); lace.setBounds (row.removeFromLeft (168).reduced (2)); sound.setBounds (row.reduced (2));
-        auto right = top.removeFromRight (290);
+        auto right = top.removeFromRight (354);
         row = right.removeFromTop (30);
-        masterRec.setBounds (row.removeFromLeft (120).reduced (2)); keys.setBounds (row.reduced (2));
+        masterRec.setBounds (row.removeFromLeft (140).reduced (2)); keys.setBounds (row.reduced (2));
         row = right.removeFromTop (30); meterArea = row.removeFromLeft (64).reduced (4, 9);
-        for (int i = 0; i < 4; ++i) page[i].setBounds (row.removeFromLeft (i == 0 ? 46 : i == 3 ? 68 : 56).reduced (1, 3));
+        for (int i = 0; i < numPages; ++i) page[i].setBounds (row.removeFromLeft (i == 0 ? 46 : i >= 3 ? 66 : 56).reduced (1, 3));
         knobArea = top.withSizeKeepingCentre (juce::jmin (480, top.getWidth() - 10), 64);
         auto k = knobArea.reduced (6, 0);
         const int kw = k.getWidth() / 6;
@@ -250,7 +255,7 @@ public:
         row = buttons.removeFromTop (30); put.setBounds (row.removeFromLeft (row.getWidth() / 2).reduced (2)); insert.setBounds (row.reduced (2));
         join.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (2)); more.setBounds (buttons.reduced (2));
 
-        bench.setBounds (r); jackfield.setBounds (r); desk.setBounds (r);
+        bench.setBounds (r); jackfield.setBounds (r); desk.setBounds (r); multitrack.setBounds (r);
         editArea = r.removeFromBottom (juce::jlimit (230, 330, r.getHeight() * 36 / 100)); r.removeFromBottom (8);
         benchArea = r;
         auto dr = r.reduced (4);
@@ -272,11 +277,12 @@ public:
         const auto c = juce::CharacterFunctions::toLowerCase ((juce::juce_wchar) k.getKeyCode());
         if (k.getModifiers().isCommandDown())
         {
-            if (c == 'z') undo.triggerClick(); else if (c == 'y') redo.triggerClick(); else if (c == 's') saveProject.triggerClick(); else return false;
+            if (c == 'z') (shown == eightPage ? multitrack.undo : undo).triggerClick(); else if (c == 'y') (shown == eightPage ? multitrack.redo : redo).triggerClick(); else if (c == 's') saveProject.triggerClick(); else return false;
             return true;
         }
         auto* d = decks[selected];
-        if (k == juce::KeyPress::tabKey) { showPage ((shown + 1) % 4); return true; }
+        if (k == juce::KeyPress::tabKey) { showPage ((shown + 1) % numPages); return true; }
+        if (shown == eightPage) return (rack != nullptr || (k != juce::KeyPress::spaceKey && k != juce::KeyPress::returnKey)) && multitrack.key (k);
         if (shown != tapePage && c != 'r' && k != juce::KeyPress::spaceKey && ! (c >= '1' && c <= '3')) return false;    // no unseen editing
         if (rack == nullptr && (k == juce::KeyPress::spaceKey || k == juce::KeyPress::returnKey)) return false;      // the host's own transport keys
         if (k == juce::KeyPress::spaceKey)
@@ -306,7 +312,7 @@ private:
         for (auto* v : plugins) v->refresh();
         keys.setSelectedId (rack != nullptr && rack->getKeys() >= 0 ? rack->getKeys() + 5 : midi.keysDeck < 3 ? midi.keysDeck + 2 : midi.keysDeck + 5, juce::dontSendNotification);
         for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) k->refresh();
-        if (shown == soundPage) bench.refresh(); else if (shown == treatmentPage) jackfield.refresh(); else if (shown == consolePage) desk.refresh(); else block.refresh();
+        if (shown == soundPage) bench.refresh(); else if (shown == treatmentPage) jackfield.refresh(); else if (shown == consolePage) desk.refresh(); else if (shown == eightPage) multitrack.refresh(); else block.refresh();
         lace.setToggleState (studio.laced, juce::dontSendNotification); sound.setToggleState (studio.tapeSound, juce::dontSendNotification);
         masterRec.setToggleState (studio.isMasterRunning(), juce::dontSendNotification);
         if (++messageAge > 30 * 8) message.clear();
@@ -353,8 +359,8 @@ private:
         if (! studio.canEdit (n) || b - a < 0.05) { edit (false, {}); return; }
         if (b - a > Studio::reelInches || (b - a) / ips * 15 > Studio::reelInches * 2) { say ("That is too long to dub in one go"); return; }
         const auto piece = edits::copy (d.strip, a, b, angle());
-        const auto notes = "Dub of \"" + d.name + "\" " + juce::String (a, 2) + " to " + juce::String (b, 2) + " in, at " + juce::String (ips, 2) + " ips (" + juce::String (d.semitones.load(), 1) + " st)";
-        jobs.addJob ([safe = SafePointer<MainView> (this), piece, ips, nominal, notes, settings = studio.soundSettings()]
+        const auto notes = juce::String (d.machine().name) + " dub of \"" + d.name + "\" " + juce::String (a, 2) + " to " + juce::String (b, 2) + " in, at " + juce::String (ips, 2) + " ips (" + juce::String (d.semitones.load(), 1) + " st)";
+        jobs.addJob ([safe = SafePointer<MainView> (this), piece, ips, nominal, notes, settings = studio.soundSettings (n)]
         {
             auto made = std::make_shared<tape::Strip> (edits::dub (piece, ips, nominal, settings));
             juce::MessageManager::callAsync ([safe, made, notes] { if (safe != nullptr) { safe->studio.putOnShelf (*made, safe->studio.freshName ("Dub"), notes); safe->say ("Dubbed to the shelf"); } });
@@ -447,6 +453,7 @@ private:
     void listBoxItemClicked (int, const juce::MouseEvent& e) override { if (e.mods.isPopupMenu()) shelfMenu(); }
     void lacePicked()
     {
+        if (shown == eightPage) { multitrack.layDown (picked()); return; }
         if (picked() < 0) { say ("Choose a tape on the shelf first"); return; }
         if (! studio.canEdit (deckNow())) { say ("Wait for the recording to finish"); return; }
         const auto t = studio.shelf[(size_t) picked()];
@@ -490,9 +497,10 @@ private:
     SourceView bench { studio, midi };
     TreatmentView jackfield { studio, midi };
     ConsoleView desk { studio, midi };
+    EightView multitrack { studio, midi };
     int shown = tapePage;
     Knob spacing, hiss, saturation, wow, flutter, master;
-    juce::TextButton newProject, openProject, saveProject, import, audio, masterRec, page[4], markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, put, insert, join, more;
+    juce::TextButton newProject, openProject, saveProject, import, audio, masterRec, page[numPages], markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, put, insert, join, more;
     juce::ToggleButton lace, sound, wave;
     juce::ComboBox keys, angleBox, noteBox;
     juce::Label bpm;

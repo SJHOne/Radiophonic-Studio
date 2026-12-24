@@ -161,6 +161,33 @@ private:
             c.tape.onClick(); run (0.3); check (s.shelf.size() == count + 1 && s.shelf.back().name.startsWith ("Master"), "and the master is on the shelf"); s.takeOffShelf ((int) s.shelf.size() - 1); s.unplugConsole(); s.bench.wobOn = 0; run (0.2); v->refreshNow(); count = s.shelf.size();
         });
         step ([&] { check (! v->keyPressed (juce::KeyPress ('c', juce::ModifierKeys(), 'c')) && s.shelf.size() == count, "no unseen editing at the console"); });
+        key (juce::KeyPress::tabKey);
+
+        // The eight-track: a part on 8, copied to 2, and 8 wiped.
+        step ([&]
+        {
+            check (v->shownPage() == MainView::eightPage, "last the eight-track"); v->refreshNow(); auto& e = v->eightView(); auto& m8 = s.eight; count = s.shelf.size(); s.bench.wobOn = 1; s.bench.wobLevel = 0.3f; m8.track[7].source = (int) Source::wobbulator;
+            e.rows[7]->record.onClick(); check (m8.track[7].record && e.lanes.chosen == 7 && m8.reel.transport == 0, "REC gets a track ready without starting the tape");
+        });
+        const auto wait = [this] { for (int i = 0; i < 60; ++i) { run (0.03); bool all = true; for (int t = 0; t < 8; ++t) all = all && s.isTrackFree (t); if (all) break; } };
+        key (juce::KeyPress::spaceKey);
+        step ([&] { auto& m8 = s.eight; run (2); check (m8.track[7].busy && s.decks[0].transport == 0, "Space records on it, and leaves the machines alone"); });
+        key (juce::KeyPress::spaceKey);
+        step ([&, wait]
+        {
+            auto& e = v->eightView(); auto& m8 = s.eight; run (0.5); wait(); check (! m8.track[7].record && m8.track[7].strip.usedLength() > 0, "Space again stops it and takes it out of record"); s.bench.wobOn = 0;
+            e.toStart.onClick(); run (0.2); check (std::abs (m8.reel.place) < 0.01, "back to the start"); check (v->keyPressed (juce::KeyPress ('2')) && e.lanes.chosen == 1 && v->keyPressed (juce::KeyPress ('r')) && m8.track[1].record, "2 and R get track 2 ready"); e.play.onClick(); run (2); e.stop.onClick(); run (0.5); wait(); check (m8.track[1].strip.usedLength() > 0, "8 is copied to 2");
+            e.rows[7]->wipe.onClick(); wait(); check (m8.track[7].strip.usedLength() == 0, "WIPE clears 8");
+        });
+        key ('z', juce::ModifierKeys::commandModifier);
+        step ([&]
+        {
+            run (0.3); auto& e = v->eightView(); auto& m8 = s.eight; check (m8.track[7].strip.usedLength() > 0, "brings it back, on this page"); check (! v->keyPressed (juce::KeyPress ('x')) && s.shelf.size() == count, "and no unseen cutting of the other tapes");
+            m8.reel.markA = 2; m8.reel.markB = 9; e.toShelf.onClick(); check (s.shelf.size() == count + 1 && std::abs (s.shelf.back().strip.lengthInches() - 7) < 0.01, "TO SHELF copies A to B"); m8.reel.markA = 40; m8.reel.markB = 45; v->keyPressed (juce::KeyPress ('4')); e.layDown ((int) s.shelf.size() - 1); run (0.2); check (std::abs ((double) m8.track[3].strip.usedLength() / tape::density - 47) < 1.3, "and it can be laid on track 4 at A"); s.takeOffShelf ((int) s.shelf.size() - 1); run (0.1); count = s.shelf.size();
+            e.lanes.pixelsPerInch = 10; const auto at = e.lanes.laneAt (5).getCentre().toFloat(); drag (e.lanes, at, at.translated (-80, 0), true); check (e.lanes.chosen == 5, "pressing on a lane chooses it"); check (std::abs (m8.reel.place - 8 - 0) < 40 && m8.reel.place > 1 && m8.reel.transport == 0, "the tape can be rocked by hand: " + juce::String (m8.reel.place, 2));
+            auto& f = v->treatmentsPage().field; f.plug (Jackfield::firstTrack + 2, Source::ring1); check (m8.track[2].source == (int) Source::ring1, "a cord into a track"); f.plug (Jackfield::firstTrack + 2, (Source) ((int) Source::track1 + 2)); check (m8.track[2].source == (int) Source::ring1, "but not its own output"); check (f.outputAt (Source::track8) != juce::Point<float>() && f.inputAt (Jackfield::firstTrack) != juce::Point<float>(), "and there are jacks for it");
+            auto& c = v->consoleView(); c.start[3].go.onClick(); run (0.2); check (m8.reel.transport == 1, "the console starts it"); c.stopAll.onClick(); run (0.3); check (m8.reel.transport == 0, "and stops it"); v->refreshNow();
+        });
         key (juce::KeyPress::tabKey); step ([&] { check (v->shownPage() == MainView::tapePage, "and back to the tape bench"); });
 
         // Import a file dropped on the window; a bad one must only be reported.

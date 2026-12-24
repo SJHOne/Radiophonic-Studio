@@ -47,11 +47,11 @@ public:
         dim.setVisible (! s.inPlugin); hear.setVisible (! s.inPlugin);
         const auto button = [] (juce::TextButton& b, const char* name, const char* tip, std::function<void()> f) { b.setButtonText (name); b.setTooltip (tip); b.setWantsKeyboardFocus (false); b.onClick = std::move (f); };
         button (plugging, "PLUGGING", "Connect the usual things to the console, or take them all out", [this] { menu(); });
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 4; ++i)                        // the fourth is the eight-track
         {
             auto& x = start[(size_t) i]; const auto n = juce::String (i + 1);
-            button (x.go, ("START " + n).toRawUTF8(), ("Start or stop machine " + n + " from here").toRawUTF8(), [this, i] { if (isRunning (i)) studio.remoteStop (1 << i); else studio.remoteStart (1 << i); });
-            button (x.with, "WITH ALL", ("Machine " + n + " obeys the three buttons below").toRawUTF8(), [this, i] { auto& w = start[(size_t) i].with; w.setToggleState (! w.getToggleState(), juce::dontSendNotification); });
+            button (x.go, ("START " + n).toRawUTF8(), ((i < 3 ? "Start or stop machine " + n : juce::String ("Start or stop the eight-track")) + " from here").toRawUTF8(), [this, i] { if (isRunning (i)) studio.remoteStop (1 << i); else studio.remoteStart (1 << i); });
+            button (x.with, "WITH ALL", ((i < 3 ? "Machine " + n : juce::String ("The eight-track")) + " obeys the three buttons below").toRawUTF8(), [this, i] { auto& w = start[(size_t) i].with; w.setToggleState (! w.getToggleState(), juce::dontSendNotification); });
             x.go.setColour (juce::TextButton::buttonOnColourId, colours::green); x.go.setColour (juce::TextButton::textColourOnId, colours::cream); x.with.setToggleState (true, juce::dontSendNotification);
             addAndMakeVisible (x.go); addAndMakeVisible (x.with);
         }
@@ -73,7 +73,7 @@ public:
         for (auto* k : knobs) k->refresh();
         for (auto* w : { &echo1, &echo2, &tone, &dim, &hear }) w->refresh();
         meter.refresh();
-        for (int i = 0; i < 3; ++i) { auto& x = start[(size_t) i]; const bool own = i == 0 || ! studio.laced; x.go.setToggleState (isRunning (i), juce::dontSendNotification); x.go.setButtonText ((isRunning (i) ? "STOP " : "START ") + juce::String (i + 1)); x.go.setEnabled (own); x.with.setEnabled (own); }
+        for (int i = 0; i < 4; ++i) { auto& x = start[(size_t) i]; const bool own = i == 0 || i == 3 || ! studio.laced; x.go.setToggleState (isRunning (i), juce::dontSendNotification); x.go.setButtonText ((isRunning (i) ? "STOP " : "START ") + (i < 3 ? juce::String (i + 1) : juce::String ("8-TR"))); x.go.setEnabled (own); x.with.setEnabled (own); }
         const bool on = studio.isMasterTapeRunning(); tape.setToggleState (on, juce::dontSendNotification); tape.setButtonText (on ? "STOP" : "REC");
         const bool empty = std::none_of (studio.desk.source.begin(), studio.desk.source.end(), [] (auto& x) { return x > 0; });
         if (empty != nothing) { nothing = empty; repaint(); }
@@ -86,7 +86,7 @@ public:
         juce::String why;
         if (! studio.startMasterTape (why)) say (why); else say (nothing ? "Recording, but nothing is plugged into the console yet" : "Recording the console. Now perform the mix.");
     }
-    void normalPlugging() { studio.normalPlugging(); refresh(); say ("Machines are on channels 9 to 11, inputs next, then the sound sources. Microphone faders start closed."); }
+    void normalPlugging() { studio.normalPlugging(); refresh(); say ("The eight-track is on channels 1 to 8, machines on 9 to 11, then inputs and sound sources. Microphone faders start closed."); }
 
     void paint (juce::Graphics& g) override
     {
@@ -115,7 +115,7 @@ public:
         auto e = box[0].reduced (6, 4); e.removeFromTop (16); e.removeFromLeft (14); const int eh = e.getHeight() / 2; echo1.setBounds (e.removeFromTop (eh).withSizeKeepingCentre (e.getWidth(), juce::jmin (28, eh))); echo2.setBounds (e.withSizeKeepingCentre (e.getWidth(), juce::jmin (28, eh)));
         for (int i = 1; i <= 3; ++i) { auto b = box[i].reduced (4, 3); b.removeFromTop (15); const int w = b.getWidth() / 2; for (int j = 0; j < knobs.size(); ++j) if (inBox[j] == i) knobs[j]->setBounds (b.removeFromLeft (w)); }
         auto s = box[4].reduced (6, 4); s.removeFromTop (15); const int row = s.getHeight() / 3; auto a = s.removeFromTop (row), b = s.removeFromTop (row);
-        for (int i = 0; i < 3; ++i) { start[(size_t) i].go.setBounds (a.removeFromLeft (s.getWidth() / 3).reduced (2, 1)); start[(size_t) i].with.setBounds (b.removeFromLeft (s.getWidth() / 3).reduced (12, 3)); }
+        for (int i = 0; i < 4; ++i) { start[(size_t) i].go.setBounds (a.removeFromLeft (s.getWidth() / 4).reduced (2, 1)); start[(size_t) i].with.setBounds (b.removeFromLeft (s.getWidth() / 4).reduced (8, 3)); }
         const int third = s.getWidth() / 3; cueAll.setBounds (s.removeFromLeft (third).reduced (2, 1)); all.setBounds (s.removeFromLeft (third).reduced (2, 1)); stopAll.setBounds (s.reduced (2, 1));
         auto t = box[5].reduced (6, 4); t.removeFromTop (15); tape.setBounds (t.removeFromTop (t.getHeight() / 2).reduced (2, 1)); clock = t;
         const int kh = keys.getHeight() / 3; tone.setBounds (keys.removeFromTop (kh).reduced (2, 2)); dim.setBounds (keys.removeFromTop (kh).reduced (2, 2)); hear.setBounds (keys.reduced (2, 2));
@@ -201,12 +201,12 @@ public:
         ConsoleView& view; Studio& studio; const int number; std::unique_ptr<Knob> mix; std::unique_ptr<Switch> chain, route; Name name; juce::String shown; float light = 0; juce::Rectangle<int> foot, lamp, title;
     };
     juce::OwnedArray<Strip> strip; Studio& studio; juce::TextButton tape, all, cueAll, stopAll;
-    struct Start { juce::TextButton go, with; }; std::array<Start, 3> start;
+    struct Start { juce::TextButton go, with; }; std::array<Start, 4> start;
 
 private:
     void say (const juce::String& t) { if (onMessage) onMessage (t); }
-    bool isRunning (int m) const { return studio.decks[studio.laced ? 0 : (size_t) m].transport != (int) Transport::stop; }
-    int chosen() const { int w = 0; for (int i = 0; i < 3; ++i) if (start[(size_t) i].with.getToggleState()) w |= 1 << i; return w; }
+    bool isRunning (int m) const { return m == 3 ? studio.eight.reel.transport != (int) Transport::stop : studio.decks[studio.laced ? 0 : (size_t) m].transport != (int) Transport::stop; }
+    int chosen() const { int w = 0; for (int i = 0; i < 4; ++i) if (start[(size_t) i].with.getToggleState()) w |= 1 << i; return w; }
     void menu()
     {
         juce::PopupMenu p; const juce::Component::SafePointer<ConsoleView> safe (this);

@@ -31,6 +31,11 @@ struct BenchSettings
     // feedback[from][to]: replay head to record amplifier (Monograph 51, Fig. 4)
     std::array<std::array<float, maxMachines>, maxMachines> feedback {};
     TapeSound sound;
+
+    // Several tapes on one capstan, such as the tracks of a multitrack machine: one bench moves and the others follow.
+    double* trace = nullptr;               // if set, where to note the tape's place, in tape samples: numSamples + 1 of them
+    const double* path = nullptr;          // if set, places to follow instead of the bench's own capstan: numSamples + 1 of them
+    int lateBy = 0;                        // samples by which the sound to be recorded arrives late; it is laid where the tape was then
 };
 
 /** One tape threaded past the heads of up to three machines, driven by one capstan.
@@ -43,7 +48,10 @@ class Bench
 public:
     /** Audio not yet written, in samples. Echo paths must be longer than this in time. */
     static constexpr int writeLag = 272;
+    static constexpr int longestLate = 16000;
 
+    /** pages: tape kept ready for recording, 1.28 inches each. seed: tapes that are heard together should not share their hiss. */
+    explicit Bench (size_t pages = 256, uint32_t seed = 0) : pool (pages), hissSeed (0x1963u + seed) {}
     ~Bench() { collect(); delete incoming.load(); }
 
     void prepare (double rate)
@@ -53,7 +61,7 @@ public:
         smoothing = (float) (1.0 - std::exp (-1.0 / (0.004 * rate)));
         for (auto& m : state) m = {};
         for (auto& m : state) m.dc.prepare (rate);
-        for (size_t n = 0; n < state.size(); ++n) { state[n].hiss = Noise (0x1963u + 7919u * (uint32_t) n); }
+        for (size_t n = 0; n < state.size(); ++n) { state[n].hiss = Noise (hissSeed + 7919u * (uint32_t) n); }
         wander = Noise (0x1957u);
         velocity = 0; time = 0; drift = driftTarget = 0;
         gap = spacing = -1; nominal = -1;
@@ -109,7 +117,7 @@ public:
         if (recordTail > 0) return;
         freshOnly = false;
         position = tapeInches * density;
-        positions.fill (position);
+        std::fill (positions.begin(), positions.end(), position);
         for (auto& m : state) { m.head.reset(); m.dc.jumped = true; }
     }
     /** Starts at full speed from a known state, so that the same start always gives the same sound. seconds sets
@@ -124,11 +132,11 @@ public:
             m.audio.fill (0); m.gates.fill (0); m.gate = 0;
             m.recordEq.s = m.replayEq.s = 0;
             m.dc.prepare (sampleRate); m.dc.y = m.dc.last = 0;
-            m.hiss = Noise (0x1963u + 7919u * (uint32_t) n);
+            m.hiss = Noise (hissSeed + 7919u * (uint32_t) n);
         }
         wander = Noise (0x1957u);
         drift = driftTarget = 0;
-        velocity = ips; time = seconds; clock = historySize;
+        velocity = ips; time = seconds; clock = placesSize;
         settled = false;
         setPosition (tapeInches);
         begun = position; freshOnly = true;
@@ -149,13 +157,23 @@ public:
         int recorder = 0;
         while (recorder < count && ! s.machine[(size_t) recorder].record) ++recorder;
 
+        if (s.path != nullptr && numSamples > 0 && std::abs (position - s.path[0]) > 1e-3)
+        {
+            // The leader has been wound to a new place, or this tape has been resting.
+            position = s.path[0]; std::fill (positions.begin(), positions.end(), position); freshOnly = false;
+            for (auto& m : state) { m.head.reset(); m.dc.jumped = true; }
+        }
+        if (s.trace != nullptr) s.trace[0] = position;
+        const auto late = (uint64_t) std::clamp (s.lateBy, 0, longestLate);
+
         for (int i = 0; i < numSamples; ++i)
         {
             const double before = position;
-            move (s);
+            if (s.path != nullptr) position = s.path[i + 1]; else move (s);
+            if (s.trace != nullptr) s.trace[i + 1] = position;
             const double ratio = std::abs (position - before);
             ++clock;
-            positions[clock & historyMask] = position;
+            positions[clock & placesMask] = position;
 
             // 1. Every replay head.
             std::array<float, maxMachines> heard {};
@@ -195,7 +213,7 @@ public:
                                                          position - offset (s, m) + s.eraseToRecord * density, gate);
                     // The stretch between record and erase heads at the start has not passed the erase head.
                     const double fresh = freshOnly && ms.erase ? begun - offset (s, m) + s.eraseToRecord * density : -1e18;
-                    recordTape (*tape, st, offset (s, m), s.sound, fresh);
+                    recordTape (*tape, st, offset (s, m), s.sound, fresh, late);
                 }
             }
             recordTail = active ? writeLag + 2 : std::max (0, recordTail - 1);
@@ -205,6 +223,7 @@ public:
 
 private:
     static constexpr size_t historySize = 1024, historyMask = historySize - 1;
+    static constexpr size_t placesSize = 16384, placesMask = placesSize - 1;       // longer, for sound that arrives late
     static constexpr double lowestCutoff = 1.0 / 16;      // limits the kernel's length at very low speeds
     static constexpr float amplifierCeiling = 4.0f;       // 12 dB over full scale
 
@@ -285,12 +304,12 @@ private:
         passed (from, to, [&] (int64_t x, double) { tape.write (x, m.eraseHint, pool, [=] (float old) { return old * (1 - gate); }); });
     }
 
-    void recordTape (Strip& tape, Machine& m, double headOffset, const TapeSound& sound, double freshBelow)
+    void recordTape (Strip& tape, Machine& m, double headOffset, const TapeSound& sound, double freshBelow, uint64_t late)
     {
         const auto then = clock - writeLag;
         const float g0 = m.gates[(then - 1) & historyMask], g1 = m.gates[then & historyMask];
         if (g0 <= 0 && g1 <= 0) return;
-        const double a = positions[(then - 1) & historyMask] - headOffset, b = positions[then & historyMask] - headOffset;
+        const double a = positions[(then - 1 - late) & placesMask] - headOffset, b = positions[(then - late) & placesMask] - headOffset;
         const double c = std::clamp (std::abs (b - a), lowestCutoff, 1.0);
         const auto& k = Kernel::get();
 
@@ -334,6 +353,7 @@ private:
 
     enum { idle, wanted, ready };
     PagePool pool;
+    uint32_t hissSeed;
     struct Owned : std::atomic<Strip*> { Owned() : std::atomic<Strip*> (nullptr) {} ~Owned() { delete load(); } } current;
     std::atomic<Strip*> incoming { nullptr }, outgoing { nullptr };
     std::unique_ptr<Strip> snapshot;
@@ -345,8 +365,8 @@ private:
     double begun = 0;
     bool wasClean = false, settled = false, freshOnly = false;
     int recordTail = 0;
-    uint64_t clock = historySize;
-    std::array<double, historySize> positions {};
+    uint64_t clock = placesSize;
+    std::vector<double> positions = std::vector<double> (placesSize);      // too big for a stack
     std::array<Machine, maxMachines> state;
     Noise wander;
 };

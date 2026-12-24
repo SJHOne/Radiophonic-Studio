@@ -226,10 +226,30 @@ static void instruments()
     c.setUnit (SourceControls::extended); const int before = juce::roundToInt (c.bench.oscillator[0].hz()); ps[30]->setValue (0); near (c.bench.oscillator[0].hz(), 100, 0.01, "automation turns an oscillator's dial (was " + juce::String (before) + ")"); check (ps[30]->getText (0.5f, 20).contains ("316.2"), "   shown to the host as " + ps[30]->getText (0.5f, 20));
 }
 
+/** The eight-track in a host: it finds its place in the song, and renders repeat, change nothing and match playing. */
+static void eightTrack()
+{
+    Host h; auto& s = h.p.studio; auto& e = s.eight; s.direct = 0; juce::String why; const auto tapes = [&] { std::vector<Audio> all; for (auto& t : e.track) all.push_back (Studio::soundOn (t.strip)); return all; };
+    for (int t = 0; t < 3; ++t) s.shelfToTrack (s.putOnShelf (fromAudio (noise (4 + t, 20 + (uint32_t) t), 48000, 15), "N", ""), t);
+    // One track copied through the console with echo, another taking the song's own track, both recording as it plays.
+    e.reel.follow = true; e.reel.cueTime = 0.51234; e.reel.cuePlace = 3; s.normalPlugging(); s.desk.echo[1] = 5; e.track[4].source = (int) Source::console; e.track[7].source = (int) Source::inputs; h.track = [] (int64_t i) { return 0.2f * (float) std::sin (2 * pi * 300 * (double) i / 48000); }; h.idle();
+    check (s.armTrack (4, true, why) && s.armTrack (7, true, why), "two tracks ready to record"); const auto before = tapes();
+    const auto a = h.play (0, 3, 512, true); check (e.track[4].record && e.track[7].record, "still ready after a render"); const auto b = h.play (0, 3, 0, true); check (rms (a) > 0.02, "there is sound", rms (a)); check (a == b, "two renders are identical, whatever the block size", difference (a, b));
+    h.prepare (false); for (int i = 0; i < 20; ++i) { h.block (256); s.tick(); } check (tapes() == before, "rendering recorded nothing on the real tape"); check (e.track[7].record, "and left it ready to record");
+    const auto live = h.play (0, 3, 480, false); check (a == live, "playing matches", difference (a, live)); h.idle(); check (tapes()[4] != before[4] && tapes()[7].size() > 100000, "and does record"); check (! e.track[4].record && ! e.track[7].record, "stopping the song takes them out of record");
+    // What was recorded from the song lies where it was heard: 3 inches in is 0.51234 s.
+    { const auto x = tapes()[7]; const auto at = (size_t) ((3 + 15 * 1.0) * density); double c = 0, d = 0; for (size_t i = 0; i < 64000; ++i) { const double w = 2 * pi * 300 * (0.51234 + (double) (at + i) / 96000 - 0.2); c += x[at + i] * std::sin (w); d += x[at + i] * std::cos (w); } near (std::atan2 (d, c) / (2 * pi * 300) * 1000, 0, 0.03, "in time with it, in milliseconds"); }
+    const auto part = h.play (1.7, 1, 480, false); (void) part; near (e.reel.place, 3 + (2.7 - 0.51234) * 15, 0.6, "it finds its place from any point in the song"); h.idle();
+    juce::MemoryBlock state; const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-eight-host", ""); h.p.store.folder = folder; h.p.getStateInformation (state); { Host q; q.p.setStateInformation (state.getData(), (int) state.getSize()); const auto was = tapes(); auto& o = q.p.studio.eight; bool same = true; for (size_t t = 0; t < 8; ++t) same = same && Studio::soundOn (o.track[t].strip) == was[t]; check (same && o.reel.follow && o.reel.cueTime == 0.51234 && o.reel.cuePlace == 3, "saved with the song"); }
+    // A song opened without its tapes says which are gone, and takes them back.
+    { const auto away = folder.getSiblingFile (folder.getFileName() + "-away"); folder.moveFileTo (away); Host q; q.p.setStateInformation (state.getData(), (int) state.getSize()); const int lost = q.p.studio.lostTapes().size(); check (lost >= 5 && q.p.studio.lostTapes().contains ("8-track 8"), "missing tracks are named", lost); check (q.p.lookForTapes (away) == lost && Studio::soundOn (q.p.studio.eight.track[7].strip) == tapes()[7], "and found again"); away.deleteRecursively(); }
+    const auto& ps = h.p.getParameters(); int found = -1; for (int i = 0; i < ps.size(); ++i) if (ps[i]->getName (99) == "Eight-track speed") found = i; check (found == ps.size() - 17, "its knobs come after all the older ones", found);
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    const std::map<std::string, void (*)()> groups { { "renders", renders }, { "places", places }, { "echo", tapeEcho }, { "saving", saving }, { "playing", playing }, { "sources", instruments } };
+    const std::map<std::string, void (*)()> groups { { "renders", renders }, { "places", places }, { "echo", tapeEcho }, { "saving", saving }, { "playing", playing }, { "sources", instruments }, { "eight", eightTrack } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;

@@ -35,7 +35,7 @@ public:
             s.setRecord (0, false, why); s.decks[0].transport = 0; run (0.5);
             s.decks[0].markA = 40; s.decks[0].markB = 49; s.copyOut (0, 45); s.decks[0].markA = edits::beforeSound (s.decks[0].strip, 40, 45); s.decks[0].goTo = 43.0; run (0.1);
             s.load (1, s.shelf[0].strip.looped(), "Loop 1", "x"); s.putOnShelf (s.decks[1].strip, "A tape with quite a long name to check", "notes"); run (0.2); s.decks[1].transport = 1; run (1);
-            s.rackNames[0] = "Synthi V"; s.decks[2].source = (int) Source::plugin1; run (0.05);
+            s.rackNames[0] = "Synthi V"; s.decks[2].source = (int) Source::plugin1; s.setKind (1, tape::motosacoche, 15, why); s.setKind (2, tape::reflectograph, 7.5, why); run (0.05);
             shoot ("3 marked.png");
             v.choose (1); shoot ("4 loop.png");
             s.decks[1].transport = 0; run (0.5); v.choose (0); s.setLaced (true, why); s.decks[0].transport = 1; run (1); v.setSize (1120, 760); shoot ("5 laced small.png");
@@ -74,6 +74,17 @@ public:
             std::vector<float> l (480), r (480); float* op[] = { l.data(), r.data() }; for (int i = 0; i < 100; ++i) q.process (nullptr, 0, op, 2, 480);
             v.refreshNow(); const char* names[] = { "9 treatments.png", "10 treatments small.png", "11 treatments plugin.png" };
             const auto f = dir.getChildFile (names[size]); f.deleteFile(); juce::FileOutputStream out (f);
+            juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
+        }
+        for (int size = 0; size < 3; ++size)
+        {
+            const bool plugin = size == 2; Studio p (plugin); MidiMap k (p); Rack q (p); q.prepare (48000, 480); MainView v (p, k, plugin ? nullptr : &q); v.setSize (size ? 1120 : 1320, size ? 760 : 860); v.showPage (MainView::eightPage); juce::String why;
+            for (int t = 0; t < 6 && size != 1; ++t) { std::vector<float> x (48000 * 8); for (size_t i = 0; i < x.size(); ++i) { const double beat = std::fmod ((double) i / 48000, 0.25 * (t + 1)); x[i] = (float) (0.7 * std::exp (-(9 - t) * beat) * std::sin (2 * tape::pi * (110 << (t % 3)) * beat)); } p.shelfToTrack (p.putOnShelf (tape::fromAudio (x, 48000, 15), "Part " + juce::String (t + 1), ""), t); }
+            const char* names[] = { "Rhythm", "Bass", "Swoops", "Tune", "Clouds", "Bubbles" }; for (int t = 0; t < 6 && size != 1; ++t) p.eight.track[(size_t) t].name = names[t];
+            std::vector<float> l (480), r (480); float* op[] = { l.data(), r.data() }; const auto run = [&] (int blocks) { for (int i = 0; i < blocks; ++i) { q.process (nullptr, 0, op, 2, 480); if (i % 3 == 0) { if (plugin) p.tick(); v.refreshNow(); } } };
+            p.bench.wobOn = 1; p.eight.track[7].source = (int) Source::wobbulator; run (20); p.eight.reel.goTo = 30.0; p.eight.reel.markA = 45; p.eight.reel.markB = 75; if (size != 1) { p.armTrack (7, true, why); p.moveEight (Transport::play); } run (300);
+            const char* files[] = { "15 eight-track.png", "16 eight-track small.png", "17 eight-track plugin.png" };
+            const auto f = dir.getChildFile (files[size]); f.deleteFile(); juce::FileOutputStream out (f);
             juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
         }
         quit();

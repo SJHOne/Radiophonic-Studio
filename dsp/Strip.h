@@ -208,6 +208,14 @@ public:
         return x >= -maxHalf && x < len + maxHalf;
     }
 
+    /** The page under x, to tell whether a stretch of tape has changed; null off the end. Only comparable while both tapes are kept. */
+    const Page* pageAt (int64_t x, size_t& hint) const
+    {
+        if (! locate (x)) return nullptr;
+        const auto n = find (x, hint); const auto i = x - starts[n];
+        return segments[n].holds (i) ? segments[n].pages[(size_t) (segments[n].index (i) / pageSize)].page : nullptr;
+    }
+
     /** hint remembers the last segment used, making steady movement quick. */
     float read (int64_t x, size_t& hint) const
     {

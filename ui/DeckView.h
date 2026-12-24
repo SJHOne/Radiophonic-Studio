@@ -1,7 +1,7 @@
 #pragma once
 #include "Look.h"
 
-/** One Philips-style machine: reels to rock by hand, head block, transport and controls. */
+/** One tape machine, of whichever kind is chosen: reels to rock by hand, head block, transport and controls. */
 class DeckView : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -11,7 +11,7 @@ public:
 
     DeckView (Studio& s, MidiMap& m, int n)
         : studio (s), midi (m), number (n), deck (s.decks[(size_t) n]),
-          speed (s, m, id ("speed"), "Varispeed", 0, [] (double v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " st"; }),
+          speed (s, m, id ("speed"), "Varispeed", 0, [this] (double v) { return deck.machine().isVariable() ? juce::String (deck.ipsAt (v), 1) + " ips" : (v > 0 ? "+" : "") + juce::String (v, 1) + " st"; }),
           input (s, m, id ("input"), "Record", 1, percent), level (s, m, id ("level"), "Replay", 0.8, percent), echo (s, m, id ("echo"), "Echo", 0, percent)
     {
         for (auto* k : { &speed, &input, &level, &echo }) addAndMakeVisible (k);
@@ -33,9 +33,21 @@ public:
         record.setColour (juce::TextButton::buttonOnColourId, colours::red);
         record.setColour (juce::TextButton::textColourOnId, colours::cream);
 
-        nominal.addItem ("7.5 ips", 1); nominal.addItem ("15 ips", 2);
-        nominal.setTooltip ("Tape speed, in inches per second. Also switches the equalisation.");
-        nominal.onChange = [this] { deck.nominal = nominal.getSelectedId() == 1 ? 7.5f : 15.0f; studio.changedSinceSave = true; };
+        for (int k = 0; k < tape::kinds; ++k)
+        {
+            const auto& kind = tape::KindOfMachine::of (k);
+            if (k > 0) nominal.addSeparator();
+            if (kind.isVariable()) { nominal.addItem (juce::String (kind.name) + " " + juce::String (kind.lowest, 0) + "-" + juce::String (kind.highest, 0), 2 * k + 2); continue; }
+            if (kind.slow != kind.fast) nominal.addItem (juce::String (kind.name) + " " + juce::String (kind.slow, 1), 2 * k + 1);
+            nominal.addItem (juce::String (kind.name) + " " + juce::String (kind.fast, 0), 2 * k + 2);
+        }
+        nominal.setTooltip ("The kind of tape machine, and its speed in inches per second. The speed also switches the equalisation. A Motosacoche takes 15 seconds to get up to speed.");
+        nominal.onChange = [this]
+        {
+            const int kind = (nominal.getSelectedId() - 1) / 2; const auto& m = tape::KindOfMachine::of (kind); juce::String why;
+            if (! studio.setKind (number, kind, nominal.getSelectedId() % 2 == 1 ? m.slow : m.fast, why) && onMessage) onMessage (why);
+            refresh();
+        };
         for (int i = 0; i < jacks; ++i)
         {
             const auto k = (Source) i;
@@ -79,7 +91,7 @@ public:
         back.setToggleState (t == Transport::windBack, juce::dontSendNotification);
         on.setToggleState (t == Transport::windOn, juce::dontSendNotification);
         record.setToggleState (deck.record, juce::dontSendNotification);
-        nominal.setSelectedId (driver().nominal < 11 ? 1 : 2, juce::dontSendNotification);
+        { const auto& m = driver().machine(); nominal.setSelectedId (2 * driver().kind + (m.slow != m.fast && driver().nominal < 11 ? 1 : 2), juce::dontSendNotification); }
         nominal.setEnabled (! other); speed.setEnabled (! other); speed.slider.setEnabled (! other);
         for (int i = 0; i < 3 && ! studio.inPlugin; ++i)
             if (const auto& n = studio.rackNames[(size_t) i]; n != shownPlugins[(size_t) i]) { shownPlugins[(size_t) i] = n; source.changeItemText (7 + i, n.isEmpty() ? "Plugin " + juce::String (i + 1) : juce::String (i + 1) + ": " + n); if (deck.source == 6 + i) source.setSelectedId (0, juce::dontSendNotification); }
@@ -144,9 +156,10 @@ public:
         auto bottom = r.removeFromBottom (84);
         const int w = bottom.getWidth() / 4;
         for (auto* k : { &speed, &input, &level, &echo }) k->setBounds (bottom.removeFromLeft (w));
-        auto row = r.removeFromBottom (26); r.removeFromBottom (4);
-        nominal.setBounds (row.removeFromLeft (row.getWidth() * 23 / 100).reduced (1)); source.setBounds (row.removeFromLeft (row.getWidth() * 42 / 100).reduced (1));
-        erase.setBounds (row.removeFromLeft (row.getWidth() * 44 / 100)); hear.setBounds (row);
+        auto row = r.removeFromBottom (24); r.removeFromBottom (2);
+        erase.setBounds (row.removeFromLeft (row.getWidth() / 2)); hear.setBounds (row);
+        row = r.removeFromBottom (26); r.removeFromBottom (4);
+        nominal.setBounds (row.removeFromLeft (row.getWidth() / 2).reduced (1)); source.setBounds (row.reduced (1));
         row = r.removeFromBottom (30); r.removeFromBottom (4);
         const int b = row.getWidth() / 7;
         for (auto* c : { &toStart, &back, &reverse, &stop, &play, &on, &record }) c->setBounds (row.removeFromLeft (b).reduced (1));

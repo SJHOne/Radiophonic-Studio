@@ -234,7 +234,8 @@ void Studio::normalPlugging()
 {
     unplugConsole();
     const auto put = [this] (int channel, Source s, bool open, int route) { const auto i = (size_t) channel - 1; desk.source[i] = (float) s; desk.fader[i] = open ? ConsoleControls::unity : 0.0f; desk.route[i] = (float) route; };
-    // One to eight wait for the eight-track. Microphones start closed.
+    for (int t = 0; t < EightTrack::tracks; ++t) put (1 + t, EightTrack::jack (t), true, 0);
+    // Microphones start closed.
     for (int m = 0; m < 3; ++m) put (9 + m, (Source) ((int) Source::machine1 + m), true, 0);
     if (inPlugin) put (12, Source::inputs, true, 0); else { put (12, Source::input1, false, 0); put (13, Source::input2, false, 0); }
     put (14, Source::keying, true, 1); put (15, Source::oscillators, true, 1); put (16, Source::wobbulator, true, 1); put (17, Source::noise, true, 1); put (18, Source::gunfire, true, 1);
@@ -247,9 +248,10 @@ void Studio::normalPlugging()
     }
 }
 
-void Studio::remoteStop (int which) { for (size_t m = 0; m < 3; ++m) if ((which >> m) & 1) { auto& d = decks[laced ? 0 : m]; d.record = false; d.transport = (int) Transport::stop; } }
+void Studio::remoteStop (int which) { for (size_t m = 0; m < 3; ++m) if ((which >> m) & 1) { auto& d = decks[laced ? 0 : m]; d.record = false; d.transport = (int) Transport::stop; } if ((which >> 3) & 1) moveEight (Transport::stop); }
 void Studio::cue (int which)
 {
+    if ((which >> 3) & 1) { moveEight (Transport::stop); eight.reel.goTo = juce::jmin (eight.reel.markA, eight.reel.markB); }
     for (size_t m = 0; m < 3; ++m)
     {
         auto& d = decks[m];
@@ -277,6 +279,7 @@ juce::String Studio::jackName (Source s, bool plugin)
     if (s >= Source::group1 && s <= Source::group3) return "Group " + juce::String ((int) s - (int) Source::group1 + 1);
     if (s == Source::echo1 || s == Source::echo2) return s == Source::echo1 ? "Echo 1" : "Echo 2";
     if (s == Source::console) return "Console";
+    if (s >= Source::track1) return "8-track " + juce::String ((int) s - (int) Source::track1 + 1);
     if (s >= Source::oscillator1) return "Osc " + juce::String ((int) s - (int) Source::oscillator1 + 1);
     return names[(size_t) s];
 }
@@ -423,6 +426,14 @@ Studio::Studio (bool plugin) : inPlugin (plugin)
     controls["plate.time"] = { &desk.plateTime, 1, 5, "Plate reverberation time", {}, {}, fixed (1, " s") }; controls["plate.bass"] = { &desk.plateBass, 20, 500, "Plate bass cut", {}, {}, fixed (0, " c/s") };
     controls["drum.time"] = { &desk.drumTime, 0.06f, 0.6f, "Drum time to the last head", {}, {}, [] (float v) { return juce::String (juce::roundToInt (1000 * v)) + " ms"; } }; controls["drum.repeats"] = { &desk.drumRepeats, 0, 1.1f, "Drum repeats" };
     controls["room.time"] = { &desk.roomTime, 0.4f, 4, "Echo room reverberation time", {}, {}, fixed (1, " s") }; controls["room.distance"] = { &desk.roomDistance, 0, 1, "Echo room microphone distance" };
+    // Eight-track.
+    controls["eight.speed"] = { &eight.speed, 0, 40, "Eight-track speed", {}, {}, fixed (1, " ips") };
+    for (int t = 0; t < EightTrack::tracks; ++t)
+    {
+        auto& d = eight.track[(size_t) t]; const auto id = "track" + juce::String (t + 1) + ".", name = "Eight-track, track " + juce::String (t + 1) + " ";
+        controls[id + "input"] = { &d.inputGain, 0, 4, name + "record level" };
+        controls[id + "level"] = { &d.level, 0, 1, name + "replay level" };
+    }
     writerThread.startThread();
     reset();
 }
@@ -443,7 +454,7 @@ void Studio::reset()
     for (int i = 0; i < 3; ++i)
     {
         auto& d = decks[(size_t) i];
-        d.record = false; d.transport = 0; d.semitones = 0; d.nominal = 15; d.inputGain = 1; d.level = 0.8f; d.echo = 0;
+        d.record = false; d.transport = 0; d.semitones = 0; d.kind = philips; d.nominal = 15; d.inputGain = 1; d.level = 0.8f; d.echo = 0;
         d.erase = true; d.hearInput = false;
         d.source = (int) (i == 0 ? (inPlugin ? Source::inputs : Source::input1) : Source::machine1);
         d.follow = false; d.cueTime = d.cuePlace = 0; d.lost = {};
@@ -452,6 +463,19 @@ void Studio::reset()
         d.markA = d.markB = 0;
         put (d, Strip::blank (reelInches));
         d.goTo = 0.0;
+    }
+    {
+        // Ready for the monograph's method: a rhythm from machine 1 on track 1, each new part on 8, and 8 copied to the rest.
+        auto& e = eight; auto& r = e.reel;
+        e.speed = 15; e.eraseAll = false; e.undo.clear(); e.redo.clear(); e.wasPlaying = false;
+        r.transport = 0; r.semitones = 0; r.nominal = 15; r.follow = false; r.cueTime = r.cuePlace = 0; r.markA = r.markB = 0; r.length = EightTrack::inches; r.goTo = 0.0;
+        for (int t = 0; t < EightTrack::tracks; ++t)
+        {
+            auto& d = e.track[(size_t) t];
+            d.record = false; d.inputGain = 1; d.level = 0.8f; d.lost = {}; d.undo.clear(); d.redo.clear(); d.name = {};
+            d.source = (int) (t == 0 ? Source::machine1 : t < 7 ? Source::track8 : inPlugin ? Source::inputs : Source::input1);
+            put (d, Strip::blank (EightTrack::inches));
+        }
     }
     changedSinceSave = false;
 }
@@ -466,6 +490,13 @@ void Studio::prepare (double sampleRate)
         const double at = d.place;
         d.bench->prepare (sampleRate);
         d.bench->setPosition (at + headGap);
+    }
+    {
+        auto& e = eight; const double at = e.reel.place;
+        e.reel.bench->prepare (sampleRate); e.reel.bench->setPosition (at + headGap);
+        for (auto& t : e.track) t.bench->prepare (sampleRate);
+        e.recording.fill (false); e.fading.fill (-1); e.still = 1 << 30;
+        for (auto& o : e.out) o.fill (0);
     }
     instruments.prepare (sampleRate);
     units.prepare (sampleRate); echoes.prepare (sampleRate); deskSnap = true; tonePhase = 0;
@@ -488,8 +519,19 @@ void Studio::startSounds (double seconds)
 void Studio::beginRender()
 {
     if (isRendering) endRender();
-    for (auto& d : decks)
+    for (auto& t : eight.track)
     {
+        t.before.record = t.record;
+        t.renderBench = std::make_unique<Bench> (size_t (96), 104729u * (uint32_t) (&t - eight.track.data() + 1));
+        t.renderBench->prepare (rate);
+        const juce::ScopedLock lock (stripLock);
+        t.renderBench->load (t.strip);
+    }
+    eight.recording.fill (false); eight.fading.fill (-1); eight.still = 1 << 30;
+    for (auto& o : eight.out) o.fill (0);
+    for (auto* m : movers())
+    {
+        auto& d = *m;
         d.before = { d.place, d.transport, d.semitones, d.record };
         d.renderBench = std::make_unique<Bench>();
         d.renderBench->prepare (rate);
@@ -504,14 +546,17 @@ void Studio::beginRender()
     for (auto& p : passed) p.fill (0);
     now = 0; snap = true; wasPlaying = false;
     startSounds (0);
-    isRendering = true;
+    isRendering = renderingNow = true;
 }
 void Studio::endRender()
 {
     if (! isRendering) return;
     isRendering = false;
-    for (auto& d : decks)
+    for (auto& t : eight.track) { t.renderBench.reset(); t.record = t.before.record; t.busy = t.bench->recording(); }
+    eight.recording.fill (false); eight.fading.fill (-1); eight.still = 1 << 30;
+    for (auto* m : movers())
     {
+        auto& d = *m;
         d.renderBench.reset();
         d.transport = d.before.transport; d.semitones = d.before.semitones; d.record = d.before.record;
         d.place = d.before.place; d.busy = d.bench->recording();
@@ -519,7 +564,7 @@ void Studio::endRender()
         d.followed = false; d.startIn = -1;
     }
     startSounds (0);
-    wasPlaying = false; snap = true;
+    renderingNow = false; wasPlaying = false; snap = true;
 }
 
 void Studio::hostTime (bool playing, double seconds, int numSamples, bool rendering)
@@ -532,11 +577,11 @@ void Studio::hostTime (bool playing, double seconds, int numSamples, bool render
     nowSeconds = seconds; hostSeconds = seconds;
     const bool started = playing && (! wasPlaying || jumped);
     // Known state at the start of the song, so that a render matches it. A loop in the song lets ringing notes ring on.
-    if (playing && ! wasPlaying) startSounds (seconds);
-    for (size_t i = 0; i < 3; ++i)
+    if (playing && ! wasPlaying) { startSounds (seconds); snap = true; }
+    for (size_t i = 0; i < 4; ++i)
     {
-        auto& d = decks[i];
-        const bool follow = d.follow && ! (laced && i > 0);
+        auto& d = *movers()[i];
+        const bool follow = d.follow && ! (laced && (i == 1 || i == 2));
         if (playing && follow && (started || ! d.followed))
         {
             const double past = seconds - d.cueTime;
@@ -559,6 +604,18 @@ void Studio::startWithHost (Deck& d, double past)
     d.goTo.exchange (std::numeric_limits<double>::quiet_NaN());
     engine (d).begin (at + headGap, d.ips(), nowSeconds);
     d.transport = (int) Transport::play;
+    if (&d == &eight.reel)
+    {
+        auto& e = eight;
+        for (size_t t = 0; t < e.track.size(); ++t)
+        {
+            auto& x = e.track[t]; engine (x).begin (at, d.ips(), nowSeconds);
+            e.recording[t] = x.record; if (x.record && ! isRendering) e.took[t] = true;
+            e.fading[t] = -1; e.late[t] = 0; e.out[t].fill (0);
+        }
+        e.still = 0; snap = true;
+        return;
+    }
     const auto first = (size_t) (&d - decks.data());
     for (size_t m = first; m < (laced ? 3 : first + 1); ++m) { heard[m].fill (0); passed[m].fill (0); }
     snap = true;
@@ -587,9 +644,27 @@ tape::BenchSettings Studio::soundSettings() const
     return s;
 }
 
+BenchSettings Studio::soundSettings (int deck) const
+{
+    auto s = soundSettings();
+    decks[(size_t) deck].machine().apply (s);
+    return s;
+}
+
+bool Studio::setKind (int deck, int kind, double nominal, juce::String& why)
+{
+    auto& d = decks[(size_t) deck];
+    if (d.record || d.busy || (laced && (decks[0].busy || decks[1].record || decks[2].record))) { why = "Stop recording before changing the machine"; return false; }
+    kind = juce::jlimit (0, (int) kinds - 1, kind);
+    d.nominal = (float) KindOfMachine::of (kind).nearestSpeed (nominal);
+    d.kind = kind;
+    changedSinceSave = true;
+    return true;
+}
+
 void Studio::prepareSettings (int deck, BenchSettings& s, bool isLaced, int machines) const
 {
-    s = soundSettings();
+    s = soundSettings (deck);               // one tape through all three goes by machine 1
     const auto& driver = decks[(size_t) deck];
     s.machines = machines;
     s.machineSpacing = spacing;
@@ -638,6 +713,52 @@ void Studio::moveDeck (Deck& d, BenchSettings& s, double sr, double pathEnd)
     juce::ignoreUnused (sr);
 }
 
+/** Moves the tape and plays the tracks. This comes before anything they feed, so that a copy from track to track, even by way
+    of a filter or the console, lies exactly beside the original. */
+void Studio::runEight (int n)
+{
+    auto& e = eight; auto& reel = e.reel; auto& b = engine (reel);
+    bool any = false; for (bool r : e.recording) any = any || r;
+    // The tape cannot be wound elsewhere until a take is all on it.
+    const double waits = any ? reel.goTo.exchange (std::numeric_limits<double>::quiet_NaN()) : std::numeric_limits<double>::quiet_NaN();
+    reel.nominal = e.speed.load();
+    auto s = soundSettings();
+    s.trace = e.path.data();
+    moveDeck (reel, s, rate, 0.5);
+    if (double none = reel.goTo; ! std::isnan (waits) && std::isnan (none)) reel.goTo = waits;
+    const float* silence[maxMachines] = {}; float* nowhere[maxMachines] = {};
+    b.process (silence, nowhere, n, s);
+    for (int i = 0; i <= n; ++i) e.path[(size_t) i] -= headGap * density;
+    reel.place = b.positionInches() - headGap; reel.speed = b.speedIps();
+
+    const bool rolling = e.path[0] != e.path[(size_t) n], playing = reel.transport == (int) Transport::play;
+    e.still = rolling ? 0 : juce::jmin (1 << 30, e.still + n);
+    const bool awake = e.still < (int) (0.5 * rate);       // until the amplifiers have settled
+    s.trace = nullptr; s.path = e.path.data(); s.recordToReplay = 0; s.nominalIps = 15; s.wow = s.flutter = 0;
+    for (size_t t = 0; t < e.track.size(); ++t)
+    {
+        auto& d = e.track[t]; auto& x = engine (d); auto& fading = e.fading[t];
+        const bool wanted = d.record && playing;
+        if (e.recording[t] && ! wanted && ! x.recording()) e.recording[t] = false;
+        if (! wanted) fading = -1;
+        else if (! e.recording[t])
+        {
+            // The head is about to change over from replay: fade the track first, so that it cannot click.
+            if (fading < 0) fading = awake && d.hasSound ? (int) (0.006 * rate) : 0;
+            if (fading == 0) { fading = -1; e.recording[t] = true; e.late[t] = -1; if (! isRendering) e.took[t] = true; }
+        }
+        d.busy = e.recording[t];
+        if (e.recording[t]) { d.hasSound = true; e.out[t].fill (0); continue; }
+        s.machine[0].replayGain = fading >= 0 ? 0.0f : 1.0f;
+        float* to[maxMachines] = { e.out[t].data() };
+        const bool plays = awake && d.hasSound;            // the others only take delivery of their tapes
+        x.process (silence, to, plays ? n : 0, s);
+        if (! plays) e.out[t].fill (0);
+        if (isRendering) x.service();
+        if (fading > 0) fading = juce::jmax (0, fading - n);
+    }
+}
+
 void Studio::process (const float* const* in, int numIn, float* const* out, int numOut, int numSamples)
 {
     const juce::ScopedNoDenormals noDenormals;
@@ -650,7 +771,10 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
     auto treating = treat.settings();
 
     if (const int go = starting.exchange (0); go != 0 && ! isRendering)
+    {
+        if ((go >> 3) & 1) eight.reel.transport = (int) Transport::play;
         for (int m = 0; m < 3; ++m) if ((go >> m) & 1 && (m == 0 || ! isLaced)) decks[(size_t) m].transport = (int) Transport::play;
+    }
 
     // Follow the cords and the console's switches once a block: which jacks are in use, and in what order things run.
     using W = Wiring; constexpr int channels = ConsoleControls::channels;
@@ -658,6 +782,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
     const auto& order = wiring.order; const auto& cords = wiring.cords;
     uint64_t heardElsewhere = wiring.used | rackUses;
     for (auto& d : decks) heardElsewhere |= uint64_t (1) << d.source.load();
+    for (auto& d : eight.track) heardElsewhere |= uint64_t (1) << d.source.load();
     sounds.tapped = (unsigned) (heardElsewhere >> (int) Source::oscillator1) & 0xfffu;
     const auto isUsed = [&] (Source x) { return wiring.isUsed (x); };
 
@@ -676,41 +801,46 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
 
     // What feeds something else is not heard as well, unless its cord only closes a loop. Microphones are kept off the
     // loudspeakers in the app until asked for, wherever they have been.
-    std::array<bool, W::nodes> passedOn {}, microphone {}; std::array<bool, 3> micOnTape {};
+    // Sounds played by hand are followed in the same way: they and microphones arrive late, as the player hears the tape late.
+    enum { fromMicrophone = 1, byHand = 2 };
+    std::array<bool, W::nodes> passedOn {}, microphone {}; std::array<int, W::nodes> carried {}; std::array<bool, 3> micOnTape {};
     for (int to = 0; to < W::nodes; ++to) for (int from = 0; from < W::nodes; ++from) if (((wiring.into[(size_t) to] >> from) & 1) && ! order.isLate (from, to)) passedOn[(size_t) from] = true;
-    const auto carries = [&] (Source x)
+    const auto carries = [&] (Source x) -> int
     {
-        if (x == Source::input1 || x == Source::input2 || x == Source::inputs) return true;
-        if (x >= Source::machine1 && x <= Source::machine3) return micOnTape[(size_t) x - (size_t) Source::machine1];
-        const int node = W::nodeOf (x); return node >= 0 && microphone[(size_t) node];
+        if (x == Source::input1 || x == Source::input2 || x == Source::inputs) return fromMicrophone;
+        if (x >= Source::machine1 && x <= Source::machine3) return micOnTape[(size_t) x - (size_t) Source::machine1] ? fromMicrophone : 0;
+        if (x == Source::keying || x == Source::gunfire || x == Source::allSources || (x >= Source::plugin1 && x <= Source::plugin3)) return byHand;
+        const int node = W::nodeOf (x); return node >= 0 ? carried[(size_t) node] : 0;
     };
     for (int pass = 0; pass < 3; ++pass)                   // enough to follow it round through tape and back
     {
         for (int u : order.sequence)
         {
-            bool m = false; const auto i = (size_t) u;
-            for (int k = 0; k < sockets; ++k) if (u == (k >= intoGroup1 ? W::firstGroup + k - intoGroup1 : TreatmentControls::unitOf (k))) m = m || carries (cords[(size_t) k]);
+            int m = 0; const auto i = (size_t) u;
+            for (int k = 0; k < sockets; ++k) if (u == (k >= intoGroup1 ? W::firstGroup + k - intoGroup1 : TreatmentControls::unitOf (k))) m |= carries (cords[(size_t) k]);
             for (size_t c = 0; c < (size_t) channels && u >= W::firstBus; ++c)
-                if ((directTarget[c] > 0 && u == (wiring.group[c] >= 0 ? W::firstBus + wiring.group[c] : (int) W::mainOut)) || (echoTarget[c] > 0 && u == W::firstEcho + wiring.chain[c])) m = m || carries (wiring.channel[c]);
-            for (int from = W::firstBus; from < W::mainOut; ++from) if (u >= W::firstBus && ((wiring.into[i] >> from) & 1) && (from < W::firstGroup || from >= W::firstEcho || groupTarget[(size_t) (from - W::firstGroup)] > 0)) m = m || microphone[(size_t) from];
-            microphone[i] = m;
+                if ((directTarget[c] > 0 && u == (wiring.group[c] >= 0 ? W::firstBus + wiring.group[c] : (int) W::mainOut)) || (echoTarget[c] > 0 && u == W::firstEcho + wiring.chain[c])) m |= carries (wiring.channel[c]);
+            for (int from = W::firstBus; from < W::mainOut; ++from) if (u >= W::firstBus && ((wiring.into[i] >> from) & 1) && (from < W::firstGroup || from >= W::firstEcho || groupTarget[(size_t) (from - W::firstGroup)] > 0)) m |= carried[(size_t) from];
+            carried[i] = m; microphone[i] = (m & fromMicrophone) != 0;
         }
-        for (size_t m = 0; m < 3; ++m) micOnTape[m] = decks[m].record && ! decks[m].hearInput && carries ((Source) decks[m].source.load());
+        for (size_t m = 0; m < 3; ++m) micOnTape[m] = decks[m].record && ! decks[m].hearInput && (carries ((Source) decks[m].source.load()) & fromMicrophone) != 0;
     }
     const float untreated = treat.untreated;
     const bool trackTreated = isUsed (Source::input1) || isUsed (Source::input2) || isUsed (Source::inputs), mayHowl = ! inPlugin && treat.hearInputs < 0.5f;
     const bool muted = mayHowl && microphone[W::mainOut];
     speakerMuted = muted;
     std::array<float, channels> channelPeak {}; float deskPeak = 0;
+    std::array<float, (size_t) EightTrack::tracks> trackIn {}, trackOut {};
 
     for (int start = 0, n = 0; start < numSamples; start += n)
     {
         n = juce::jmin (chunk, numSamples - start);
-        for (auto& d : decks)                              // machines waiting for their moment in the song
-            if (d.startIn == 0) { d.startIn = -1; startWithHost (d, 0); }
-            else if (d.startIn > 0) n = (int) juce::jmin ((int64_t) n, d.startIn);
-        for (auto& d : decks) if (d.startIn > 0) d.startIn -= n;
+        for (auto* d : movers())                           // machines waiting for their moment in the song
+            if (d->startIn == 0) { d->startIn = -1; startWithHost (*d, 0); }
+            else if (d->startIn > 0) n = (int) juce::jmin ((int64_t) n, d->startIn);
+        for (auto* d : movers()) if (d->startIn > 0) d->startIn -= n;
         nowSeconds += n / rate;
+        runEight (n);
 
         // The host may give the same memory for input and output, so keep what comes in.
         std::array<std::array<float, chunk>, 2> dry {};
@@ -750,6 +880,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             if (x <= Source::machine3) return machine[at (Source::machine1)].data();
             if (x <= Source::plugin3) { const auto* p = rackAudio[at (Source::plugin1)]; return p != nullptr ? p + start : nullptr; }
             if (x < Source::allSources) return made[at (Source::keying)].data();
+            if (x >= Source::track1) return eight.out[at (Source::track1)].data();
             if (const int u = W::nodeOf (x); u >= 0) return intoUnit >= 0 && order.isLate (u, intoUnit) ? earlier[(size_t) u].data() : treated[(size_t) u].data();
             return single[at (Source::oscillator1)].data();
         };
@@ -797,6 +928,28 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
         deskSnap = false;
         runMasterTape (n);
         for (int j = (int) Source::keying; j < jacks; ++j) if (jackOut[(size_t) j] != nullptr) if (const auto* p = jack ((Source) j, -1)) std::copy_n (p, n, jackOut[(size_t) j] + start);
+
+        // The eight-track's recording heads, now that everything which could feed them has run.
+        for (size_t t = 0; t < eight.track.size(); ++t)
+        {
+            auto& d = eight.track[t]; const auto src = (Source) d.source.load(); const float gain = d.inputGain;
+            const float* from = src == EightTrack::jack ((int) t) ? nullptr : jack (src, -1);
+            std::array<float, chunk> feed {};
+            for (int i = 0; from != nullptr && i < n; ++i) { feed[(size_t) i] = gain * from[i]; trackIn[t] = juce::jmax (trackIn[t], std::abs (feed[(size_t) i])); }
+            if (! eight.recording[t]) continue;
+            if (eight.late[t] < 0)
+            {
+                const int what = inPlugin ? 0 : carries (src);
+                eight.late[t] = juce::jlimit (0, Bench::longestLate, (what != 0 ? eight.outputDelay.load() : 0) + ((what & fromMicrophone) != 0 ? eight.inputDelay.load() : 0));
+            }
+            auto s = soundSettings();
+            s.path = eight.path.data(); s.recordToReplay = 0; s.nominalIps = 15; s.wow = s.flutter = 0; s.lateBy = eight.late[t];
+            s.sound.hissDb += 3;                           // each track is as wide as half of a quarter-inch tape
+            auto& ms = s.machine[0]; ms.record = d.record && eight.reel.transport == (int) Transport::play; ms.erase = eight.hasEraseHead ((int) t); ms.replayGain = 0;
+            const float* ip[maxMachines] = { feed.data() }; float* op[maxMachines] = {};
+            auto& b = engine (d); b.process (ip, op, n, s);
+            if (isRendering) b.service();
+        }
 
         // What each record amplifier is plugged into.
         std::array<bool, 3> live {};
@@ -853,13 +1006,18 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             const bool howl = ! inPlugin && decks[m].record && live[m] && ! decks[m].hearInput;
             target[m] = howl ? 0.0f : decks[m].level * (winding ? 0.1f : 1.0f) * (isUsed ((Source) ((int) Source::machine1 + (int) m)) ? untreated : 1.0f);
         }
+        std::array<float, (size_t) EightTrack::tracks> trackTarget;
+        {
+            const auto t = (Transport) eight.reel.transport.load(); const bool winding = t == Transport::windBack || t == Transport::windOn;
+            for (size_t k = 0; k < trackTarget.size(); ++k) trackTarget[k] = eight.track[k].level * (winding ? 0.1f : 1.0f) * (isUsed (EightTrack::jack ((int) k)) ? untreated : 1.0f);
+        }
         const auto dryTarget = [&] (Source x) { return isUsed (x) || (x >= Source::keying && x <= Source::gunfire && isUsed (Source::allSources)) ? untreated : 1.0f; };
         std::array<float, treatments::units> unitTarget {};
         for (size_t u = 0; u < unitTarget.size(); ++u) unitTarget[u] = passedOn[u] || (microphone[u] && mayHowl) ? 0.0f : treat.monitor.load();
         const float deskTarget = passedOn[W::mainOut] || muted ? 0.0f : 1.0f, dimTarget = desk.dim >= 0.5f && ! inPlugin ? 0.1f : 1.0f;
         if (snap)
         {
-            hearing = target; masterNow = master; directNow = direct; sourcesHearing = bench.monitor; unitHearing = unitTarget; deskHearing = deskTarget; dimNow = dimTarget;
+            hearing = target; eight.hearing = trackTarget; masterNow = master; directNow = direct; sourcesHearing = bench.monitor; unitHearing = unitTarget; deskHearing = deskTarget; dimNow = dimTarget;
             for (int j = 0; j < jacks; ++j) dryHearing[(size_t) j] = dryTarget ((Source) j);
             dryHearing[(size_t) Source::inputs] = trackTreated ? untreated : 1.0f;
             snap = false;
@@ -875,6 +1033,11 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
                 outPeak[m] = juce::jmax (outPeak[m], std::abs (x));
                 if (separateOut[m] != nullptr) separateOut[m][start + i] = overload (x * masterNow, 0.98f);
                 else sum += x;
+            }
+            for (size_t t = 0; t < trackTarget.size(); ++t)
+            {
+                auto& h = eight.hearing[t]; h += fade * (trackTarget[t] - h);
+                const float y = eight.out[t][(size_t) i]; trackOut[t] = juce::jmax (trackOut[t], std::abs (y)); sum += h * y;
             }
             sourcesHearing += fade * (bench.monitor - sourcesHearing);
             for (int j = (int) Source::keying; j <= (int) Source::gunfire; ++j)
@@ -920,6 +1083,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
     const auto hold = [&] (std::atomic<float>& meter, float peak)
     { meter = juce::jmax (peak, meter.load() * std::exp (-(float) numSamples / (0.35f * (float) rate))); };
     for (size_t m = 0; m < 3; ++m) { hold (decks[m].inputMeter, inPeak[m]); hold (decks[m].outputMeter, outPeak[m]); hold (rackMeter[m], rackPeak[m]); }
+    for (size_t t = 0; t < trackIn.size(); ++t) { hold (eight.track[t].inputMeter, trackIn[t]); hold (eight.track[t].outputMeter, trackOut[t]); }
     for (size_t c = 0; c < (size_t) channels; ++c) hold (channelMeter[c], channelPeak[c]);
     hold (deskMeter, deskPeak);
     hold (masterMeter, masterPeak); hold (sourceMeter, sourcePeak);
@@ -951,11 +1115,41 @@ void Studio::put (Deck& d, const Strip& s)
     { const juce::ScopedLock lock (stripLock); d.strip = s; }
     d.length = s.lengthInches();
     d.loop = s.isLoop();
+    d.hasSound = s.usedLength() > 0;
     d.needsLoad = true;
     ++d.generation;
     d.markA = juce::jlimit (0.0, s.lengthInches(), d.markA);
     d.markB = juce::jlimit (0.0, s.lengthInches(), d.markB);
     if (d.bench->load (s)) d.needsLoad = false;
+}
+
+std::vector<Deck*> Studio::tapes()
+{
+    std::vector<Deck*> all; for (auto& d : decks) all.push_back (&d); for (auto& t : eight.track) all.push_back (&t);
+    return all;
+}
+
+/** Housekeeping for one tape. wanted: it is being recorded on. */
+void Studio::fetch (Deck& d, bool wanted)
+{
+    d.bench->service();
+    if (d.needsLoad && d.bench->load (d.strip)) d.needsLoad = false;
+
+    // Fetch what has been recorded: a few times a second while running, then once at the end.
+    if (auto s = d.bench->takeSnapshot())
+    {
+        { const juce::ScopedLock lock (stripLock); d.strip = *s; }
+        ++d.generation;
+        d.asked = false;
+        if (d.askedFinal) d.recorded = d.askedFinal = false;
+    }
+    if (wanted) d.recorded = true;
+    ++d.sinceAsked;
+    const bool finished = ! wanted && ! d.busy;
+    if (d.recorded && ! d.asked && ! d.needsLoad && (finished || d.sinceAsked > 8) && d.bench->requestSnapshot())
+    {
+        d.asked = true; d.askedFinal = finished; d.sinceAsked = 0;
+    }
 }
 
 void Studio::tick()
@@ -977,27 +1171,98 @@ void Studio::tick()
     {
         auto& d = decks[i];
         d.keyPlace = juce::jmin (d.markA, d.markB);
-        d.bench->service();
-        if (d.needsLoad && d.bench->load (d.strip)) d.needsLoad = false;
-
-        // Fetch what has been recorded: a few times a second while running, then once at the end.
-        if (auto s = d.bench->takeSnapshot())
-        {
-            { const juce::ScopedLock lock (stripLock); d.strip = *s; }
-            ++d.generation;
-            d.asked = false;
-            if (d.askedFinal) d.recorded = d.askedFinal = false;
-        }
         bool wanted = d.record;
         if (laced && i == 0) wanted = wanted || decks[1].record || decks[2].record;
-        if (wanted) d.recorded = true;
-        ++d.sinceAsked;
-        const bool finished = ! wanted && ! d.busy;
-        if (d.recorded && ! d.asked && ! d.needsLoad && (finished || d.sinceAsked > 8) && d.bench->requestSnapshot())
-        {
-            d.asked = true; d.askedFinal = finished; d.sinceAsked = 0;
-        }
+        fetch (d, wanted);
     }
+    if (renderingNow) return;
+    // However the tape came to stop, nothing may be left ready to record over the take when it is played back.
+    const bool playing = eight.reel.transport == (int) Transport::play;
+    if (eight.wasPlaying && ! playing) for (auto& t : eight.track) t.record = false;
+    eight.wasPlaying = playing;
+    for (int t = 0; t < EightTrack::tracks; ++t)
+    {
+        auto& d = eight.track[(size_t) t];
+        const bool taking = eight.took[(size_t) t].exchange (false) || d.busy;
+        if (taking)
+        {
+            if (! d.recorded) { remember (d, "Record"); noteTrack (t); d.lost = {}; }
+            d.askedFinal = false;                          // a new take began before the last was fetched
+        }
+        fetch (d, taking);
+    }
+}
+
+// Eight-track -------------------------------------------------------------------------------------
+
+void Studio::moveEight (Transport t)
+{
+    if (t != Transport::play) for (auto& d : eight.track) d.record = false;
+    eight.reel.transport = (int) t;
+}
+bool Studio::armTrack (int t, bool on, juce::String& why)
+{
+    auto& d = eight.track[(size_t) t];
+    if (on && d.needsLoad) { why = "The tape is still being laced up."; return false; }
+    if (on && d.source == 0) { why = "Choose what track " + juce::String (t + 1) + " records first."; return false; }
+    d.record = on;
+    return true;
+}
+void Studio::noteTrack (int t)
+{
+    eight.redo.clear(); eight.undo.push_back (t);
+    if (eight.undo.size() > (size_t) (undoLimit * EightTrack::tracks)) eight.undo.erase (eight.undo.begin());
+}
+void Studio::changeTrack (int t, const Strip& s, const juce::String& what)
+{
+    auto& d = eight.track[(size_t) t];
+    remember (d, what); noteTrack (t); d.lost = {}; put (d, s);
+}
+bool Studio::wipeTrack (int t)
+{
+    if (! isTrackFree (t)) return false;
+    changeTrack (t, Strip::blank (EightTrack::inches), "Wipe");
+    return true;
+}
+bool Studio::trackToShelf (int t)
+{
+    const auto& d = eight.track[(size_t) t]; const auto [a, b] = selection (eight.reel); const auto used = d.strip.usedLength();
+    if (! isTrackFree (t) || used == 0) return false;
+    const bool marked = b - a >= 0.01; const double from = marked ? a : 0, to = marked ? b : (double) used / density;
+    putOnShelf (d.strip.piece (inches (from), inches (to), 90, 90), freshName ("Track " + juce::String (t + 1) + " copy"), "From the eight-track, track " + juce::String (t + 1) + ", " + juce::String (from, 2) + " to " + juce::String (to, 2) + " in");
+    return true;
+}
+bool Studio::shelfToTrack (int index, int t)
+{
+    if (! isTrackFree (t) || ! juce::isPositiveAndBelow (index, (int) shelf.size()) || shelf[(size_t) index].lost.isNotEmpty()) return false;
+    const auto& d = eight.track[(size_t) t]; const auto total = inches (EightTrack::inches), at = inches (selection (eight.reel).first);
+    auto piece = edits::opened (shelf[(size_t) index].strip);
+    if (at + piece.length() > total) piece = piece.piece (0, total - at, 90, 90);
+    if (piece.length() == 0) return false;
+    changeTrack (t, Strip::join (Strip::join (d.strip.piece (0, at, 90, 90), piece), d.strip.piece (at + piece.length(), total, 90, 90)), "Lay down");
+    return true;
+}
+bool Studio::undoEight()
+{
+    while (! eight.undo.empty())
+    {
+        const int t = eight.undo.back(); auto& d = eight.track[(size_t) t];
+        if (! isFree (d)) return false;
+        eight.undo.pop_back();
+        if (stepBack (d)) { eight.redo.push_back (t); return true; }
+    }
+    return false;
+}
+bool Studio::redoEight()
+{
+    while (! eight.redo.empty())
+    {
+        const int t = eight.redo.back(); auto& d = eight.track[(size_t) t];
+        if (! isFree (d)) return false;
+        eight.redo.pop_back();
+        if (stepForward (d)) { eight.undo.push_back (t); return true; }
+    }
+    return false;
 }
 
 bool Studio::canEdit (int deck) const
@@ -1077,20 +1342,20 @@ void Studio::load (int deck, const Strip& s, const juce::String& name, const juc
     d.goTo = 0.0;
 }
 
-bool Studio::undo (int deck)
+bool Studio::undo (int deck) { return canEdit (deck) && stepBack (decks[(size_t) deck]); }
+bool Studio::redo (int deck) { return canEdit (deck) && stepForward (decks[(size_t) deck]); }
+bool Studio::stepBack (Deck& d)
 {
-    auto& d = decks[(size_t) deck];
-    if (! canEdit (deck) || d.undo.empty()) return false;
+    if (d.undo.empty()) return false;
     auto s = d.undo.back(); d.undo.pop_back();
     d.redo.push_back ({ d.strip, s.what });
     put (d, s.strip);
     changedSinceSave = true;
     return true;
 }
-bool Studio::redo (int deck)
+bool Studio::stepForward (Deck& d)
 {
-    auto& d = decks[(size_t) deck];
-    if (! canEdit (deck) || d.redo.empty()) return false;
+    if (d.redo.empty()) return false;
     auto s = d.redo.back(); d.redo.pop_back();
     d.undo.push_back ({ d.strip, s.what });
     put (d, s.strip);
@@ -1349,7 +1614,7 @@ bool Studio::readStrip (const juce::File& folder, const juce::XmlElement& xml, S
 
 bool Studio::save (const juce::File& folder, juce::String& error)
 {
-    for (auto& d : decks) if (d.record || d.recorded) { error = "Stop recording before saving."; return false; }
+    for (auto* d : tapes()) if (d->record || d->recorded) { error = "Stop recording before saving."; return false; }
     if (masterState != idle) { error = "Stop the master tape before saving."; return false; }
     if (! folder.createDirectory()) { error = "Could not create " + folder.getFullPathName(); return false; }
 
@@ -1375,7 +1640,7 @@ bool Studio::save (const juce::File& folder, juce::String& error)
     for (auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.wav"))
     {
         const auto name = f.getFileName();
-        const auto ours = name.containsOnly ("abcdefghijklmnopqrstuvwxyz0123456789-.") && (name.startsWith ("machine") || name.startsWith ("shelf"))
+        const auto ours = name.containsOnly ("abcdefghijklmnopqrstuvwxyz0123456789-.") && (name.startsWith ("machine") || name.startsWith ("shelf") || name.startsWith ("track"))
                        && name.fromFirstOccurrenceOf ("-", false, false).length() >= 21;
         if (ours && ! name.contains (stamp)) f.deleteFile();
     }
@@ -1389,11 +1654,11 @@ bool Studio::open (const juce::File& folder, juce::String& error)
     if (xml == nullptr) { error = "There is no Radiophonic Studio project in that folder."; return false; }
 
     // Every tape must be there: check before touching the current session.
-    std::vector<Strip> tapes;
+    std::vector<Strip> found;
     for (auto* e : xml->getChildIterator())
-        if (e->hasTagName ("machine") || e->hasTagName ("shelf")) { tapes.emplace_back(); if (! readStrip (folder, *e, tapes.back(), error)) return false; }
+        if (isTape (*e)) { found.emplace_back(); if (! readStrip (folder, *e, found.back(), error)) return false; }
     size_t n = 0;
-    return fromXml (*xml, [&] (const juce::XmlElement&, Strip& s) { s = tapes[n++]; return true; }, error);
+    return fromXml (*xml, [&] (const juce::XmlElement&, Strip& s) { s = found[n++]; return true; }, error);
 }
 
 bool Studio::toXml (juce::XmlElement& xml, const WriteTape& write, juce::String& error) const
@@ -1416,7 +1681,7 @@ bool Studio::toXml (juce::XmlElement& xml, const WriteTape& write, juce::String&
     {
         auto& d = decks[(size_t) i];
         auto* e = xml.createNewChildElement ("machine");
-        e->setAttribute ("name", d.name); e->setAttribute ("nominal", d.nominal.load()); e->setAttribute ("source", d.source.load());
+        e->setAttribute ("name", d.name); e->setAttribute ("nominal", d.nominal.load()); e->setAttribute ("kind", d.kind.load()); e->setAttribute ("source", d.source.load());
         e->setAttribute ("erase", d.erase.load()); e->setAttribute ("hearInput", d.hearInput.load());
         e->setAttribute ("markA", d.markA); e->setAttribute ("markB", d.markB);
         e->setAttribute ("follow", d.follow.load()); e->setAttribute ("cueTime", d.cueTime.load()); e->setAttribute ("cuePlace", d.cuePlace.load());
@@ -1428,6 +1693,18 @@ bool Studio::toXml (juce::XmlElement& xml, const WriteTape& write, juce::String&
         auto* e = xml.createNewChildElement ("shelf");
         e->setAttribute ("name", s.name); e->setAttribute ("notes", s.notes);
         if (! add (*e, "shelf" + juce::String (++n), s.strip, s.lost)) return false;
+    }
+    {
+        auto* e = xml.createNewChildElement ("eight"); const auto& r = eight.reel;
+        e->setAttribute ("eraseAll", eight.eraseAll.load()); e->setAttribute ("markA", r.markA); e->setAttribute ("markB", r.markB);
+        e->setAttribute ("follow", r.follow.load()); e->setAttribute ("cueTime", r.cueTime.load()); e->setAttribute ("cuePlace", r.cuePlace.load());
+    }
+    n = 0;
+    for (auto& d : eight.track)
+    {
+        auto* e = xml.createNewChildElement ("track");
+        e->setAttribute ("name", d.name); e->setAttribute ("source", d.source.load());
+        if (! add (*e, "track" + juce::String (++n), d.strip, d.generation == d.lostGeneration ? d.lost : juce::String())) return false;
     }
     for (auto& o : bench.oscillator)
     {
@@ -1441,7 +1718,7 @@ bool Studio::toXml (juce::XmlElement& xml, const WriteTape& write, juce::String&
 bool Studio::fromXml (const juce::XmlElement& xml, const ReadTape& read, juce::String& error)
 {
     if (! xml.hasTagName ("radiophonicStudio")) { error = "This is not a Radiophonic Studio project."; return false; }
-    std::vector<std::pair<Strip, juce::String>> machines;
+    std::vector<std::pair<Strip, juce::String>> machines, tracks;
     std::deque<ShelfTape> newShelf;
     const auto fetch = [&] (const juce::XmlElement& e, Strip& s, juce::String& lost)
     {
@@ -1455,12 +1732,13 @@ bool Studio::fromXml (const juce::XmlElement& xml, const ReadTape& read, juce::S
     };
     for (auto* e : xml.getChildIterator())
         if (e->hasTagName ("machine")) { machines.emplace_back(); if (! fetch (*e, machines.back().first, machines.back().second)) return false; }
+        else if (e->hasTagName ("track")) { tracks.emplace_back(); if (! fetch (*e, tracks.back().first, tracks.back().second)) return false; }
         else if (e->hasTagName ("shelf"))
         {
             newShelf.push_back ({ e->getStringAttribute ("name"), e->getStringAttribute ("notes"), {}, {} });
             if (! fetch (*e, newShelf.back().strip, newShelf.back().lost)) return false;
         }
-    if (machines.size() != 3) { error = "The project is damaged."; return false; }
+    if (machines.size() != 3 || tracks.size() > (size_t) EightTrack::tracks) { error = "The project is damaged."; return false; }
 
     reset();
     shelf = std::move (newShelf);
@@ -1474,7 +1752,8 @@ bool Studio::fromXml (const juce::XmlElement& xml, const ReadTape& read, juce::S
     for (auto* e : xml.getChildWithTagNameIterator ("machine"))
     {
         auto& d = decks[i];
-        d.name = e->getStringAttribute ("name"); d.nominal = e->getDoubleAttribute ("nominal", 15) < 11 ? 7.5f : 15.0f;
+        d.name = e->getStringAttribute ("name"); d.kind = juce::jlimit (0, (int) kinds - 1, e->getIntAttribute ("kind", philips));      // not in older projects
+        d.nominal = (float) d.machine().nearestSpeed (e->getDoubleAttribute ("nominal", 15));
         d.source = juce::jlimit (0, jacks - 1, e->getIntAttribute ("source"));
         d.erase = e->getBoolAttribute ("erase", true); d.hearInput = e->getBoolAttribute ("hearInput");
         d.follow = e->getBoolAttribute ("follow"); d.cueTime = e->getDoubleAttribute ("cueTime"); d.cuePlace = juce::jmax (0.0, e->getDoubleAttribute ("cuePlace"));
@@ -1483,6 +1762,22 @@ bool Studio::fromXml (const juce::XmlElement& xml, const ReadTape& read, juce::S
         d.markA = juce::jlimit (0.0, d.strip.lengthInches(), e->getDoubleAttribute ("markA"));
         d.markB = juce::jlimit (0.0, d.strip.lengthInches(), e->getDoubleAttribute ("markB"));
         d.keyPlace = juce::jmin (d.markA, d.markB);
+        ++i;
+    }
+    if (const auto* e = xml.getChildByName ("eight"))      // not in older projects
+    {
+        auto& r = eight.reel; const auto place = [e] (const char* id) { return juce::jlimit (0.0, EightTrack::inches, e->getDoubleAttribute (id)); };
+        eight.eraseAll = e->getBoolAttribute ("eraseAll"); r.markA = place ("markA"); r.markB = place ("markB");
+        r.follow = e->getBoolAttribute ("follow"); r.cueTime = e->getDoubleAttribute ("cueTime"); r.cuePlace = place ("cuePlace");
+    }
+    i = 0;
+    for (auto* e : xml.getChildWithTagNameIterator ("track"))
+    {
+        auto& d = eight.track[i]; auto s = tracks[i].first; const auto total = inches (EightTrack::inches);
+        d.name = e->getStringAttribute ("name").substring (0, 40); d.source = juce::jlimit (0, jacks - 1, e->getIntAttribute ("source"));
+        if (s.isLoop()) s = edits::opened (s);
+        if (s.length() < total) s = Strip::join (s, Strip::blank ((double) (total - s.length()) / density)); else if (s.length() > total) s = s.piece (0, total, 90, 90);
+        put (d, s); d.lost = tracks[i].second; d.lostGeneration = d.generation;
         ++i;
     }
     tapeSound = xml.getBoolAttribute ("tapeSound", true);
@@ -1496,6 +1791,7 @@ juce::StringArray Studio::lostTapes() const
 {
     juce::StringArray names;
     for (auto& d : decks) if (d.lost.isNotEmpty() && d.generation == d.lostGeneration) names.add (d.name);
+    for (auto& d : eight.track) if (d.lost.isNotEmpty() && d.generation == d.lostGeneration) names.add ("8-track " + juce::String ((int) (&d - eight.track.data()) + 1));
     for (auto& s : shelf) if (s.lost.isNotEmpty()) names.add (s.name);
     return names;
 }
@@ -1508,8 +1804,8 @@ int Studio::findLost (const juce::File& folder)
         e.setAttribute ("length", juce::String (blank.length())); e.setAttribute ("loop", blank.isLoop()); e.setAttribute ("file", lost);
         return readStrip (folder, e, s, why);
     };
-    for (auto& d : decks)
-        if (Strip s; d.lost.isNotEmpty() && d.generation == d.lostGeneration && look (d.strip, d.lost, s)) { d.lost = {}; put (d, s); ++found; }
+    for (auto* d : tapes())
+        if (Strip s; d->lost.isNotEmpty() && d->generation == d->lostGeneration && look (d->strip, d->lost, s)) { d->lost = {}; put (*d, s); ++found; }
     for (auto& t : shelf)
         if (Strip s; t.lost.isNotEmpty() && look (t.strip, t.lost, s)) { t.lost = {}; t.strip = s; ++found; }
     if (found > 0) changedSinceSave = true;
