@@ -14,8 +14,10 @@ Studio::Studio()
     }
     controls["spacing"] = { &spacing, 6, 40, "Distance between machines" };
     controls["master"] = { &master, 0, 1, "Monitor level" };
-    controls["hiss"] = { &hiss, -90, -40, "Hiss" };
-    controls["wow"] = { &wow, 0, 0.02f, "Wow" };
+    controls["hiss"] = { &hiss, -90, -30, "Hiss (fully down is off)" };
+    controls["saturation"] = { &saturation, 0, 6, "Tape saturation" };
+    controls["wow"] = { &wow, 0, 0.02f, "Wow, slow drift in speed" };
+    controls["flutter"] = { &flutter, 0, 0.01f, "Flutter, fast shake in speed" };
     writerThread.startThread();
     reset();
 }
@@ -61,7 +63,8 @@ tape::BenchSettings Studio::soundSettings() const
     BenchSettings s;
     s.recordToReplay = headGap;
     s.sound.clean = ! tapeSound;
-    s.sound.hissDb = hiss;
+    s.sound.hissDb = hiss <= controls.at ("hiss").low ? -300.0f : hiss.load();
+    s.sound.ceiling /= juce::jmax (1e-5f, saturation.load());
     s.wow = tapeSound ? wow.load() : 0.0f;
     s.flutter = tapeSound ? flutter.load() : 0.0f;
     return s;
@@ -666,6 +669,7 @@ bool Studio::open (const juce::File& folder, juce::String& error)
 
     reset();
     shelf = std::move (newShelf);
+    saturation = 1; flutter = 0.0004f;                   // for projects saved before these could be set
     for (auto* e : xml->getChildWithTagNameIterator ("control"))
         if (const auto c = controls.find (e->getStringAttribute ("id")); c != controls.end())
             *c->second.value = juce::jlimit (c->second.low, c->second.high, (float) e->getDoubleAttribute ("value"));

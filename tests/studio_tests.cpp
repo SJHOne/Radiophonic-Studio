@@ -280,9 +280,67 @@ static void files()
     }
 }
 
+/** The tape sound knobs, set through the same named controls as the window and MIDI use. */
+static void character()
+{
+    struct Knobs { float hiss, saturation, wow, flutter; };
+    const auto take = [] (Knobs k, float level)          // records a tone, then plays the tape back
+    {
+        Room r; auto& s = r.studio;
+        const auto set = [&] (const char* id, float v) { *s.controls.at (id).value = v; };
+        set ("hiss", k.hiss); set ("saturation", k.saturation); set ("wow", k.wow); set ("flutter", k.flutter);
+        r.microphone = [level] (int64_t i) { return level * (float) std::sin (2 * pi * 1000 * (double) i / sr); };
+        s.decks[0].level = 0.5f;          // clear of the monitor output's own limiter
+        r.record (0, true); r.press (0, Transport::play); r.run (3);
+        r.record (0, false); r.press (0, Transport::stop); r.settle();
+        r.microphone = nullptr; s.decks[0].goTo = 8.0; r.press (0, Transport::play); r.run (0.7);
+        return r.listen (1.4);
+    };
+    const auto tone = [] (const Audio& x) { return levelAt (x, 1000, 0, x.size()); };
+    const auto third = [&] (const Audio& x) { return 100 * levelAt (x, 3000, 0, x.size()) / tone (x); };
+    // How much the pitch wanders: spread of the time between upward zero crossings, averaged over 10 cycles.
+    const auto wander = [] (const Audio& x)
+    {
+        std::vector<double> at;
+        for (size_t i = 1; i < x.size(); ++i) if (x[i - 1] < 0 && x[i] >= 0) at.push_back ((double) i - x[i] / (x[i] - x[i - 1]));
+        double lo = 1e9, hi = 0;
+        for (size_t i = 10; i < at.size(); ++i) { lo = std::min (lo, at[i] - at[i - 10]); hi = std::max (hi, at[i] - at[i - 10]); }
+        return 100 * (hi - lo) / (hi + lo);
+    };
+
+    const auto none = take ({ -90, 0, 0, 0 }, 0.6f), usual = take ({ -90, 1, 0, 0 }, 0.6f), heavy = take ({ -90, 6, 0, 0 }, 0.6f);
+    check (third (none) < 0.02, "saturation 0%: no third harmonic, percent", third (none));
+    check (third (usual) > 0.3 && third (usual) < 3, "saturation 100%: a little", third (usual), 1);
+    check (third (heavy) > 10, "saturation 600%: a lot", third (heavy), 10);
+    check (tone (heavy) < 0.7 * tone (none), "   and loud sounds are squashed", tone (heavy), tone (none));
+    const auto quietNone = take ({ -90, 0, 0, 0 }, 0.02f), quietHeavy = take ({ -90, 6, 0, 0 }, 0.02f);
+    near (tone (quietHeavy) / tone (quietNone), 1, 0.02, "   but quiet sounds keep their level");
+
+    const double off = rms (take ({ -90, 1, 0, 0 }, 0)), low = rms (take ({ -62, 1, 0, 0 }, 0)), high = rms (take ({ -42, 1, 0, 0 }, 0));
+    check (off < 1e-6, "hiss fully down is silent", off);
+    near (20 * std::log10 (high / low), 20, 0.5, "hiss up 20 dB is 20 dB louder");
+
+    check (wander (none) < 0.01, "no wow or flutter: steady, percent", wander (none));
+    const double w = wander (take ({ -90, 0, 0.01f, 0 }, 0.3f)), f = wander (take ({ -90, 0, 0, 0.005f }, 0.3f));
+    check (w > 0.3, "wow alone moves the pitch, percent", w); check (f > 0.3, "flutter alone moves the pitch, percent", f);
+
+    // Saved with a project; a project from before these knobs opens with the standard tape.
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-character", "");
+    juce::String error;
+    Room a; a.studio.saturation = 3; a.studio.flutter = 0.002f; a.studio.hiss = -50; a.studio.wow = 0.004f;
+    check (a.studio.save (dir, error), "saved " + error);
+    Room b; auto& o = b.studio;
+    check (o.open (dir, error) && o.saturation == 3 && std::abs (o.flutter - 0.002f) < 1e-7f && o.hiss == -50 && std::abs (o.wow - 0.004f) < 1e-7f, "all four return with the project");
+    const auto file = dir.getChildFile ("project.xml"); auto xml = juce::parseXML (file);
+    for (const char* id : { "saturation", "flutter" }) xml->removeChildElement (xml->getChildByAttribute ("id", id), true);
+    xml->writeTo (file);
+    check (o.open (dir, error) && o.saturation == 1 && o.flutter == 0.0004f, "older project opens with the standard tape");
+    dir.deleteRecursively();
+}
+
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files } };
+    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files }, { "character", character } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;

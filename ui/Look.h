@@ -169,6 +169,8 @@ public:
         const bool m = midi.isMapped (id);
         if (now != shown || m != mapped) { shown = now; mapped = m; repaint(); }
     }
+    /** Puts this value at the middle of the knob's travel, for finer control near the bottom. */
+    void centreOn (double value) { slider.setSkewFactorFromMidPoint (value); refresh(); }
     void snapTo (double interval) { slider.setRange (control.low, control.high, interval); }
     void paint (juce::Graphics& g) override
     {

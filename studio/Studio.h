@@ -64,6 +64,7 @@ public:
     // Shared controls, any thread.
     std::atomic<bool> laced { false };                     // one tape, on machine 1, through all three
     std::atomic<float> spacing { 12 }, master { 0.8f }, hiss { -62 }, wow { 0.0008f }, flutter { 0.0004f };
+    std::atomic<float> saturation { 1 };                 // 0 none, 1 the standard tape, more overloads sooner
     std::atomic<bool> tapeSound { true };
     std::atomic<float> masterMeter { 0 };
 

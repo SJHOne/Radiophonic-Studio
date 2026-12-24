@@ -13,8 +13,10 @@ public:
 
     MainView (Studio& s, MidiMap& m) : studio (s), midi (m), block (s),
         spacing (s, m, "spacing", "Spacing", 12, [] (double v) { return juce::String (v, 1) + " in"; }),
-        hiss (s, m, "hiss", "Hiss", -62, [] (double v) { return juce::String (v, 0) + " dB"; }),
+        hiss (s, m, "hiss", "Hiss", -62, [] (double v) { return v <= -90 ? juce::String ("off") : juce::String (v, 0) + " dB"; }),
+        saturation (s, m, "saturation", "Saturation", 1, percent),
         wow (s, m, "wow", "Wow", 0.0008, [] (double v) { return juce::String (v * 100, 2) + "%"; }),
+        flutter (s, m, "flutter", "Flutter", 0.0004, [] (double v) { return juce::String (v * 100, 2) + "%"; }),
         master (s, m, "master", "Monitor", 0.8, percent)
     {
         setLookAndFeel (&look);
@@ -26,7 +28,8 @@ public:
             addAndMakeVisible (d);
         }
         addAndMakeVisible (block);
-        for (auto* k : { &spacing, &hiss, &wow, &master }) addAndMakeVisible (k);
+        for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) addAndMakeVisible (k);
+        wow.centreOn (0.003); flutter.centreOn (0.0015);
 
         add (newProject, "New", "Start again with blank reels", [this] { ifSaved ([this] { studio.reset(); project = juce::File(); say ("New project"); changed(); }); });
         add (openProject, "Open", "Open a project folder", [this] { ifSaved ([this] { openAs(); }); });
@@ -41,8 +44,8 @@ public:
             juce::String why;
             if (! studio.setLaced (lace.getToggleState(), why)) say (why); else { say (studio.laced ? "One tape now runs through all three machines" : "Three separate tapes"); choose (0); }
         });
-        toggle (sound, "Tape sound", "Hiss, saturation, dullness and wow. Off gives perfectly clean tape.", [this] { studio.tapeSound = sound.getToggleState(); });
-        for (auto id : { juce::ToggleButton::textColourId, juce::ToggleButton::tickColourId, juce::ToggleButton::tickDisabledColourId }) lace.setColour (id, colours::cream);
+        toggle (sound, "Tape sound", "Hiss, saturation, dullness, wow and flutter. Off gives perfectly clean tape.", [this] { studio.tapeSound = sound.getToggleState(); });
+        for (auto id : { juce::ToggleButton::textColourId, juce::ToggleButton::tickColourId, juce::ToggleButton::tickDisabledColourId }) { lace.setColour (id, colours::cream); sound.setColour (id, colours::cream); }
 
         keys.addItem ("Keyboard off", 1);
         for (int i = 0; i < 3; ++i) keys.addItem ("Keys play " + juce::String (i + 1), i + 2);
@@ -159,16 +162,15 @@ public:
         auto bar = top.removeFromLeft (350);
         auto row = bar.removeFromTop (30);
         for (auto* b : { &newProject, &openProject, &saveProject, &import, &audio }) b->setBounds (row.removeFromLeft (68).reduced (2));
-        lace.setBounds (bar.removeFromTop (28).removeFromLeft (230).reduced (2));
+        row = bar.removeFromTop (28); lace.setBounds (row.removeFromLeft (230).reduced (2)); sound.setBounds (row.reduced (2));
         auto right = top.removeFromRight (290);
         row = right.removeFromTop (30);
         masterRec.setBounds (row.removeFromLeft (120).reduced (2)); keys.setBounds (row.reduced (2));
         meterArea = right.removeFromTop (26).reduced (4, 7);
-        knobArea = top.withSizeKeepingCentre (juce::jmin (440, top.getWidth() - 10), 64);
+        knobArea = top.withSizeKeepingCentre (juce::jmin (480, top.getWidth() - 10), 64);
         auto k = knobArea.reduced (6, 0);
-        const int kw = k.getWidth() / 5;
-        spacing.setBounds (k.removeFromLeft (kw)); hiss.setBounds (k.removeFromLeft (kw)); wow.setBounds (k.removeFromLeft (kw)); master.setBounds (k.removeFromLeft (kw));
-        sound.setBounds (k);
+        const int kw = k.getWidth() / 6;
+        for (auto* c : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) c->setBounds (k.removeFromLeft (kw));
         r.removeFromTop (6);
         statusArea = r.removeFromBottom (20); r.removeFromBottom (4);
 
@@ -227,7 +229,7 @@ private:
     {
         studio.tick();
         for (auto* d : decks) d->refresh();
-        for (auto* k : { &spacing, &hiss, &wow, &master }) k->refresh();
+        for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) k->refresh();
         block.refresh();
         lace.setToggleState (studio.laced, juce::dontSendNotification); sound.setToggleState (studio.tapeSound, juce::dontSendNotification);
         masterRec.setToggleState (studio.isMasterRunning(), juce::dontSendNotification);
@@ -400,7 +402,7 @@ private:
     Studio& studio; MidiMap& midi;
     juce::OwnedArray<DeckView> decks;
     EditBlock block;
-    Knob spacing, hiss, wow, master;
+    Knob spacing, hiss, saturation, wow, flutter, master;
     juce::TextButton newProject, openProject, saveProject, import, audio, masterRec, markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, put, insert, join, more;
     juce::ToggleButton lace, sound, wave;
     juce::ComboBox keys, angleBox, noteBox;

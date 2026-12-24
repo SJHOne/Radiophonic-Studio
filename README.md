@@ -24,6 +24,14 @@ Run `build\full\RadiophonicStudioApp_artefacts\Release\Radiophonic Studio.exe`
 Space play/stop, R record, 1-3 choose machine, A and B mark, Q A to silence, N set B one note after A,
 Enter play from A, C copy, X cut out, L loop, D dub at speed, J join on, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S save.
 
+## Tape sound
+The knobs along the top set the character of every machine. Double-click one for its standard setting.
+- **Hiss:** laid on the tape as it is recorded, so it builds up with each dub. Fully down is off.
+- **Saturation:** 0% is none and 100% is the standard tape. Higher settings squash and distort loud sounds sooner,
+  and make them quieter; quiet sounds keep their level. Also laid on in recording.
+- **Wow** (slow drift) and **Flutter** (fast shake): heard whenever a tape moves, in recording and playing.
+- **Tape sound** turns all of these off at once, and the tape's dullness too.
+
 **MIDI:** right-click any knob to tie it to a MIDI knob. "Keys play 1" makes the keyboard set machine 1's speed
 and play from A; middle C is the original pitch, two octaves down to one octave up.
 
