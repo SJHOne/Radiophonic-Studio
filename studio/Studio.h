@@ -282,6 +282,8 @@ public:
     ConsoleControls desk;
     std::array<std::atomic<float>, ConsoleControls::channels> channelMeter {};          // after the fader
     std::atomic<float> deskMeter { 0 };                    // main output, whatever the loudspeaker is doing
+    std::atomic<float> deskVu { 0 };                       // its average, as a VU meter takes it: a steady tone reads its peak
+    float deskAverage = 0;                                 // audio thread
     std::atomic<bool> speakerMuted { false };              // a microphone is open on the console, and would howl
     /** Message thread. */
     void normalPlugging();

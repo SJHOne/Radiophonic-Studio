@@ -830,6 +830,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
     const bool muted = mayHowl && microphone[W::mainOut];
     speakerMuted = muted;
     std::array<float, channels> channelPeak {}; float deskPeak = 0;
+    const float vuSpeed = 1 - std::exp (-1 / (0.065f * (float) rate)); int vuDone = 0;       // 99% of the way in 0.3 seconds
     std::array<float, (size_t) EightTrack::tracks> trackIn {}, trackOut {};
 
     for (int start = 0, n = 0; start < numSamples; start += n)
@@ -914,7 +915,8 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
                     for (int e = 0; e < 2; ++e) add (node (W::firstEcho + e), returnGain[(size_t) e], returnTarget[(size_t) e]);
                     if (toneTarget > 0) for (int i = 0; i < n; ++i) { tonePhase += 1000 / rate; tonePhase -= std::floor (tonePhase); sum[(size_t) i] += toneTarget * (float) std::sin (2 * tape::pi * tonePhase); }
                     const auto before = sum; sum.fill (0); add (before.data(), mainGain, mainTarget);
-                    for (int i = 0; i < n; ++i) deskPeak = juce::jmax (deskPeak, std::abs (sum[(size_t) i]));
+                    for (int i = 0; i < n; ++i) { const float a = std::abs (sum[(size_t) i]); deskPeak = juce::jmax (deskPeak, a); deskAverage += vuSpeed * (a - deskAverage); }
+                    vuDone += n;
                 }
                 for (int i = 0; i < n; ++i) result[(size_t) i] = overload (sum[(size_t) i], 4.0f);
                 continue;
@@ -1086,6 +1088,9 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
     for (size_t t = 0; t < trackIn.size(); ++t) { hold (eight.track[t].inputMeter, trackIn[t]); hold (eight.track[t].outputMeter, trackOut[t]); }
     for (size_t c = 0; c < (size_t) channels; ++c) hold (channelMeter[c], channelPeak[c]);
     hold (deskMeter, deskPeak);
+    if (vuDone < numSamples) deskAverage *= std::exp (-(float) (numSamples - vuDone) / (0.065f * (float) rate));
+    if (deskAverage < 1e-6f) deskAverage = 0;
+    deskVu = deskAverage * juce::MathConstants<float>::halfPi;
     hold (masterMeter, masterPeak); hold (sourceMeter, sourcePeak);
     int lit = 0;
     for (int c = 0; c < sources::circuits; ++c) if (instruments.sounding (c)) lit |= 1 << c;

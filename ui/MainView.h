@@ -201,9 +201,8 @@ public:
     {
         g.fillAll (colours::room);
         g.setColour (colours::bench); g.fillRect (benchArea);
-        g.setColour (colours::panel); if (shown == tapePage) g.fillRoundedRectangle (editArea.toFloat(), 6);
-        g.fillRoundedRectangle (shelfArea.toFloat(), 6); g.fillRoundedRectangle (rackArea.toFloat(), 6);
-        g.fillRoundedRectangle (knobArea.toFloat(), 6);
+        if (shown == tapePage) art::panel (g, editArea.toFloat(), 6, colours::panel);
+        for (const auto& a : { shelfArea, rackArea, knobArea }) art::panel (g, a.toFloat(), 6, colours::panel);
         g.setColour (colours::ink); g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
         g.drawText (rack != nullptr ? "PLUGINS" : "WITH THE SONG", rackArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
         g.drawText ("TAPE SHELF", shelfArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
@@ -443,7 +442,7 @@ private:
         if (! juce::isPositiveAndBelow (row, (int) studio.shelf.size())) return;
         const auto& t = studio.shelf[(size_t) row];
         g.setColour (on ? colours::amber : row % 2 == 0 ? colours::cream : colours::cream.darker (0.05f)); g.fillRect (0, 0, w, h - 1);
-        g.setColour (colours::tapeBrown); g.fillEllipse (6, 8, 22, 22); g.setColour (colours::cream); g.fillEllipse (14, 16, 6, 6);
+        art::cached (g, { 2, 4, 30, 30 }, "reel", [] (juce::Graphics& p, juce::Rectangle<float> r, juce::Image&) { art::draw (p, art::pack(), r.withSizeKeepingCentre (21, 21)); art::drawSpool (p, r.getCentre(), 11.5f, 0); });
         g.setColour (colours::ink); g.setFont (juce::FontOptions (13.0f, juce::Font::bold)); g.drawText (t.name, 34, 3, w - 38, 17, juce::Justification::left);
         g.setFont (juce::FontOptions (11.5f));
         g.drawText (juce::String (t.strip.lengthInches(), 2) + " in, " + juce::String (t.strip.lengthInches() / 15, 2) + " s" + (t.strip.isLoop() ? ", loop" : "") + (t.lost.isNotEmpty() ? ", MISSING" : ""), 34, 19, w - 38, 15, juce::Justification::left);

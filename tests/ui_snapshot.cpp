@@ -37,6 +37,12 @@ public:
             s.load (1, s.shelf[0].strip.looped(), "Loop 1", "x"); s.putOnShelf (s.decks[1].strip, "A tape with quite a long name to check", "notes"); run (0.2); s.decks[1].transport = 1; run (1);
             s.rackNames[0] = "Synthi V"; s.decks[2].source = (int) Source::plugin1; s.setKind (1, tape::motosacoche, 15, why); s.setKind (2, tape::reflectograph, 7.5, why); run (0.05);
             shoot ("3 marked.png");
+            {
+                // How long the window takes to draw without help from the graphics card.
+                juce::Image to (juce::Image::ARGB, v.getWidth(), v.getHeight(), true); const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                for (int i = 0; i < 50; ++i) { v.refreshNow(); juce::Graphics g (to); v.paintEntireComponent (g, false); }
+                dir.getChildFile ("time to draw.txt").replaceWithText (juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 50, 2) + " ms for the tape page\n");
+            }
             v.choose (1); shoot ("4 loop.png");
             s.decks[1].transport = 0; run (0.5); v.choose (0); s.setLaced (true, why); s.decks[0].transport = 1; run (1); v.setSize (1120, 760); shoot ("5 laced small.png");
         }
@@ -56,6 +62,22 @@ public:
             v.refreshNow();
             const auto f = dir.getChildFile (size ? "8 sources small.png" : "7 sources.png"); f.deleteFile(); juce::FileOutputStream out (f);
             juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
+        }
+        for (int peaks = 0; peaks < 2; ++peaks)                // the console's meter close to, with line-up tone
+        {
+            Studio p; MidiMap k (p); Rack q (p); q.prepare (48000, 480); DeskMeter v (p); v.setSize (166, 118); v.show (peaks == 1); p.desk.tone = 1;
+            std::vector<float> l (480), r (480); float* op[] = { l.data(), r.data() }; for (int i = 0; i < 100; ++i) q.process (nullptr, 0, op, 2, 480);
+            v.refresh();
+            const auto f = dir.getChildFile (peaks ? "21 peak meter.png" : "20 VU meter.png"); f.deleteFile(); juce::FileOutputStream out (f);
+            juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds(), true, 4.0f), out);
+        }
+        for (int down = 0; down < 2; ++down)                    // the keys close to, with a white one or a black one held
+        {
+            Studio p; MidiMap k (p); p.prepare (48000); KeyingView v (p, k); v.setSize (1034, 236);
+            const auto at = v.keyArea (down ? 66 : 64).getCentre(); const auto now = juce::Time::getCurrentTime();
+            v.mouseDown ({ juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &v, &v, now, at, now, 1, false });
+            const auto f = dir.getChildFile (down ? "19 black key.png" : "18 white key.png"); f.deleteFile(); juce::FileOutputStream out (f);
+            juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.keyArea (60).getUnion (v.keyArea (72)).toNearestInt().expanded (8), true, 2.0f), out);
         }
         for (int size = 0; size < 3; ++size)
         {

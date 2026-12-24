@@ -1,28 +1,68 @@
 #pragma once
 #include "TreatmentView.h"
 
-/** A peak programme meter: white needle on black, marks 1 to 7, 4 dB apart, quick to rise and slow to fall. */
-class ProgrammeMeter : public juce::Component, public juce::SettableTooltipClient
+/** The meter on the main output, in a moulded case. A VU meter: the average level, with line-up tone at 0. Click it for the
+    peak programme meter the Workshop used: white needle on black, marks 1 to 7, 4 dB apart, quick to rise and slow to fall. */
+class DeskMeter : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit ProgrammeMeter (Studio& s) : studio (s) { setTooltip ("Peak programme meter on the console's main output. Line-up tone reads 4; aim for peaks of 6. It reads the same whatever the loudspeaker is doing."); }
+    explicit DeskMeter (Studio& s) : studio (s) { setMouseCursor (juce::MouseCursor::PointingHandCursor); show (false); }
+    void show (bool peaks)
+    {
+        programme = peaks; shown = 0;
+        setTooltip (peaks ? "Peak programme meter on the console's main output. Line-up tone reads 4; aim for peaks of 6. Click for the VU meter."
+                          : "VU meter on the console's main output: the average level. Line-up tone reads 0; keep the loud parts near it. Click for the peak programme meter.");
+        refresh(); repaint();
+    }
+    void mouseUp (const juce::MouseEvent& e) override { if (e.mods.isLeftButtonDown() && getLocalBounds().contains (e.getPosition())) show (! programme); }
     void refresh()
     {
         const auto now = juce::Time::getMillisecondCounter(); const float passed = juce::jmin (0.2f, (float) (now - last) / 1000); last = now;
-        const float mark = juce::jlimit (0.0f, 7.4f, 6 + juce::Decibels::gainToDecibels (studio.deskMeter.load(), -60.0f) / 4), next = juce::jmax (mark, shown - passed * 6 / 2.8f);       // 24 dB in 2.8 seconds
-        if (next != shown) { shown = next; repaint(); }
+        float next = 0;
+        if (programme) next = juce::jmax (juce::jlimit (0.0f, 7.4f, 6 + juce::Decibels::gainToDecibels (studio.deskMeter.load(), -60.0f) / 4), shown - passed * 6 / 2.8f);       // 24 dB in 2.8 seconds
+        else next = juce::jmin (1.06f, studio.deskVu.load() / 0.398f * zero);                                    // the needle moves in proportion to the level
+        if (std::abs (next - shown) > 0.0005f) { shown = next; repaint(); }
     }
+    float reading() const { return shown; }
+    static constexpr float zero = 0.708f;                                                                       // 0 VU on a scale that ends at +3
     void paint (juce::Graphics& g) override
     {
-        const auto r = getLocalBounds().toFloat().reduced (1); g.setColour (juce::Colour (0xff151614)); g.fillRoundedRectangle (r, 5); g.setColour (colours::faint); g.drawRoundedRectangle (r, 5, 1.5f);
-        const juce::Point<float> c (r.getCentreX(), r.getBottom() + r.getHeight() * 0.12f); const float len = juce::jmin (r.getHeight() * 0.92f, r.getWidth() * 0.62f);
-        const auto angle = [] (float mark) { return juce::jmap (mark, 0.0f, 7.4f, -0.86f, 0.86f); };
-        g.setFont (juce::FontOptions (juce::jlimit (10.0f, 15.0f, len * 0.16f), juce::Font::bold)); g.setColour (colours::cream);
-        for (int i = 1; i <= 7; ++i) { const float a = angle ((float) i); g.drawLine ({ c.getPointOnCircumference (len * 0.80f, a), c.getPointOnCircumference (len * 0.88f, a) }, 1.6f); g.drawText (juce::String (i), juce::Rectangle<float> (18, 14).withCentre (c.getPointOnCircumference (len * 0.98f, a)), juce::Justification::centred); }
-        g.reduceClipRegion (getLocalBounds().reduced (3)); const float a = angle (shown); g.drawLine ({ c, c.getPointOnCircumference (len * 0.86f, a) }, 2.2f);
+        // Measured in the units the case was modelled in: 3.2 by 2.3, middle at 0, 0.
+        const auto r = getLocalBounds().toFloat(); const float u = juce::jmin (r.getWidth() / 3.0f, r.getHeight() / 2.12f); const auto mid = r.getCentre();
+        const auto at = [&] (float x, float y) { return juce::Point<float> (mid.x + x * u, mid.y - y * u); };
+        const auto whole = juce::Rectangle<float> (3.2f * u, 2.3f * u).withCentre (mid), window = juce::Rectangle<float> (at (-1.26f, 0.83f), at (1.26f, -0.49f));
+        art::draw (g, art::meter(), whole);
+        juce::Path glass; glass.addRoundedRectangle (window, 0.06f * u); juce::Graphics::ScopedSaveState save (g); g.reduceClipRegion (glass);
+        if (programme) g.fillAll (juce::Colour (0xf2121311));
+        const auto c = at (0, -0.80f); const float len = 1.22f * u; const auto ink = programme ? colours::cream : juce::Colour (0xff1d1a17), red = juce::Colour (0xffb3261e);
+        const auto angle = [this] (float v) { return programme ? juce::jmap (v, 0.0f, 7.4f, -0.86f, 0.86f) : juce::jmap (v, 0.0f, 1.0f, -0.84f, 0.84f); };
+        const auto mark = [&] (float v, float from, float to, float thick) { const float a = angle (v); g.drawLine ({ c.getPointOnCircumference (len * from, a), c.getPointOnCircumference (len * to, a) }, juce::jmax (0.8f, thick * u)); };
+        const auto label = [&] (float v, const juce::String& t) { g.drawText (t, juce::Rectangle<float> (0.4f * u, 0.24f * u).withCentre (c.getPointOnCircumference (len * 1.20f, angle (v))), juce::Justification::centred, false); };
+        if (programme)
+        {
+            g.setColour (ink); g.setFont (juce::FontOptions (juce::jmax (9.0f, 0.22f * u), juce::Font::bold));
+            for (int i = 1; i <= 7; ++i) { mark ((float) i, 1.0f, 1.10f, 0.03f); label ((float) i, juce::String (i)); }
+        }
+        else
+        {
+            const auto arc = [&] (float from, float to, float radius, float thick) { juce::Path p; p.addCentredArc (c.x, c.y, len * radius, len * radius, 0, angle (from), angle (to), true); g.strokePath (p, juce::PathStrokeType (juce::jmax (0.8f, thick * u))); };
+            g.setColour (ink); arc (0.0f, zero, 1.0f, 0.016f); g.setColour (red); arc (zero, 1.0f, 1.025f, 0.075f);
+            g.setFont (juce::FontOptions (juce::jmax (7.5f, 0.155f * u), juce::Font::bold)); const bool roomy = u > 70;                                // on a small one, fewer numbers
+            for (int db : { -20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3 })
+            {
+                const float v = zero * juce::Decibels::decibelsToGain ((float) db); g.setColour (db > 0 ? red : ink); mark (v, 1.0f, 1.09f, 0.022f);
+                if (roomy || (std::abs (db) != 1 && std::abs (db) != 2)) label (v, juce::String (std::abs (db)));
+            }
+            g.setColour (ink); g.setFont (juce::FontOptions (juce::jmax (10.0f, 0.26f * u), juce::Font::bold)); g.drawText ("VU", juce::Rectangle<float> (u, 0.3f * u).withCentre (at (0, -0.08f)), juce::Justification::centred, false);
+        }
+        const float a = angle (shown); const juce::Line<float> needle (c, c.getPointOnCircumference (len * 1.06f, a)); const float thick = juce::jmax (1.1f, 0.026f * u);
+        g.setColour (juce::Colours::black.withAlpha (0.22f)); g.drawLine (juce::Line<float> (needle.getStart().translated (0.05f * u, 0.05f * u), needle.getEnd().translated (0.05f * u, 0.05f * u)), thick * 1.4f);
+        g.setColour (ink); g.drawLine (needle, thick);
+        juce::Path shine; shine.addQuadrilateral (at (-1.0f, 0.9f).x, at (0, 0.9f).y, at (-0.35f, 0).x, at (0, 0.9f).y, at (-0.95f, 0).x, at (0, -0.55f).y, at (-1.6f, 0).x, at (0, -0.55f).y);        // the window, in the glass
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (programme ? 0.10f : 0.22f), 0, window.getY(), juce::Colours::white.withAlpha (0.02f), 0, window.getBottom(), false)); g.fillPath (shine);
     }
 private:
-    Studio& studio; float shown = 0; juce::uint32 last = 0;
+    Studio& studio; bool programme = false; float shown = 0; juce::uint32 last = 0;
 };
 
 /** Twenty channels, three groups, two echoes and the main fader, with the echo devices, remote starts and master tape above. */
@@ -33,7 +73,7 @@ public:
 
     ConsoleView (Studio& s, MidiMap& m) : studio (s), meter (s),
         echo1 (s, "echo1.device", { "PLATE", "DRUM", "ROOM" }, "What echo 1 goes through. The plate was the usual one."), echo2 (s, "echo2.device", { "PLATE", "DRUM", "ROOM" }, "What echo 2 goes through. The two cannot share a device."),
-        tone (s, "desk.tone", { "TONE OFF", "TONE ON" }, "Line-up tone: 1,000 c/s, which should read 4 on the meter", true), dim (s, "desk.dim", { "DIM OFF", "DIM ON" }, "Turn the loudspeaker down 20 dB for a moment. Recordings are not changed.", true),
+        tone (s, "desk.tone", { "TONE OFF", "TONE ON" }, "Line-up tone: 1,000 c/s, which should read 0 on the VU meter and 4 on the peak meter", true), dim (s, "desk.dim", { "DIM OFF", "DIM ON" }, "Turn the loudspeaker down 20 dB for a moment. Recordings are not changed.", true),
         hear (s, "treat.hearInputs", { "MICS MUTED", "MICS HEARD" }, "Opening a microphone's fader mutes the loudspeaker, or it would howl. With headphones on, switch this to hear yourself.", true)
     {
         const auto add = [&] (int box, const char* id, const char* name, double reset, const char* tip) { const auto c = s.controls.at (id); auto* k = knobs.add (new Knob (s, m, id, name, reset, [c] (double v) { return c.show ? c.show ((float) v) : percent (v); })); k->slider.setTooltip (tip); inBox.add (box); addAndMakeVisible (k); return k; };
@@ -90,12 +130,12 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.setColour (juce::Colour (0xff9a7b52)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 6); g.setColour (juce::Colour (0xff8f938e)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (4), 4);
+        g.setColour (juce::Colour (0xff9a7b52)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 6); art::panel (g, getLocalBounds().toFloat().reduced (4), 4, colours::panelDark);
         const char* names[] = { "ECHO", "PLATE", "DRUM", "ROOM", "REMOTE START", "MASTER TAPE" };
         for (int i = 0; i < 6; ++i)
         {
             const bool inUse = i < 1 || i > 3 || echo1.now() == i - 1 || echo2.now() == i - 1;
-            g.setColour (colours::panel.withMultipliedBrightness (inUse ? 1.0f : 0.82f)); g.fillRoundedRectangle (box[i].toFloat(), 5); g.setColour (colours::ink); g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+            art::panel (g, box[i].toFloat(), 5, colours::panel.withMultipliedBrightness (inUse ? 1.0f : 0.82f)); g.setColour (colours::ink); g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
             g.drawText (juce::String (names[i]) + (i >= 1 && i <= 3 ? (echo1.now() == i - 1 ? "  (echo 1)" : echo2.now() == i - 1 ? "  (echo 2)" : "  (not in use)") : ""), box[i].reduced (7, 4).removeFromTop (13), juce::Justification::left);
         }
         g.setFont (juce::FontOptions (12.0f)); g.drawText ("1", echo1.getX() - 14, echo1.getY(), 12, echo1.getHeight(), juce::Justification::centredLeft); g.drawText ("2", echo2.getX() - 14, echo2.getY(), 12, echo2.getHeight(), juce::Justification::centredLeft);
@@ -135,7 +175,7 @@ public:
             if (n < 20)
             {
                 const auto id = "channel" + juce::String (n + 1) + ".";
-                mix = std::make_unique<Knob> (studio, m, id + "echo", juce::String(), 0, percent); mix->bare(); mix->snapTo (1); mix->slider.setMouseDragSensitivity (140); addAndMakeVisible (*mix);
+                mix = std::make_unique<Knob> (studio, m, id + "echo", juce::String(), 0, percent); mix->bare(); mix->onDark(); mix->snapTo (1); mix->slider.setMouseDragSensitivity (140); addAndMakeVisible (*mix);
                 chain = std::make_unique<Switch> (studio, id + "chain", juce::StringArray { "E1", "E2" }, "Which echo this channel uses"); addAndMakeVisible (*chain);
                 if (n < 19) { route = std::make_unique<Switch> (studio, id + "route", n < 8 ? juce::StringArray { "G1", "MAIN" } : juce::StringArray { "G2", "G3", "MAIN" }, "Which group fader this channel goes by, or straight to the main fader"); addAndMakeVisible (*route); }
                 name.setTooltip ("What is plugged into channel " + juce::String (n + 1)); name.setWantsKeyboardFocus (false); name.onClick = [this] { menu(); }; addAndMakeVisible (name);
@@ -156,7 +196,7 @@ public:
         }
         void paint (juce::Graphics& g) override
         {
-            g.setColour (number < 20 && studio.desk.plugged (number) == Source::none ? juce::Colour (0xff6e726d) : juce::Colour (0xff595d58)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 4);
+            art::panel (g, getLocalBounds().toFloat(), 4, number < 20 && studio.desk.plugged (number) == Source::none ? juce::Colour (0xff6e726d) : juce::Colour (0xff595d58));
             g.setColour (colours::cream);
             if (number >= 20) { g.setFont (juce::FontOptions (11.0f, juce::Font::bold)); const auto lines = juce::StringArray::fromLines (shown); for (int i = 0; i < lines.size(); ++i) g.drawFittedText (lines[i], title.withHeight (14).translated (0, 3 + 15 * i), juce::Justification::centred, 1, 0.5f); }
             g.setFont (juce::FontOptions (11.0f, juce::Font::bold)); g.drawText (number < 20 ? juce::String (number + 1) : number < 23 ? "G" + juce::String (number - 19) : number < 25 ? "E" + juce::String (number - 22) : juce::String ("M"), foot, juce::Justification::centred);
@@ -178,7 +218,7 @@ public:
         Knob fader;
     private:
         /** The name strip: up to two lines. */
-        struct Name : juce::TextButton { void paintButton (juce::Graphics& g, bool over, bool) override { const auto r = getLocalBounds().toFloat(); const bool none = getButtonText().isEmpty(); g.setColour (none ? colours::panelDark.withAlpha (over ? 0.8f : 0.45f) : over ? juce::Colours::white : colours::cream); g.fillRoundedRectangle (r, 2); g.setColour (colours::ink); g.setFont (juce::FontOptions (11.0f)); g.drawFittedText (none ? "plug in" : getButtonText(), getLocalBounds().reduced (1), juce::Justification::centred, getButtonText().containsChar (' ') || none ? 2 : 1, 0.5f); } };
+        struct Name : juce::TextButton { void paintButton (juce::Graphics& g, bool over, bool) override { const auto r = getLocalBounds().toFloat(); const bool none = getButtonText().isEmpty(); g.setColour (none ? colours::panelDark.withAlpha (over ? 0.8f : 0.45f) : over ? juce::Colours::white : colours::cream); g.fillRoundedRectangle (r, 2); g.setColour (none ? colours::cream : colours::ink); g.setFont (juce::FontOptions (11.0f)); g.drawFittedText (none ? "plug in" : getButtonText(), getLocalBounds().reduced (1), juce::Justification::centred, getButtonText().containsChar (' ') || none ? 2 : 1, 0.5f); } };
         static juce::String idFor (int n) { return n < 20 ? "channel" + juce::String (n + 1) + ".fader" : n < 23 ? "group" + juce::String (n - 19) + ".fader" : n < 25 ? "echo" + juce::String (n - 22) + ".fader" : juce::String ("main.fader"); }
         juce::String words() const
         {
@@ -215,6 +255,6 @@ private:
         p.addItem ("Back to the plugging before", [safe] { if (safe != nullptr) { safe->studio.swapConsole(); safe->refresh(); } });
         p.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&plugging));
     }
-    ProgrammeMeter meter; Switch echo1, echo2, tone, dim, hear; juce::TextButton plugging;
+    DeskMeter meter; Switch echo1, echo2, tone, dim, hear; juce::TextButton plugging;
     juce::OwnedArray<Knob> knobs; juce::Array<int> inBox; juce::Rectangle<int> box[6], heading, clock; bool nothing = false, muted = false;
 };

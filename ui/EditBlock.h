@@ -49,7 +49,7 @@ public:
         const bool loop = d.strip.isLoop();
         const auto xOf = [&] (double in) { return cx + (float) ((in - place) * pixelsPerInch); };
 
-        g.setColour (juce::Colour (0xff8f938c)); g.fillRoundedRectangle (area, 5);           // the metal block
+        art::panel (g, area, 5, juce::Colour (0xff8f938c));           // the metal block
         const auto tapeArea = area.withTrimmedTop (34).withTrimmedBottom (26);
         g.setColour (juce::Colour (0xff6f736c)); g.fillRect (tapeArea.expanded (0, 4));
 

@@ -96,8 +96,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto all = getLocalBounds().toFloat().reduced (2);
-        g.setColour (colours::hammer); g.fillRoundedRectangle (all, 6);
-        g.setColour (colours::jason); g.fillRoundedRectangle (all.reduced (3), 4);
+        art::panel (g, all, 6, colours::hammer); art::panel (g, all.reduced (3), 4, colours::jason);
         g.setColour (colours::ink); g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
         g.drawText (juce::String (number + 1), 8, 5, 18, 14, juce::Justification::left);
 
@@ -170,7 +169,7 @@ public:
         {
             const auto k = "key" + juce::String (i + 1) + ".";
             auto* a = attack.add (new Lever (s, k + "attack")); addAndMakeVisible (a);
-            auto* d = decay.add (new Knob (s, m, k + "decay", {}, 4, percent)); d->bare(); d->snapTo (1); d->slider.setMouseDragSensitivity (160);
+            auto* d = decay.add (new Knob (s, m, k + "decay", {}, 4, percent)); d->bare(); d->onDark(); d->snapTo (1); d->slider.setMouseDragSensitivity (160);
             d->slider.setTooltip ("Circuit " + juce::String (i + 1) + " decay: 0.2 to 5 seconds, or held until Let go"); addAndMakeVisible (d);
             auto* f = feed.add (new juce::ComboBox()); for (int o = 1; o <= sources::oscillators; ++o) f->addItem ("Osc " + juce::String (o), o);
             f->setTooltip ("The oscillator this circuit is plugged into"); f->setWantsKeyboardFocus (false);
@@ -197,8 +196,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto all = getLocalBounds().toFloat();
-        g.setColour (colours::panel); g.fillRoundedRectangle (all, 6);
-        g.setColour (colours::ink); g.fillRoundedRectangle (bar.toFloat(), 4);
+        art::panel (g, all, 6, colours::panel); art::panel (g, bar.toFloat(), 4, juce::Colour (0xff343733));
         g.setColour (colours::cream); g.setFont (juce::FontOptions (11.0f));
         const int n = studio.bench.keysInUse();
         for (int i = 0; i < n; ++i)
@@ -209,14 +207,16 @@ public:
             g.drawText (d >= sources::holdPosition ? juce::String ("hold") : juce::String (sources::decaySeconds (d), d < 5 ? 2 : 1) + " s", decay[i]->getX() - 6, decay[i]->getBottom() - 1, decay[i]->getWidth() + 12, 12, juce::Justification::centred);
             if ((shownLit >> i) & 1) { g.setColour (colours::amber); g.fillEllipse ((float) k.getRight() - 11, (float) k.getY() + 4, 6, 6); g.setColour (colours::cream); }
         }
+        // The slot the keys stand in, with red felt behind them.
+        const auto slot = keys.toFloat().expanded (3, 2); g.setColour (juce::Colour (0xff1b1815)); g.fillRoundedRectangle (slot, 3);
         for (int pass = 0; pass < 2; ++pass)
             for (int note = 60; note <= 72; ++note)
             {
                 if (isBlack (note) != (pass == 1)) continue;
-                const auto r = keyArea (note); const bool works = studio.bench.circuitFor (note).first >= 0;
-                g.setColour (note == held ? colours::amber : pass == 1 ? works ? colours::ink : juce::Colour (0xff86857a) : juce::Colour (0xfff6f2e6));
-                g.fillRoundedRectangle (r, 2); g.setColour (colours::faint); g.drawRoundedRectangle (r, 2, 0.8f);
+                if (pass == 1) art::ebony (g, keyArea (note), note, note == held, studio.bench.circuitFor (note).first >= 0);
+                else art::ivory (g, keyArea (note), note, note == held);
             }
+        g.setColour (juce::Colour (0xff8e2a26)); g.fillRect (slot.withHeight (4).reduced (1, 0)); g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRect (slot.withHeight (1).translated (0, 4).reduced (1, 0));
     }
     void resized() override
     {
@@ -328,7 +328,7 @@ public:
         const char* names[] = { "WOBBULATOR", "NOISE", "GUNFIRE" };
         for (int i = 0; i < 3; ++i)
         {
-            g.setColour (i == 0 ? juce::Colour (0xffd9d8cf) : i == 1 ? colours::panel : colours::steel); g.fillRoundedRectangle (box[i].toFloat(), 6);
+            art::panel (g, box[i].toFloat(), 6, i == 0 ? juce::Colour (0xffc6c8c2) : colours::panel);
             g.setColour (colours::ink); g.setFont (juce::FontOptions (12.0f, juce::Font::bold)); g.drawText (names[i], box[i].getX() + 9, box[i].getY() + 5, 120, 14, juce::Justification::left);
         }
     }
@@ -366,7 +366,7 @@ public:
         for (int i = 0; i < sources::oscillators; ++i) { auto* o = bank.add (new OscillatorView (s, m, i)); o->onMessage = [this] (juce::String t) { if (onMessage) onMessage (t); }; addAndMakeVisible (o); }
         keying.onMessage = [this] (juce::String t) { if (onMessage) onMessage (t); };
         addAndMakeVisible (keying); addAndMakeVisible (effects);
-        for (auto* k : { &edge, &drift, &monitor }) { k->bare(); addAndMakeVisible (k); }
+        for (auto* k : { &edge, &drift, &monitor }) { k->bare(); k->onDark(); addAndMakeVisible (k); }
         edge.centreOn (3500); edge.slider.setTooltip ("How sharp the square waves are. Turn down for a softer, more flute-like tone. Sine waves are not affected.");
         drift.slider.setTooltip ("How far the oscillators wander in pitch, in cents"); monitor.slider.setTooltip ("How loudly the sources are heard. Does not change what is recorded.");
         addAndMakeVisible (machines);

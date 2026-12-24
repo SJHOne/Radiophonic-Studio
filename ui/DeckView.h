@@ -106,7 +106,9 @@ public:
     {
         const auto all = getLocalBounds().toFloat().reduced (3);
         g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (all.translated (0, 3), 6);
-        g.setColour (colours::panel); g.fillRoundedRectangle (all, 6);
+        const float scale = juce::jlimit (1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+        if (! fixed.isValid() || scale != fixedScale) drawFixed (scale);
+        g.setOpacity (1); g.drawImage (fixed, getLocalBounds().toFloat());
         g.setColour (selected ? colours::amber : colours::panelDark); g.drawRoundedRectangle (all, 6, selected ? 3.0f : 1.5f);
 
         const bool other = studio.laced && number > 0;
@@ -120,30 +122,28 @@ public:
         g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain));
         g.drawText (juce::String (shownPlace, 1) + " in  " + juce::String (shownPlace / 15, 1) + " s", getWidth() - 150, 8, 136, 18, juce::Justification::right);
 
-        // Tape path, then reels over it.
+        // Head block, then the tape across it, then the spools over the tape.
         const auto l = reel (0), r = reel (1);
-        const auto h = heads();
-        g.setColour (colours::panelDark); g.fillRoundedRectangle (h.expanded (8, 4), 4);
-        const float y = h.getY() + 5;
+        const auto h = heads(); const float u = h.getWidth() / 7, y = h.getCentreY() - 0.38f * u;      // u: the unit the artwork was modelled in
+        const double full = juce::jmax (1.0, tapeOwner.strip.lengthInches()), done = juce::jlimit (0.0, 1.0, in / full);
+        const bool loop = tapeOwner.strip.isLoop(), fromLeft = studio.laced && number > 0, toRight = studio.laced && number < 2;
+        const double onReel = juce::jmin (1.0, full / Studio::reelInches), leftFill = loop ? 0.12 : 0.15 + 0.75 * std::sqrt ((1 - done) * onReel), rightFill = loop ? 0.12 : 0.15 + 0.75 * std::sqrt (done * onReel);
         juce::Path path;
-        const float left = studio.laced && number > 0 ? 3.0f : l.getX() + 8, right = studio.laced && number < 2 ? (float) getWidth() - 3 : r.getRight() - 8;
-        path.startNewSubPath (left, studio.laced && number > 0 ? y : l.getCentreY() + 20); path.lineTo (h.getX() - 14, y); path.lineTo (h.getRight() + 14, y);
-        path.lineTo (right, studio.laced && number < 2 ? y : r.getCentreY() + 20);
-        g.setColour (colours::tapeBrown); g.strokePath (path, juce::PathStrokeType (3));
+        path.startNewSubPath (fromLeft ? 3.0f : l.getCentreX() - packRadius (l, leftFill), fromLeft ? y : l.getCentreY()); path.lineTo (h.getCentreX() - 2.4f * u, y); path.lineTo (h.getCentreX() + 2.7f * u, y);
+        path.lineTo (toRight ? (float) getWidth() - 3 : r.getCentreX() + packRadius (r, rightFill), toRight ? y : r.getCentreY());
+        g.setColour (colours::tapeDark); g.strokePath (path, juce::PathStrokeType (2.6f));
         const char* names[] = { "E", "R", "P" };
         for (int i = 0; i < 3; ++i)
         {
-            const auto box = juce::Rectangle<float> (h.getX() + h.getWidth() * (0.12f + 0.3f * (float) i), y + 2, h.getWidth() * 0.17f, h.getHeight() - 9);
+            const auto box = juce::Rectangle<float> (0.74f * u, 0.64f * u).withCentre ({ h.getCentreX() + (-1.35f + 1.15f * (float) i) * u, h.getCentreY() + 0.3f * u });
             const bool lit = i == 2 ? deck.speed != 0 : deck.record && (i == 1 || deck.erase);
-            g.setColour (lit ? (i == 2 ? colours::green : colours::red) : colours::steel); g.fillRoundedRectangle (box, 3);
-            g.setColour (lit ? colours::cream : colours::ink); g.setFont (juce::FontOptions (11.0f, juce::Font::bold)); g.drawText (names[i], box, juce::Justification::centred);
+            if (lit) { g.setColour (i == 2 ? colours::green : colours::red); g.fillRoundedRectangle (box, 2.5f); }
+            g.setColour (lit ? colours::cream : colours::ink); g.setFont (juce::FontOptions (12.0f, juce::Font::bold)); g.drawText (names[i], box, juce::Justification::centred);
         }
-        const double full = juce::jmax (1.0, tapeOwner.strip.lengthInches()), done = juce::jlimit (0.0, 1.0, in / full);
-        const bool loop = tapeOwner.strip.isLoop();
-        if (! (studio.laced && number > 0)) drawReel (g, l, loop ? 0.12 : 0.15 + 0.75 * std::sqrt ((1 - done) * juce::jmin (1.0, full / Studio::reelInches)));
-        if (! (studio.laced && number < 2)) drawReel (g, r, loop ? 0.12 : 0.15 + 0.75 * std::sqrt (done * juce::jmin (1.0, full / Studio::reelInches)));
+        if (! fromLeft) drawReel (g, l, leftFill);
+        if (! toRight) drawReel (g, r, rightFill);
 
-        g.setColour (colours::ink); g.setFont (juce::FontOptions (11.0f));
+        g.setColour (colours::cream); g.setFont (juce::FontOptions (11.0f));
         g.drawText ("in", meterIn.toNearestInt().translated (-20, 0).withWidth (18), juce::Justification::right);
         g.drawText ("out", meterOut.toNearestInt().translated (-26, 0).withWidth (24), juce::Justification::right);
         drawMeter (g, meterIn, deck.inputMeter, true); drawMeter (g, meterOut, deck.outputMeter, true);
@@ -167,7 +167,7 @@ public:
         auto half = row.removeFromLeft (row.getWidth() / 2);
         meterIn = half.withTrimmedLeft (24).withTrimmedRight (6).toFloat(); meterOut = row.withTrimmedLeft (30).toFloat();
         hear.setVisible (! studio.inPlugin);           // nothing howls in a host
-        reels = r.toFloat();
+        reels = r.toFloat(); fixed = {};
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -195,31 +195,33 @@ private:
     juce::String id (const char* what) const { return "machine" + juce::String (number + 1) + "." + what; }
     Deck& driver() { return studio.decks[studio.laced ? 0 : (size_t) number]; }
     void choose() { if (onSelect) onSelect(); }
-    float reelSize() const { return juce::jmin (reels.getHeight() - 34, reels.getWidth() * 0.44f); }
+    float reelSize() const { return juce::jmin (reels.getHeight() - 56, reels.getWidth() * 0.44f); }
     juce::Rectangle<float> reel (int i) const
     {
         const float d = juce::jmax (20.0f, reelSize());
         return juce::Rectangle<float> (d, d).withCentre ({ reels.getX() + reels.getWidth() * (i == 0 ? 0.25f : 0.75f), reels.getY() + 4 + d / 2 });
     }
-    juce::Rectangle<float> heads() const { return { reels.getCentreX() - 62, reels.getBottom() - 32, 124, 28 }; }
+    juce::Rectangle<float> heads() const { const float w = juce::jmin (196.0f, reels.getWidth() * 0.7f); return juce::Rectangle<float> (w, w * 2.4f / 7).withCentre ({ reels.getCentreX(), reels.getBottom() - 27 }); }
 
+    /** The parts that never change, drawn once for each size of window. */
+    void drawFixed (float scale)
+    {
+        fixedScale = scale; fixed = juce::Image (juce::Image::ARGB, juce::jmax (1, juce::roundToInt ((float) getWidth() * scale)), juce::jmax (1, juce::roundToInt ((float) getHeight() * scale)), true);
+        juce::Graphics g (fixed); g.addTransform (juce::AffineTransform::scale (scale));
+        const auto all = getLocalBounds().toFloat().reduced (3);
+        juce::Path edge; edge.addRoundedRectangle (all, 6); g.reduceClipRegion (edge);
+        art::panel (g, all, 6, colours::panel);
+        const auto dark = all.withTop (meterIn.getY() - 5).withBottom ((float) record.getBottom() + 3);
+        art::panel (g, dark, 0, juce::Colour (0xff717676));
+        for (const auto& at : { all.getBottomLeft().translated (10, -10), all.getBottomRight().translated (-10, -10) }) art::draw (g, art::screw(), juce::Rectangle<float> (13, 13).withCentre (at));
+        art::draw (g, art::heads(), heads());
+    }
+    static float packRadius (juce::Rectangle<float> r, double fill) { return r.getWidth() / 2 * (float) juce::jlimit (0.0, 0.94, fill + 0.15); }
     void drawReel (juce::Graphics& g, juce::Rectangle<float> r, double fill) const
     {
-        const auto c = r.getCentre();
-        const float R = r.getWidth() / 2;
-        const auto disc = [&] (float radius, juce::Colour k) { g.setColour (k); g.fillEllipse (juce::Rectangle<float> (2 * radius, 2 * radius).withCentre (c)); };
-        disc (R, colours::steel.withAlpha (0.55f));
-        disc (R * (float) juce::jlimit (0.0, 0.97, fill + 0.15), colours::tapeBrown);
-        g.setColour (colours::tapeDark.withAlpha (0.5f));
-        for (float k = 0.4f; k < (float) fill + 0.12f; k += 0.09f) g.drawEllipse (juce::Rectangle<float> (2 * R * k, 2 * R * k).withCentre (c), 0.8f);
-        for (int i = 0; i < 3; ++i)
-        {
-            const float a = (float) angle + (float) i * juce::MathConstants<float>::twoPi / 3;
-            juce::Path p; p.addLineSegment ({ c.getPointOnCircumference (R * 0.2f, a), c.getPointOnCircumference (R * 0.97f, a) }, R * 0.16f);
-            g.setColour (colours::steel); g.fillPath (p);
-        }
-        disc (R * 0.3f, colours::steel); disc (R * 0.12f, colours::ink);
-        g.setColour (colours::faint); g.drawEllipse (r.reduced (1), 1.5f);
+        const float p = packRadius (r, fill);
+        art::draw (g, art::pack(), juce::Rectangle<float> (2 * p, 2 * p).withCentre (r.getCentre()));
+        art::drawSpool (g, r.getCentre(), r.getWidth() / 2, angle);
     }
 
     Studio& studio; MidiMap& midi; const int number; Deck& deck;
@@ -229,5 +231,6 @@ private:
     std::array<juce::String, 3> shownPlugins;
     juce::ToggleButton erase, hear;
     juce::Rectangle<float> reels, meterIn, meterOut;
+    juce::Image fixed; float fixedScale = 0;
     double angle = 0; float lastAngle = 0; int holding = -1;
 };

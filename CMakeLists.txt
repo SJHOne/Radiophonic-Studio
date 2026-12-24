@@ -68,6 +68,10 @@ if(RS_BUILD_JUCE)
   target_compile_definitions(rack INTERFACE JUCE_PLUGINHOST_VST3=1)
   target_link_libraries(rack INTERFACE studio juce::juce_audio_utils)
 
+  # Rendered artwork, made by art/render.py and art/pack.py.
+  file(GLOB RS_IMAGES CONFIGURE_DEPENDS art/images/*)
+  juce_add_binary_data(artwork HEADER_NAME ArtData.h NAMESPACE artdata SOURCES ${RS_IMAGES})
+
   juce_add_console_app(studio_tests PRODUCT_NAME "studio_tests")
   target_sources(studio_tests PRIVATE tests/studio_tests.cpp)
   target_compile_definitions(studio_tests PRIVATE ${RS_COMMON_DEFS})
@@ -86,7 +90,7 @@ if(RS_BUILD_JUCE)
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:RadiophonicStudioApp,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:RadiophonicStudioApp,JUCE_VERSION>")
   target_include_directories(RadiophonicStudioApp PRIVATE ui)
-  target_link_libraries(RadiophonicStudioApp PRIVATE rack
+  target_link_libraries(RadiophonicStudioApp PRIVATE rack artwork
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
   # The bench as a plugin, twice: an insert effect, and an instrument with an output for each machine.
@@ -97,7 +101,7 @@ if(RS_BUILD_JUCE)
     target_sources(${target} PRIVATE plugin/Processor.cpp)
     target_include_directories(${target} PRIVATE ui host)
     target_compile_definitions(${target} PUBLIC ${RS_COMMON_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
-    target_link_libraries(${target} PRIVATE studio juce::juce_audio_utils
+    target_link_libraries(${target} PRIVATE studio artwork juce::juce_audio_utils
       PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
   endfunction()
   rs_add_bench(RadiophonicStudio "Radiophonic Studio" Rst1 FALSE Fx)
@@ -108,14 +112,14 @@ if(RS_BUILD_JUCE)
   target_sources(ui_snapshot PRIVATE tests/ui_snapshot.cpp)
   target_include_directories(ui_snapshot PRIVATE ui)
   target_compile_definitions(ui_snapshot PRIVATE ${RS_COMMON_DEFS})
-  target_link_libraries(ui_snapshot PRIVATE rack juce::juce_recommended_config_flags)
+  target_link_libraries(ui_snapshot PRIVATE rack artwork juce::juce_recommended_config_flags)
 
   # Presses the real buttons and keys, with no audio device.
   juce_add_gui_app(ui_test PRODUCT_NAME "ui_test")
   target_sources(ui_test PRIVATE tests/ui_test.cpp)
   target_include_directories(ui_test PRIVATE ui)
   target_compile_definitions(ui_test PRIVATE ${RS_COMMON_DEFS})
-  target_link_libraries(ui_test PRIVATE rack juce::juce_recommended_config_flags)
+  target_link_libraries(ui_test PRIVATE rack artwork juce::juce_recommended_config_flags)
   add_test(NAME ui COMMAND ui_test "${CMAKE_BINARY_DIR}/ui_test.txt")
 
   # A tiny synth that can be told to misbehave, and the plugin rack's tests.
@@ -141,7 +145,7 @@ if(RS_BUILD_JUCE)
   target_sources(plugin_tests PRIVATE tests/plugin_tests.cpp plugin/Processor.cpp)
   target_include_directories(plugin_tests PRIVATE plugin ui)
   target_compile_definitions(plugin_tests PRIVATE ${RS_COMMON_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
-  target_link_libraries(plugin_tests PRIVATE rack juce::juce_recommended_config_flags)
+  target_link_libraries(plugin_tests PRIVATE rack artwork juce::juce_recommended_config_flags)
   foreach(group renders places echo saving playing sources eight)
     add_test(NAME plugin_${group} COMMAND plugin_tests ${group})
   endforeach()

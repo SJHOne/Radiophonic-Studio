@@ -105,7 +105,7 @@ heard only through it.
   Stop the master tape before saving the project.
 - **Microphones** (app only): opening a microphone's fader mutes the loudspeaker, as it might howl. With headphones on, press **MICS MUTED**.
 - **Tone and dim:** **TONE** sends 1,000 c/s through the main fader. **DIM** (app only) turns the loudspeaker down 20 dB; recordings are not changed.
-- **Meter:** line-up tone reads 4; aim for peaks of 6. Every fader can be tied to a MIDI fader with a right-click.
+- **Meter:** a VU meter, which shows the average level: line-up tone reads 0. Click it for the peak programme meter the Workshop used, on which the tone reads 4; aim for peaks of 6. Every fader can be tied to a MIDI fader with a right-click.
 
 ## Eight-track
 Press **8-TRACK**. Eight tracks lie side by side on one tape, so whatever you record while listening to one track stays in step with it.
@@ -180,6 +180,8 @@ Cubase's auto save includes the plugin.
 - `studio/` three machines, eight-track, shelf, edits, undo and files, with no interface; shared by the app and the plugins (`Edits.h` cutting and joining, `TapeStore.h` the plugins' tape files)
 - `studio/Autosave.h` the app's safety copies; they reuse the plugin's tape files named after their contents
 - `host/` the plugin rack, app only
+- `art/` the artwork: `render.py` models and renders it in Blender, `pack.py` gathers it into `art/images`, which is built into the app (`ui/Art.h`). `ui/Look.h` uses it for every key, knob and fader.
+  Blender is needed only to change it: `blender -b --factory-startup -P art/render.py -- folder`, then `python art/pack.py folder` (needs Pillow)
 - `ui/` the five pages; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
 - `tests/` engine, workflow and interface tests, window snapshots, audio demo
 

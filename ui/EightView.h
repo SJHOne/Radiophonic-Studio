@@ -33,7 +33,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto& r = eight.reel; const float w = (float) getWidth(), cx = w / 2, top = (float) rulerHeight, bottom = (float) getHeight(); const double place = r.place;
-        g.setColour (juce::Colour (0xff8f938c)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 4);
+        art::panel (g, getLocalBounds().toFloat(), 4, juce::Colour (0xff8f938c));
         const float x0 = juce::jmax (0.0f, xOf (0)), x1 = juce::jmin (w, xOf (EightTrack::inches));
         if (x1 > x0) { g.setColour (colours::tapeBrown); g.fillRect (x0, top, x1 - x0, bottom - top); }
         const double a = juce::jmin (r.markA, r.markB), b = juce::jmax (r.markA, r.markB);
@@ -173,7 +173,7 @@ public:
         }
         void paint (juce::Graphics& g) override
         {
-            const bool lit = view.lanes.chosen == number; g.setColour (lit ? colours::panel.brighter (0.25f) : colours::panel); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (0, 1), 4);
+            const bool lit = view.lanes.chosen == number; art::panel (g, getLocalBounds().toFloat().reduced (0, 1), 4, lit ? colours::panel.brighter (0.25f) : colours::panel);
             if (lit) { g.setColour (colours::amber); g.fillRoundedRectangle (juce::Rectangle<float> (0, 1, 4, (float) getHeight() - 2), 2); }
             g.setColour (colours::ink); g.setFont (juce::FontOptions (17.0f, juce::Font::bold)); g.drawText (juce::String (number + 1), 6, 0, 18, getHeight(), juce::Justification::centred);
             drawMeter (g, meterIn.toFloat(), deck.inputMeter, false); drawMeter (g, meterOut.toFloat(), deck.outputMeter, false);
@@ -255,7 +255,7 @@ public:
     }
     void paint (juce::Graphics& g) override
     {
-        g.setColour (colours::bench); g.fillRoundedRectangle (getLocalBounds().toFloat(), 4); g.setColour (juce::Colour (0xffb4b9b2)); g.fillRoundedRectangle (top.toFloat(), 6);
+        g.setColour (colours::bench); g.fillRoundedRectangle (getLocalBounds().toFloat(), 4); art::panel (g, top.toFloat(), 6, colours::panel);
         const auto& reel = studio.eight.reel; auto m = machine; g.setColour (colours::ink); g.setFont (juce::FontOptions (13.0f, juce::Font::bold)); g.drawText ("LEEVERS-RICH EIGHT-TRACK", m.removeFromTop (18), juce::Justification::left);
         const double in = juce::jmax (0.0, reel.place.load()), ips = juce::jmax (0.01, (double) studio.eight.speed), done = juce::jlimit (0.0, 1.0, in / EightTrack::inches);
         auto counter = m.removeFromBottom (18); g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)); g.drawText (juce::String (in, 1) + " in   " + juce::String (in / ips, 1) + " s", counter, juce::Justification::centred);
@@ -263,10 +263,8 @@ public:
         for (int i = 0; i < 2; ++i)
         {
             const juce::Point<float> c ((float) m.getX() + (float) m.getWidth() * (i == 0 ? 0.25f : 0.75f), y); const float R = d / 2;
-            const auto disc = [&] (float radius, juce::Colour k) { g.setColour (k); g.fillEllipse (juce::Rectangle<float> (2 * radius, 2 * radius).withCentre (c)); };
-            disc (R, colours::steel.brighter (0.3f)); disc (R * (float) (0.32 + 0.62 * std::sqrt (i == 0 ? 1 - done : done)), colours::tapeBrown);
-            for (int k = 0; k < 3; ++k) { const float a = (float) (in / 4.5) + (float) k * juce::MathConstants<float>::twoPi / 3; g.setColour (colours::steel); g.drawLine ({ c.getPointOnCircumference (R * 0.2f, a), c.getPointOnCircumference (R * 0.96f, a) }, R * 0.14f); }
-            disc (R * 0.28f, colours::steel); disc (R * 0.1f, colours::ink); g.setColour (colours::faint); g.drawEllipse (juce::Rectangle<float> (d, d).withCentre (c), 1.3f);
+            const float pack = R * (float) (0.32 + 0.62 * std::sqrt (i == 0 ? 1 - done : done));
+            art::draw (g, art::pack(), juce::Rectangle<float> (2 * pack, 2 * pack).withCentre (c)); art::drawSpool (g, c, R, in / 4.5);
         }
         if (rows.isEmpty()) return;
         const auto* r = rows[0]; g.setColour (colours::cream); g.setFont (juce::FontOptions (10.5f, juce::Font::bold)); const auto over = [&] (int x, int w, const char* t) { g.drawText (t, r->getX() + x, lanes.getY() + 10, w, 16, juce::Justification::centred); };

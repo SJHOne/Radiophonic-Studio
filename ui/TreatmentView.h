@@ -41,17 +41,16 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto all = getLocalBounds().toFloat();
-        g.setColour (juce::Colour (0xff33312b)); g.fillRoundedRectangle (all, 6);
+        art::panel (g, all, 6, juce::Colour (0xff2e302d));
         for (auto& r : rows)
         {
-            g.setColour (r.out ? juce::Colour (0xff413e35) : juce::Colour (0xff3b3f39)); g.fillRoundedRectangle (r.area.toFloat(), 3);
+            art::panel (g, r.area.toFloat(), 3, r.out ? juce::Colour (0xff474a46) : juce::Colour (0xff3b4240));
             g.setColour (colours::cream.withAlpha (0.65f)); g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
             g.drawText (r.name, r.area.withHeight (12).reduced (5, 0), juce::Justification::centredLeft);
         }
         for (auto& h : holes)
         {
-            g.setColour (colours::steel); g.fillEllipse (juce::Rectangle<float> (2 * ring, 2 * ring).withCentre (h.place));
-            g.setColour (juce::Colours::black); g.fillEllipse (juce::Rectangle<float> (ring, ring).withCentre (h.place));
+            art::draw (g, art::jack(), juce::Rectangle<float> (2.6f * ring, 2.6f * ring).withCentre (h.place));
             const bool over = &h == hover, offer = held.active && h.out != held.out;
             if (over || offer) { g.setColour (colours::amber.withAlpha (over ? 1.0f : 0.45f)); g.drawEllipse (juce::Rectangle<float> (2 * ring + 4, 2 * ring + 4).withCentre (h.place), 1.8f); }
         }
@@ -261,7 +260,7 @@ public:
 
         for (auto* c : std::initializer_list<juce::Component*> { &field, &machines, &rotor, &narrow, &reverse, &motor, &hear, &monitor, &untreated, &patches, &undo }) addAndMakeVisible (c);
         hear.setVisible (! s.inPlugin);
-        monitor.bare(); untreated.bare(); monitor.slider.setTooltip ("How loudly the treatments are heard. Does not change what is recorded.");
+        monitor.bare(); untreated.bare(); monitor.onDark(); untreated.onDark(); monitor.slider.setTooltip ("How loudly the treatments are heard. Does not change what is recorded.");
         untreated.slider.setTooltip ("A sound plugged into a treatment is no longer heard directly. Turn this up to hear the original as well.");
         for (auto* b : { &patches, &undo }) b->setWantsKeyboardFocus (false);
         patches.setButtonText ("SET-UPS"); patches.setTooltip ("Ready-made ways to plug things together"); patches.onClick = [this] { menu(); };
@@ -291,7 +290,7 @@ public:
         const char* names[] = { "FILTER 1", "FILTER 2", "RESPONSE", "RING MOD 1", "RING MOD 2", "OCTAVE FILTER", "SHAPER", "LIMITER", "MIXER", "CRYSTAL PALACE" };
         for (int i = 0; i < 10; ++i)
         {
-            g.setColour (i == 9 ? juce::Colour (0xffb9c6c4) : i == 3 || i == 4 ? colours::steel : i == 5 ? colours::jason : colours::panel); g.fillRoundedRectangle (box[i].toFloat(), 5);
+            art::panel (g, box[i].toFloat(), 5, i == 5 ? colours::jason : i == 9 ? juce::Colour (0xffb4c1bf) : colours::panel);
             g.setColour (colours::ink); g.setFont (juce::FontOptions (11.5f, juce::Font::bold)); g.drawText (names[i], box[i].getX() + 7, box[i].getY() + 4, 110, 13, juce::Justification::left);
         }
         g.setColour (colours::cream); g.setFont (juce::FontOptions (12.0f));
