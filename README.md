@@ -3,9 +3,13 @@
 A software version of the BBC Radiophonic Workshop's 1963-68 tape rooms.
 Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 
-**State:** phases 0 to 7. The tape bench, sound sources, treatments, jackfield, console and echo work as an app, which can use VST3 plugins, and as plugins for Cubase.
+**State:** phases 0 to 7 are built: tape bench, sound sources, treatments, jackfield, console and echo. They work as an app, which
+can use VST3 plugins, and as two plugins for Cubase. The eight-track (phase 8), and artwork, manual and installer (phase 9), are still to come.
 
-Double-click `Radiophonic Studio.bat` to run it.
+- **App:** double-click `Radiophonic Studio.bat`.
+- **Cubase:** close it and double-click `Install plugins for Cubase.bat`. Do this again after every build.
+
+There are four pages, **TAPE**, **SOUNDS**, **TREAT** and **CONSOLE**; the buttons are at the top right, and Tab steps through them.
 
 ## First session
 1. Machine 1 is set to **Input 1**. Press **REC**, make a sound, press **STOP**. Its replay is muted
@@ -21,6 +25,8 @@ Double-click `Radiophonic Studio.bat` to run it.
 7. **REC MASTER** records everything you hear to a WAV file.
 
 ## Keys
+Tab next page. The rest work on the **TAPE** page; on the others only Space, R, 1-3 and the Ctrl keys do. In Cubase, Space and Enter stay with Cubase.
+
 Space play/stop, R record, 1-3 choose machine, A and B mark, Q A to silence, N set B one note after A,
 Enter play from A, C copy, X cut out, L loop, D dub at speed, J join on, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S save.
 
@@ -37,7 +43,7 @@ Plugins and their settings are saved with the project. If one is missing when a 
 kept. Plugins are heard and recorded in mono. MIDI knobs not tied to the bench go to the plugin being played.
 
 ## Sound sources
-Press **SOUNDS** (or Tab). The MIDI keyboard then plays the keying unit, unless it was already playing something else.
+Press **SOUNDS**. The MIDI keyboard then plays the keying unit, unless it was already playing something else.
 
 - **Twelve oscillators**, laid out like a Jason AG-10. The dial runs backwards, as on the original. Hold Ctrl while dragging for
   fine tuning, or click the reading and type `440` or `C#4+20`. **KEYED** sounds only through the keying unit; **STEADY** sounds all the time.
@@ -54,7 +60,7 @@ While recording in the app you hear the source itself; tick **Hear rec** on the 
 In Cubase you hear both, so turn **Monitor** at the foot of the page down to hear only tape.
 
 ## Treatments and jackfield
-Press **TREAT** (or Tab again). Outputs are the upper rows of jacks and inputs the lower ones.
+Press **TREAT**. Outputs are the upper rows of jacks and inputs the lower ones.
 - **Plugging:** drag from one jack to another, or click one and then the other. Click a plugged input to take the cord out.
   Right-click a jack for a list. Point at a jack to pick out its own cords. **CORDS BACK** undoes the last change of cord.
   An output can feed any number of inputs; an input takes one cord, so use the **Mixer** to join sounds.
@@ -82,7 +88,9 @@ heard only through it.
 - **Remote start:** **CUE** winds the machines marked **WITH ALL** to their mark A, and **START ALL** starts them at exactly the same moment.
 - **Master tape:** **REC** records the main output on to a fourth machine, for up to ten minutes. Press **STOP** and it is on the tape shelf.
   (**REC MASTER** at the top is different: it records everything you hear to a WAV file.) Autosave covers a master once it is on the shelf.
-- **Microphones:** opening a microphone's fader mutes the loudspeaker, as it might howl. With headphones on, press **MICS MUTED**.
+  Stop the master tape before saving the project.
+- **Microphones** (app only): opening a microphone's fader mutes the loudspeaker, as it might howl. With headphones on, press **MICS MUTED**.
+- **Tone and dim:** **TONE** sends 1,000 c/s through the main fader. **DIM** (app only) turns the loudspeaker down 20 dB; recordings are not changed.
 - **Meter:** line-up tone reads 4; aim for peaks of 6. Every fader can be tied to a MIDI fader with a right-click.
 
 ## In Cubase
@@ -106,7 +114,7 @@ never change your tapes. Playing in real time with **REC** on does record.
 or press **Tapes** to keep them in the song's own folder. If tapes go missing, **Tapes** can look for them.
 Nothing is deleted from the folder automatically, because older versions of a song may still need it.
 
-Knobs can be automated; cords, switches and **Locked to** cannot. **Save** and **Open** in the plugin exchange projects with the app.
+Knobs and faders can be automated; cords, switches, what is plugged into the console and **Locked to** cannot. **Save** and **Open** in the plugin exchange projects with the app.
 
 ## Tape sound
 The knobs along the top set the character of every machine. Double-click one for its standard setting.
@@ -132,12 +140,13 @@ Cubase's auto save includes the plugin.
 ## Code
 - `dsp/` tape engine, plain C++17, no JUCE: `Pages.h`, `Strip.h` (tape and splicing), `Resample.h` (speed, head losses),
   `Sound.h` (equalisation, saturation, hiss), `Bench.h` (up to three machines on one tape)
+- `dsp/Sources.h` oscillators, keying units, wobbulator, noise and gunfire
 - `dsp/Echo.h` plate, drum and room; the console itself is in `Studio::process`, with `Wiring` working out what feeds what
 - `dsp/Treatments.h` the treatments, and the order to run them in; `dsp/crystal/` the Crystal Palace, copied unchanged from its own project
-- `studio/` three machines, shelf, edits, undo and files, with no interface; shared with the plugin later
+- `studio/` three machines, shelf, edits, undo and files, with no interface; shared by the app and the plugins (`Edits.h` cutting and joining, `TapeStore.h` the plugins' tape files)
 - `studio/Autosave.h` the app's safety copies; they reuse the plugin's tape files named after their contents
 - `host/` the plugin rack, app only
-- `ui/` the bench; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
+- `ui/` the four pages; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
 - `tests/` engine, workflow and interface tests, window snapshots, audio demo
 
 ## Build and test (PowerShell)
@@ -146,13 +155,19 @@ Cubase's auto save includes the plugin.
     & "$bin\cmake.exe" --build build/full --config Release --parallel
     & "$bin\ctest.exe" --test-dir build/full -C Release -j8
 
+Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 46 test groups; add `-R console`, for example,
+to run only those with that word in their name. Both plugins should also pass pluginval at strictness 10; there is a copy in
+`E:\Claude\CrystalPalace\tools\pluginval`.
+
 To check the audio interface, playing only silence and keeping nothing:
 `"Radiophonic Studio.exe" --check-audio C:\full\path\report.txt`
 
 ## Rules for using the engine
 - One control thread loads tapes, takes snapshots and calls `Bench::service()` about every 50 ms.
-- `dsp/Sources.h` holds the sound sources. They advance on a clock counted from `begin()`, so renders do not depend on block size.
+- The sound sources advance on a clock counted from `begin()`, so renders do not depend on block size.
 - Treatments restart whenever the song starts, and rest when nothing is plugged in. `Studio::process` runs them in cord order; only a cord that closes a loop is late, by one 64-sample chunk.
+- New jacks (`Source`) and sockets (`Socket`) also go at the end of their lists, because projects save them as numbers. New features must start
+  "not in use", so that older projects sound the same.
 - New automatable knobs go at the end of the list in `plugin/Processor.h`.
 - The audio thread only calls `process()`, `setPosition()` and `begin()`.
 - In the app, `Rack` runs the plugins and then `Studio`; it holds a slot's lock while its plugin runs.
