@@ -16,7 +16,7 @@ public:
         for (int i = 0; i < jacks; ++i)
         {
             if (i == (int) Source::plugin1 + n) continue;
-            if (i == (int) Source::keying || i == (int) Source::filter1 || i == (int) Source::oscillator1) input.addSeparator();
+            if (i == (int) Source::keying || i == (int) Source::filter1 || i == (int) Source::oscillator1 || i == (int) Source::group1) input.addSeparator();
             input.addItem (i == 0 ? juce::String ("No input") : Studio::jackName ((Source) i, false), i + 1);
         }
         input.setTooltip ("Sound sent into the plugin, for effects");

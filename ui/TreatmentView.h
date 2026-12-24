@@ -19,13 +19,14 @@ public:
         if (! isAllowed (socket, s)) { say ("A machine cannot record its own replay directly: that would howl. Send it through a treatment or the mixer."); return; }
         if (socket >= firstRecord) { studio.decks[(size_t) (socket - firstRecord)].source = (int) s; studio.changedSinceSave = true; }
         else studio.plug (socket, s);
-        if (s != Source::none) say (Studio::jackName (s, studio.inPlugin) + " into " + nameOf (socket) + (studio.treat.isLate (socket) ? ". This cord closes a loop, so its sound arrives " + lateness() + " late." : juce::String()));
+        if (s != Source::none) say (Studio::jackName (s, studio.inPlugin) + " into " + nameOf (socket) + (studio.isLate (socket) ? ". This cord closes a loop, so its sound arrives " + lateness() + " late." : juce::String()));
         repaint();
     }
     static juce::String nameOf (int socket)
     {
         static const char* names[] = { "Filter 1", "Filter 2", "Octave filter", "Response", "Ring mod 1", "Ring mod 1 carrier", "Ring mod 2", "Ring mod 2 carrier", "Shaper", "Limiter" };
         if (socket >= firstRecord) return "Machine " + juce::String (socket - firstRecord + 1) + " record";
+        if (socket >= intoGroup1) return "Group " + juce::String (socket - intoGroup1 + 1) + " return";
         if (socket >= intoMixer) return "Mixer " + juce::String (socket - intoMixer + 1);
         if (socket >= intoPalace) return "Crystal Palace " + juce::String (socket - intoPalace + 1);
         return names[socket];
@@ -56,7 +57,7 @@ public:
         {
             // Pointing at a jack picks its own cords out of the tangle.
             const bool dim = hover != nullptr && ! held.active && (hover->out ? hover->index != (int) s : hover->index != i);
-            drawCord (g, a, inputAt (i), colourOf (s).withMultipliedAlpha (dim ? 0.25f : 1.0f), i < sockets && studio.treat.isLate (i));
+            drawCord (g, a, inputAt (i), colourOf (s).withMultipliedAlpha (dim ? 0.25f : 1.0f), i < sockets && studio.isLate (i));
         }
         for (auto& h : holes)                              // over the cords, to stay readable
         {
@@ -70,14 +71,16 @@ public:
     void resized() override
     {
         holes.clear(); rows.clear(); hover = nullptr;
-        auto r = getLocalBounds().reduced (6, 5); const int gap = juce::jmax (4, r.getHeight() / 9), h = (r.getHeight() - gap) / 4;
-        ring = juce::jlimit (5.0f, 8.0f, (float) h * 0.13f);
-        std::vector<int> sound, treated, single, in, record, palace;
+        auto r = getLocalBounds().reduced (6, 5); const int gap = juce::jmax (4, r.getHeight() / 9), h = (r.getHeight() - gap) / 5;
+        ring = juce::jlimit (5.0f, 8.0f, (float) h * 0.15f);
+        std::vector<int> sound, treated, single, in, record, palace, desk, back;
         for (int i = (int) Source::input1; i <= (int) Source::allSources; ++i) if (! (studio.inPlugin && i >= (int) Source::plugin1 && i <= (int) Source::plugin3)) sound.push_back (i);
         for (int i = (int) Source::filter1; i <= (int) Source::mixer; ++i) treated.push_back (i);
         for (int i = (int) Source::oscillator1; i <= (int) Source::oscillator12; ++i) single.push_back (i);
         for (int i = 0; i < intoPalace; ++i) in.push_back (i);
-        for (int i = intoMixer; i < sockets; ++i) in.push_back (i);
+        for (int i = intoMixer; i < intoGroup1; ++i) in.push_back (i);
+        for (int i = intoGroup1; i < sockets; ++i) back.push_back (i);
+        for (int i = (int) Source::group1; i <= (int) Source::console; ++i) desk.push_back (i);
         for (int i = firstRecord; i < ends; ++i) record.push_back (i);
         for (int i = intoPalace; i < intoMixer; ++i) palace.push_back (i);
         const auto line = [this] (juce::Rectangle<int> a, juce::String name, bool out, const std::vector<int>& what)
@@ -90,9 +93,10 @@ public:
             }
         };
         line (r.removeFromTop (h), "SOUNDS OUT", true, sound);
-        auto b = r.removeFromTop (h); line (b.removeFromLeft (b.getWidth() * 10 / 22), "TREATMENTS OUT", true, treated); line (b, "OSCILLATORS OUT, ONE BY ONE", true, single);
+        auto b = r.removeFromTop (h); line (b.removeFromLeft (b.getWidth() * 10 / 16), "TREATMENTS OUT", true, treated); line (b, "CONSOLE OUT", true, desk);
+        line (r.removeFromTop (h), "OSCILLATORS OUT, ONE BY ONE", true, single);
         r.removeFromTop (gap);
-        auto c = r.removeFromTop (h); line (c.removeFromLeft (c.getWidth() * 14 / 17), "INTO TREATMENTS", false, in); line (c, "INTO TAPE", false, record);
+        auto c = r.removeFromTop (h); const int each = c.getWidth() / 20; line (c.removeFromLeft (each * 14), "INTO TREATMENTS", false, in); line (c.removeFromLeft (each * 3), "BACK INTO GROUPS", false, back); line (c, "INTO TAPE", false, record);
         line (r, "INTO THE CRYSTAL PALACE  (an empty one carries on the sound before it)", false, palace);
     }
 
@@ -120,9 +124,9 @@ public:
     {
         const auto* h = holeAt (getMouseXYRelative().toFloat());
         if (h == nullptr) return {};
-        if (h->out) return Studio::jackName ((Source) h->index, studio.inPlugin) + (h->index >= (int) Source::oscillator1 ? ", at half level. Sounds here even when it is only keyed." : ".") + " Drag to an input below, or click both ends.";
+        if (h->out) return Studio::jackName ((Source) h->index, studio.inPlugin) + (h->index >= (int) Source::oscillator1 && h->index <= (int) Source::oscillator12 ? ", at half level. Sounds here even when it is only keyed." : ".") + " Drag to an input below, or click both ends.";
         const auto s = at (h->index);
-        return nameOf (h->index) + ": " + (s == Source::none ? juce::String ("nothing plugged in") : Studio::jackName (s, studio.inPlugin)) + (h->index < sockets && studio.treat.isLate (h->index) ? ". Closes a loop: " + lateness() + " late." : ". ") + " Right-click for a list.";
+        return nameOf (h->index) + ": " + (s == Source::none ? juce::String ("nothing plugged in") : Studio::jackName (s, studio.inPlugin)) + (h->index < sockets && studio.isLate (h->index) ? ". Closes a loop: " + lateness() + " late." : ". ") + (h->index >= intoGroup1 && h->index < sockets ? " Empty, the group goes straight to its fader; plugged, the fader gets this instead." : "") + " Right-click for a list.";
     }
 
 private:
@@ -134,9 +138,10 @@ private:
     void say (const juce::String& t) { if (onMessage) onMessage (t); }
     juce::String labelOf (bool out, int i) const
     {
-        if (out) return i >= (int) Source::oscillator1 ? juce::String (i - (int) Source::oscillator1 + 1) : Studio::jackName ((Source) i, studio.inPlugin);
+        if (out) return i >= (int) Source::oscillator1 && i <= (int) Source::oscillator12 ? juce::String (i - (int) Source::oscillator1 + 1) : Studio::jackName ((Source) i, studio.inPlugin);
         if (i >= firstRecord) return "Rec " + juce::String (i - firstRecord + 1);
         if (i >= intoPalace && i < intoMixer) return juce::String (i - intoPalace + 1);
+        if (i >= intoGroup1) return "Group " + juce::String (i - intoGroup1 + 1);
         return i == intoCarrier1 ? "Carrier 1" : i == intoCarrier2 ? "Carrier 2" : i == intoBands ? "Octave filter" : nameOf (i);
     }
     static juce::Colour colourOf (Source s)

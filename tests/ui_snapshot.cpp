@@ -59,6 +59,15 @@ public:
         }
         for (int size = 0; size < 3; ++size)
         {
+            const bool plugin = size == 2; Studio p (plugin); MidiMap k (p); Rack q (p); q.prepare (48000, 480); MainView v (p, k, plugin ? nullptr : &q); v.setSize (size ? 1120 : 1320, size ? 760 : 860); v.showPage (MainView::consolePage);
+            if (size != 1) p.normalPlugging(); p.bench.wobOn = 1; p.bench.wobLevel = 0.35f; if (size == 0) { p.desk.echo[15] = 5; p.desk.chain[15] = 1; p.desk.fader[9] = 0.3f; p.desk.fader[11] = 0.7f; p.desk.group1To = 1; }
+            juce::String why; p.startMasterTape (why); std::vector<float> l (480), r (480); float* op[] = { l.data(), r.data() }; for (int i = 0; i < 300; ++i) { if (i == 200) p.remoteStart (1); q.process (nullptr, 0, op, 2, 480); }
+            v.refreshNow(); const char* names[] = { "12 console.png", "13 console small.png", "14 console plugin.png" };
+            const auto f = dir.getChildFile (names[size]); f.deleteFile(); juce::FileOutputStream out (f);
+            juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
+        }
+        for (int size = 0; size < 3; ++size)
+        {
             const bool plugin = size == 2; Studio p (plugin); MidiMap k (p); Rack q (p); q.prepare (48000, 480); MainView v (p, k, plugin ? nullptr : &q); v.setSize (size ? 1120 : 1320, size ? 760 : 860); v.showPage (MainView::treatmentPage);
             p.patch (size == 1 ? Studio::tapeLoop : size ? Studio::dalek : Studio::bankThroughPalace);
             if (size == 0) { p.plug (intoRing1, Source::input1); p.plug (intoCarrier1, Source::wobbulator); p.plug (intoFilter1, Source::ring1); p.plug (intoMixer, Source::filter1); p.plug (intoMixer + 1, Source::response); p.plug (intoResponse, Source::mixer); p.decks[0].source = (int) Source::palace; p.decks[1].source = (int) Source::mixer; }

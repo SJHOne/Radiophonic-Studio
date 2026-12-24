@@ -166,6 +166,107 @@ void TreatmentControls::reset()
     monitor = 0.8f; untreated = 0; hearInputs = 0;
 }
 
+// Console -----------------------------------------------------------------------------------------
+
+echo::Settings ConsoleControls::settings() const
+{
+    echo::Settings s;
+    for (size_t i = 0; i < 2; ++i) s.device[i] = juce::jlimit (0, 2, juce::roundToInt (echoDevice[i].load()));
+    s.plateSeconds = plateTime; s.plateBass = plateBass; s.drumSeconds = drumTime; s.drumRepeats = drumRepeats; s.roomSeconds = roomTime; s.roomDistance = roomDistance;
+    return s;
+}
+void ConsoleControls::reset()
+{
+    for (auto* a : { &source, &fader, &echo, &chain, &route }) for (auto& x : *a) x = 0;
+    for (auto& g : group) g = unity;
+    for (auto& e : echoReturn) e = unity;
+    echoDevice[0] = echo::plate; echoDevice[1] = echo::drum; group1To = 0; main = unity; tone = 0; dim = 0;
+    const echo::Settings s; plateTime = (float) s.plateSeconds; plateBass = (float) s.plateBass; drumTime = (float) s.drumSeconds; drumRepeats = (float) s.drumRepeats; roomTime = (float) s.roomSeconds; roomDistance = (float) s.roomDistance;
+}
+
+Wiring::Wiring (const TreatmentControls& treat, const ConsoleControls& desk)
+{
+    const auto feed = [this] (Source s, int node) { used |= uint64_t (1) << (int) s; if (const int from = nodeOf (s); from >= 0) into[(size_t) node] |= 1u << from; };
+    for (int k = 0; k < sockets; ++k)
+    {
+        const auto c = cords[(size_t) k] = treat.plugged (k); const int unit = TreatmentControls::unitOf (k);
+        if (c != Source::none) feed (c, unit >= 0 ? unit : firstGroup + k - intoGroup1);
+    }
+    group1Goes = desk.group1Goes();
+    for (int c = 0; c < ConsoleControls::channels; ++c)
+    {
+        const auto i = (size_t) c; channel[i] = desk.plugged (c); group[i] = desk.groupOf (c); chain[i] = desk.chainOf (c); step[i] = desk.echoStep (c);
+        if (channel[i] == Source::none) continue;
+        feed (channel[i], group[i] >= 0 ? firstBus + group[i] : (int) mainOut);
+        if (step[i] > 0) feed (channel[i], firstEcho + chain[i]);
+    }
+    for (int g = 0; g < 3; ++g)
+    {
+        if (cords[(size_t) (intoGroup1 + g)] == Source::none) into[(size_t) (firstGroup + g)] |= 1u << (firstBus + g);
+        into[(size_t) (g == 0 && group1Goes > 0 ? firstBus + group1Goes : (int) mainOut)] |= 1u << (firstGroup + g);
+    }
+    into[mainOut] |= 3u << firstEcho;
+    used &= ~uint64_t (1);
+    order = treatments::OrderOf<nodes> (into);
+}
+
+std::vector<std::atomic<float>*> Studio::pluggingControls()
+{
+    std::vector<std::atomic<float>*> all;
+    for (auto* a : { &desk.source, &desk.fader, &desk.route }) for (auto& x : *a) all.push_back (&x);
+    for (int g = 0; g < 3; ++g) all.push_back (&treat.cord[(size_t) (intoGroup1 + g)]);
+    for (int f = 0; f < 2; ++f) all.push_back (&treat.cord[(size_t) (intoFilter1 + f)]);
+    return all;
+}
+void Studio::swapConsole()
+{
+    std::vector<float> present; const auto all = pluggingControls(); for (auto* x : all) present.push_back (*x);
+    if (consoleBefore.size() == present.size()) for (size_t i = 0; i < all.size(); ++i) *all[i] = consoleBefore[i];
+    consoleBefore = present; changedSinceSave = true;
+}
+void Studio::unplugConsole()
+{
+    consoleBefore.clear(); for (auto* x : pluggingControls()) consoleBefore.push_back (*x);
+    for (auto& x : desk.source) x = 0;
+    changedSinceSave = true;
+}
+void Studio::normalPlugging()
+{
+    unplugConsole();
+    const auto put = [this] (int channel, Source s, bool open, int route) { const auto i = (size_t) channel - 1; desk.source[i] = (float) s; desk.fader[i] = open ? ConsoleControls::unity : 0.0f; desk.route[i] = (float) route; };
+    // One to eight wait for the eight-track. Microphones start closed.
+    for (int m = 0; m < 3; ++m) put (9 + m, (Source) ((int) Source::machine1 + m), true, 0);
+    if (inPlugin) put (12, Source::inputs, true, 0); else { put (12, Source::input1, false, 0); put (13, Source::input2, false, 0); }
+    put (14, Source::keying, true, 1); put (15, Source::oscillators, true, 1); put (16, Source::wobbulator, true, 1); put (17, Source::noise, true, 1); put (18, Source::gunfire, true, 1);
+    if (! inPlugin) put (19, Source::plugin1, true, 1);
+    // Groups 2 and 3 normally ran through filters. Ours start out of circuit, and are left alone if they are in use.
+    for (int g = 1; g < 3; ++g)
+    {
+        const auto filter = (Source) ((int) Source::filter1 + g - 1); auto& in = treat.cord[(size_t) (intoFilter1 + g - 1)]; auto& back = treat.cord[(size_t) (intoGroup1 + g)];
+        if (in == 0 && back == 0 && ! Wiring (treat, desk).isUsed (filter)) { in = (float) ((int) Source::group1 + g); back = (float) filter; }
+    }
+}
+
+void Studio::remoteStop (int which) { for (size_t m = 0; m < 3; ++m) if ((which >> m) & 1) { auto& d = decks[laced ? 0 : m]; d.record = false; d.transport = (int) Transport::stop; } }
+void Studio::cue (int which)
+{
+    for (size_t m = 0; m < 3; ++m)
+    {
+        auto& d = decks[m];
+        if (((which >> m) & 1) == 0 || d.record || d.busy || (laced && m > 0)) continue;
+        d.transport = (int) Transport::stop; d.goTo = juce::jmin (d.markA, d.markB);
+    }
+}
+
+bool Studio::startMasterTape (juce::String& why)
+{
+    if (masterState != idle) { why = "The last master tape is still being taken off the machine."; return false; }
+    if (! masterBench->load (Strip::blank (masterInches))) { why = "The master machine is still being laced up."; return false; }
+    masterUnwanted = false; masterSeconds = 0; masterState = wanted;
+    return true;
+}
+void Studio::stopMasterTape() { for (int s : { (int) wanted, (int) running }) masterState.compare_exchange_strong (s, stopping); }
+
 juce::String Studio::jackName (Source s, bool plugin)
 {
     static const char* names[] = { "Nothing", "Input 1", "Input 2", "Machine 1", "Machine 2", "Machine 3", "Plugin 1", "Plugin 2", "Plugin 3", "Inputs 1+2", "Keying unit", "Oscillators", "Wobbulator",
@@ -173,6 +274,9 @@ juce::String Studio::jackName (Source s, bool plugin)
     if (plugin && s == Source::input1) return "Track left";
     if (plugin && s == Source::input2) return "Track right";
     if (plugin && s == Source::inputs) return "Track";
+    if (s >= Source::group1 && s <= Source::group3) return "Group " + juce::String ((int) s - (int) Source::group1 + 1);
+    if (s == Source::echo1 || s == Source::echo2) return s == Source::echo1 ? "Echo 1" : "Echo 2";
+    if (s == Source::console) return "Console";
     if (s >= Source::oscillator1) return "Osc " + juce::String ((int) s - (int) Source::oscillator1 + 1);
     return names[(size_t) s];
 }
@@ -297,6 +401,28 @@ Studio::Studio (bool plugin) : inPlugin (plugin)
     controls["treat.untreated"] = { &treat.untreated, 0, 1, "Untreated sound" };
     controls["treat.hearInputs"] = { &treat.hearInputs, 0, 1, "Hear treated inputs" };
     for (int i = 0; i < sockets; ++i) controls["cord" + juce::String (i + 1)] = { &treat.cord[(size_t) i], 0, (float) (jacks - 1), "Cord " + juce::String (i + 1) };
+    // Console.
+    const auto faderText = [] (float v) { return v <= 0.002f ? juce::String ("off") : juce::String (ConsoleControls::decibels (v), 1) + " dB"; };
+    for (int c = 0; c < ConsoleControls::channels; ++c)
+    {
+        const auto i = (size_t) c; const auto id = "channel" + juce::String (c + 1) + ".", name = "Channel " + juce::String (c + 1) + " ";
+        controls[id + "source"] = { &desk.source[i], 0, (float) (jacks - 1), name + "source" };
+        controls[id + "fader"] = { &desk.fader[i], 0, 1, name + "fader", {}, {}, faderText };
+        controls[id + "echo"] = { &desk.echo[i], 0, 9, name + "echo mixture", {}, {}, fixed (0, "") };
+        controls[id + "chain"] = { &desk.chain[i], 0, 1, name + "echo chain" };
+        controls[id + "route"] = { &desk.route[i], 0, c < ConsoleControls::high ? 1.0f : 2.0f, name + "group" };
+    }
+    for (int g = 0; g < 3; ++g) controls["group" + juce::String (g + 1) + ".fader"] = { &desk.group[(size_t) g], 0, 1, "Group " + juce::String (g + 1) + " fader", {}, {}, faderText };
+    for (int e = 0; e < 2; ++e)
+    {
+        controls["echo" + juce::String (e + 1) + ".fader"] = { &desk.echoReturn[(size_t) e], 0, 1, "Echo " + juce::String (e + 1) + " fader", {}, {}, faderText };
+        controls["echo" + juce::String (e + 1) + ".device"] = { &desk.echoDevice[(size_t) e], 0, 2, "Echo " + juce::String (e + 1) + " device" };
+    }
+    controls["group1.to"] = { &desk.group1To, 0, 2, "Group 1 goes to" }; controls["main.fader"] = { &desk.main, 0, 1, "Main fader", {}, {}, faderText };
+    controls["desk.tone"] = { &desk.tone, 0, 1, "Line-up tone" }; controls["desk.dim"] = { &desk.dim, 0, 1, "Loudspeaker dim" };
+    controls["plate.time"] = { &desk.plateTime, 1, 5, "Plate reverberation time", {}, {}, fixed (1, " s") }; controls["plate.bass"] = { &desk.plateBass, 20, 500, "Plate bass cut", {}, {}, fixed (0, " c/s") };
+    controls["drum.time"] = { &desk.drumTime, 0.06f, 0.6f, "Drum time to the last head", {}, {}, [] (float v) { return juce::String (juce::roundToInt (1000 * v)) + " ms"; } }; controls["drum.repeats"] = { &desk.drumRepeats, 0, 1.1f, "Drum repeats" };
+    controls["room.time"] = { &desk.roomTime, 0.4f, 4, "Echo room reverberation time", {}, {}, fixed (1, " s") }; controls["room.distance"] = { &desk.roomDistance, 0, 1, "Echo room microphone distance" };
     writerThread.startThread();
     reset();
 }
@@ -310,7 +436,8 @@ void Studio::reset()
     for (auto& l : rackLevel) l = 0.8f;
     if (onReset) onReset();
     releaseKeys (true);
-    bench.reset(); treat.reset(); cordsBefore.clear();
+    bench.reset(); treat.reset(); cordsBefore.clear(); desk.reset(); consoleBefore.clear(); starting = 0;
+    if (masterState != idle) { masterUnwanted = true; stopMasterTape(); }
     { size_t i = 0; for (double hz : scale (equal, bench.unitNow())) bench.oscillator[i++].tune (hz); }
     tuningBefore.clear();
     for (int i = 0; i < 3; ++i)
@@ -341,7 +468,8 @@ void Studio::prepare (double sampleRate)
         d.bench->setPosition (at + headGap);
     }
     instruments.prepare (sampleRate);
-    units.prepare (sampleRate);
+    units.prepare (sampleRate); echoes.prepare (sampleRate); deskSnap = true; tonePhase = 0;
+    masterBench->prepare (sampleRate); for (int m : { (int) wanted, (int) running, (int) stopping }) masterState.compare_exchange_strong (m, stopped);      // what is on it is kept
     for (auto& t : treatedBefore) t.fill (0);
     for (auto& h : heard) h.fill (0);
     for (auto& p : passed) p.fill (0);
@@ -353,7 +481,7 @@ void Studio::prepare (double sampleRate)
 void Studio::startSounds (double seconds)
 {
     instruments.begin (seconds);
-    units.begin();
+    units.begin(); echoes.begin(); deskSnap = true; tonePhase = 0;
     for (auto& t : treatedBefore) t.fill (0);
 }
 
@@ -521,38 +649,59 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
     auto sounds = bench.settings();
     auto treating = treat.settings();
 
-    // Follow the cords once a block: which jacks are in use, and in what order the treatments run.
-    std::array<Source, sockets> cords;
-    std::array<unsigned, treatments::units> into {};
-    uint64_t used = 0;                                     // plugged into a treatment, as bits
-    for (int k = 0; k < sockets; ++k)
+    if (const int go = starting.exchange (0); go != 0 && ! isRendering)
+        for (int m = 0; m < 3; ++m) if ((go >> m) & 1 && (m == 0 || ! isLaced)) decks[(size_t) m].transport = (int) Transport::play;
+
+    // Follow the cords and the console's switches once a block: which jacks are in use, and in what order things run.
+    using W = Wiring; constexpr int channels = ConsoleControls::channels;
+    const W wiring (treat, desk);
+    const auto& order = wiring.order; const auto& cords = wiring.cords;
+    uint64_t heardElsewhere = wiring.used | rackUses;
+    for (auto& d : decks) heardElsewhere |= uint64_t (1) << d.source.load();
+    sounds.tapped = (unsigned) (heardElsewhere >> (int) Source::oscillator1) & 0xfffu;
+    const auto isUsed = [&] (Source x) { return wiring.isUsed (x); };
+
+    // Faders. An echo follows its channel's group fader too, so that fading a group out takes its echo with it.
+    const auto echoSettings = desk.settings();
+    std::array<float, 3> groupTarget; for (size_t g = 0; g < 3; ++g) groupTarget[g] = ConsoleControls::gain (desk.group[g]);
+    std::array<float, channels> directTarget {}, echoTarget {};
+    for (size_t c = 0; c < (size_t) channels; ++c)
     {
-        const auto c = cords[(size_t) k] = treat.plugged (k);
-        if (c == Source::none) continue;
-        used |= uint64_t (1) << (int) c;
-        if (isTreatment (c)) into[(size_t) TreatmentControls::unitOf (k)] |= 1u << ((int) c - (int) Source::filter1);
+        if (wiring.channel[c] == Source::none) continue;
+        const float g = ConsoleControls::gain (desk.fader[c]); const auto [dryPart, echoPart] = ConsoleControls::mixture (wiring.step[c]); const int group = wiring.group[c];
+        directTarget[c] = g * dryPart; echoTarget[c] = g * echoPart * (group >= 0 ? groupTarget[(size_t) group] : 1.0f) * (group == 0 && wiring.group1Goes > 0 ? groupTarget[(size_t) wiring.group1Goes] : 1.0f);
     }
-    const treatments::Order order (into);
-    uint64_t wanted = used | rackUses;
-    for (auto& d : decks) wanted |= uint64_t (1) << d.source.load();
-    sounds.tapped = (unsigned) (wanted >> (int) Source::oscillator1) & 0xfffu;
-    // A treatment that feeds another is not heard as well, unless its cord only closes a loop. Treated microphones are
-    // kept off the loudspeakers in the app until asked for.
-    std::array<bool, treatments::units> passedOn {}, microphone {};
-    for (int u : order.sequence)
-        for (int k = 0; k < sockets; ++k)
+    const float mainTarget = ConsoleControls::gain (desk.main), toneTarget = desk.tone >= 0.5f ? 0.398f : 0.0f;       // tone at 4 on the meter
+    const std::array<float, 2> returnTarget { ConsoleControls::gain (desk.echoReturn[0]), ConsoleControls::gain (desk.echoReturn[1]) };
+
+    // What feeds something else is not heard as well, unless its cord only closes a loop. Microphones are kept off the
+    // loudspeakers in the app until asked for, wherever they have been.
+    std::array<bool, W::nodes> passedOn {}, microphone {}; std::array<bool, 3> micOnTape {};
+    for (int to = 0; to < W::nodes; ++to) for (int from = 0; from < W::nodes; ++from) if (((wiring.into[(size_t) to] >> from) & 1) && ! order.isLate (from, to)) passedOn[(size_t) from] = true;
+    const auto carries = [&] (Source x)
+    {
+        if (x == Source::input1 || x == Source::input2 || x == Source::inputs) return true;
+        if (x >= Source::machine1 && x <= Source::machine3) return micOnTape[(size_t) x - (size_t) Source::machine1];
+        const int node = W::nodeOf (x); return node >= 0 && microphone[(size_t) node];
+    };
+    for (int pass = 0; pass < 3; ++pass)                   // enough to follow it round through tape and back
+    {
+        for (int u : order.sequence)
         {
-            if (TreatmentControls::unitOf (k) != u) continue;
-            const auto c = cords[(size_t) k];
-            if (c == Source::input1 || c == Source::input2 || c == Source::inputs) microphone[(size_t) u] = true;
-            if (! isTreatment (c)) continue;
-            const int from = (int) c - (int) Source::filter1;
-            microphone[(size_t) u] = microphone[(size_t) u] || microphone[(size_t) from];
-            if (! order.isLate (from, u)) passedOn[(size_t) from] = true;
+            bool m = false; const auto i = (size_t) u;
+            for (int k = 0; k < sockets; ++k) if (u == (k >= intoGroup1 ? W::firstGroup + k - intoGroup1 : TreatmentControls::unitOf (k))) m = m || carries (cords[(size_t) k]);
+            for (size_t c = 0; c < (size_t) channels && u >= W::firstBus; ++c)
+                if ((directTarget[c] > 0 && u == (wiring.group[c] >= 0 ? W::firstBus + wiring.group[c] : (int) W::mainOut)) || (echoTarget[c] > 0 && u == W::firstEcho + wiring.chain[c])) m = m || carries (wiring.channel[c]);
+            for (int from = W::firstBus; from < W::mainOut; ++from) if (u >= W::firstBus && ((wiring.into[i] >> from) & 1) && (from < W::firstGroup || from >= W::firstEcho || groupTarget[(size_t) (from - W::firstGroup)] > 0)) m = m || microphone[(size_t) from];
+            microphone[i] = m;
         }
-    const auto isUsed = [&] (Source x) { return ((used >> (int) x) & 1) != 0; };
+        for (size_t m = 0; m < 3; ++m) micOnTape[m] = decks[m].record && ! decks[m].hearInput && carries ((Source) decks[m].source.load());
+    }
     const float untreated = treat.untreated;
-    const bool trackTreated = isUsed (Source::input1) || isUsed (Source::input2) || isUsed (Source::inputs);
+    const bool trackTreated = isUsed (Source::input1) || isUsed (Source::input2) || isUsed (Source::inputs), mayHowl = ! inPlugin && treat.hearInputs < 0.5f;
+    const bool muted = mayHowl && microphone[W::mainOut];
+    speakerMuted = muted;
+    std::array<float, channels> channelPeak {}; float deskPeak = 0;
 
     for (int start = 0, n = 0; start < numSamples; start += n)
     {
@@ -575,7 +724,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
         for (auto& x : made) for (int i = 0; i < n; ++i) together[(size_t) i] += x[(size_t) i];
 
         // The jackfield. Other machines arrive one chunk late (about 1 ms), as do treatments whose cord closes a loop.
-        std::array<std::array<float, chunk>, 3> machine; std::array<std::array<float, chunk>, treatments::units> earlier; std::array<float, chunk> both {};
+        std::array<std::array<float, chunk>, 3> machine; std::array<std::array<float, chunk>, W::nodes> earlier; std::array<float, chunk> both {};
         for (int i = 0; i < n; ++i)
         {
             const auto then = (size_t) (now + i + 3 * chunk) % passed[0].size();
@@ -601,18 +750,52 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             if (x <= Source::machine3) return machine[at (Source::machine1)].data();
             if (x <= Source::plugin3) { const auto* p = rackAudio[at (Source::plugin1)]; return p != nullptr ? p + start : nullptr; }
             if (x < Source::allSources) return made[at (Source::keying)].data();
-            if (x <= Source::mixer) { const auto u = at (Source::filter1); return intoUnit >= 0 && order.isLate ((int) u, intoUnit) ? earlier[u].data() : treated[u].data(); }
+            if (const int u = W::nodeOf (x); u >= 0) return intoUnit >= 0 && order.isLate (u, intoUnit) ? earlier[(size_t) u].data() : treated[(size_t) u].data();
             return single[at (Source::oscillator1)].data();
         };
         treating.transport = beat; treating.transport.ppq += start * beat.bpm / (60 * rate);
         for (int u : order.sequence)
         {
+            auto& result = treated[(size_t) u];
+            if (u >= treatments::units)
+            {
+                // The console. Every fader glides, so that none can click.
+                std::array<float, chunk> sum {};
+                const auto add = [&] (const float* from, float& gain, float target, float* peak = nullptr)
+                {
+                    if (deskSnap) gain = target;
+                    if (from == nullptr || (gain == 0 && target == 0)) { gain = target; return; }
+                    for (int i = 0; i < n; ++i) { gain += fade * (target - gain); if (std::abs (target - gain) < 1e-6f) gain = target; const float x = gain * from[i]; sum[(size_t) i] += x; if (peak != nullptr) *peak = juce::jmax (*peak, std::abs (x)); }
+                };
+                const auto node = [&] (int from) { return order.isLate (from, u) ? earlier[(size_t) from].data() : treated[(size_t) from].data(); };
+                float one = 1;
+                for (size_t c = 0; c < (size_t) channels; ++c)
+                {
+                    if (u == (wiring.group[c] >= 0 ? W::firstBus + wiring.group[c] : (int) W::mainOut)) add (jack (wiring.channel[c], u), directGain[c], directTarget[c], &channelPeak[c]);
+                    if (u == W::firstEcho + wiring.chain[c]) add (jack (wiring.channel[c], u), echoGain[c], echoTarget[c], &channelPeak[c]);
+                }
+                if (u < W::firstGroup) { if (wiring.group1Goes > 0 && u == W::firstBus + wiring.group1Goes) add (node (W::firstGroup), one, 1); }
+                else if (u < W::firstEcho) { const auto g = (size_t) (u - W::firstGroup); const auto back = cords[(size_t) intoGroup1 + g]; add (back == Source::none ? node (W::firstBus + (int) g) : jack (back, u), groupGain[g], groupTarget[g]); }
+                else if (u < W::mainOut) { echoes.run (u - W::firstEcho, echoSettings, sum.data(), result.data(), n); continue; }
+                else
+                {
+                    for (int g = wiring.group1Goes > 0 ? 1 : 0; g < 3; ++g) add (node (W::firstGroup + g), one, 1);
+                    for (int e = 0; e < 2; ++e) add (node (W::firstEcho + e), returnGain[(size_t) e], returnTarget[(size_t) e]);
+                    if (toneTarget > 0) for (int i = 0; i < n; ++i) { tonePhase += 1000 / rate; tonePhase -= std::floor (tonePhase); sum[(size_t) i] += toneTarget * (float) std::sin (2 * tape::pi * tonePhase); }
+                    const auto before = sum; sum.fill (0); add (before.data(), mainGain, mainTarget);
+                    for (int i = 0; i < n; ++i) deskPeak = juce::jmax (deskPeak, std::abs (sum[(size_t) i]));
+                }
+                for (int i = 0; i < n; ++i) result[(size_t) i] = overload (sum[(size_t) i], 4.0f);
+                continue;
+            }
             std::array<const float*, 16> ends {};
             size_t e = 0;
             for (int k = 0; k < sockets; ++k) if (TreatmentControls::unitOf (k) == u) ends[e++] = jack (cords[(size_t) k], u);
             units.run (u, treating, ends.data(), treated[(size_t) u].data(), n);
         }
         for (size_t u = 0; u < treated.size(); ++u) for (int i = 0; i < n; ++i) treatedBefore[u][(size_t) (now + i) % treatedBefore[u].size()] = treated[u][(size_t) i];
+        deskSnap = false;
+        runMasterTape (n);
         for (int j = (int) Source::keying; j < jacks; ++j) if (jackOut[(size_t) j] != nullptr) if (const auto* p = jack ((Source) j, -1)) std::copy_n (p, n, jackOut[(size_t) j] + start);
 
         // What each record amplifier is plugged into.
@@ -672,10 +855,11 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
         }
         const auto dryTarget = [&] (Source x) { return isUsed (x) || (x >= Source::keying && x <= Source::gunfire && isUsed (Source::allSources)) ? untreated : 1.0f; };
         std::array<float, treatments::units> unitTarget {};
-        for (size_t u = 0; u < unitTarget.size(); ++u) unitTarget[u] = passedOn[u] || (microphone[u] && ! inPlugin && treat.hearInputs < 0.5f) ? 0.0f : treat.monitor.load();
+        for (size_t u = 0; u < unitTarget.size(); ++u) unitTarget[u] = passedOn[u] || (microphone[u] && mayHowl) ? 0.0f : treat.monitor.load();
+        const float deskTarget = passedOn[W::mainOut] || muted ? 0.0f : 1.0f, dimTarget = desk.dim >= 0.5f && ! inPlugin ? 0.1f : 1.0f;
         if (snap)
         {
-            hearing = target; masterNow = master; directNow = direct; sourcesHearing = bench.monitor; unitHearing = unitTarget;
+            hearing = target; masterNow = master; directNow = direct; sourcesHearing = bench.monitor; unitHearing = unitTarget; deskHearing = deskTarget; dimNow = dimTarget;
             for (int j = 0; j < jacks; ++j) dryHearing[(size_t) j] = dryTarget ((Source) j);
             dryHearing[(size_t) Source::inputs] = trackTreated ? untreated : 1.0f;
             snap = false;
@@ -698,7 +882,8 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
                 auto& h = dryHearing[(size_t) j]; h += fade * (dryTarget ((Source) j) - h);
                 sum += sourcesHearing * h * made[(size_t) (j - (int) Source::keying)][(size_t) i];
             }
-            for (size_t u = 0; u < treated.size(); ++u) { unitHearing[u] += fade * (unitTarget[u] - unitHearing[u]); sum += unitHearing[u] * treated[u][(size_t) i]; }
+            deskHearing += fade * (deskTarget - deskHearing); sum += deskHearing * treated[W::mainOut][(size_t) i];
+            for (size_t u = 0; u < unitHearing.size(); ++u) { unitHearing[u] += fade * (unitTarget[u] - unitHearing[u]); sum += unitHearing[u] * treated[u][(size_t) i]; }
             sourcePeak = juce::jmax (sourcePeak, std::abs (together[(size_t) i]));
             for (size_t k = 0; k < 3; ++k)
             {
@@ -719,26 +904,44 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             auto& h = dryHearing[(size_t) Source::inputs]; h += fade * ((trackTreated ? untreated : 1.0f) - h);
             for (auto& x : dry) x[(size_t) i] *= directNow * h;
         }
+        std::array<float, chunk> speaker; for (int i = 0; i < n; ++i) { dimNow += fade * (dimTarget - dimNow); if (std::abs (dimTarget - dimNow) < 1e-6f) dimNow = dimTarget; speaker[(size_t) i] = mix[(size_t) i] * dimNow; }      // recordings are not dimmed
         for (int c = 0; c < numOut; ++c)
             if (out[c] != nullptr)
-                for (int i = 0; i < n; ++i) out[c][start + i] = mix[(size_t) i] + (inPlugin && c < 2 ? dry[(size_t) c][(size_t) i] : 0.0f);
+                for (int i = 0; i < n; ++i) out[c][start + i] = speaker[(size_t) i] + (inPlugin && c < 2 ? dry[(size_t) c][(size_t) i] : 0.0f);
 
         const juce::SpinLock::ScopedTryLockType lock (masterLock);
         if (lock.isLocked() && activeWriter != nullptr)
         {
-            const float* channels[] = { mix.data() };
-            activeWriter->write (channels, n);
+            const float* only[] = { mix.data() };
+            activeWriter->write (only, n);
         }
     }
 
     const auto hold = [&] (std::atomic<float>& meter, float peak)
     { meter = juce::jmax (peak, meter.load() * std::exp (-(float) numSamples / (0.35f * (float) rate))); };
     for (size_t m = 0; m < 3; ++m) { hold (decks[m].inputMeter, inPeak[m]); hold (decks[m].outputMeter, outPeak[m]); hold (rackMeter[m], rackPeak[m]); }
+    for (size_t c = 0; c < (size_t) channels; ++c) hold (channelMeter[c], channelPeak[c]);
+    hold (deskMeter, deskPeak);
     hold (masterMeter, masterPeak); hold (sourceMeter, sourcePeak);
     int lit = 0;
     for (int c = 0; c < sources::circuits; ++c) if (instruments.sounding (c)) lit |= 1 << c;
     soundingNow = lit;
     palaceAngle = units.palaceAngle(); palaceSpeed = units.palaceSpeed();
+}
+
+/** The fourth machine: always records the console, at 15 ips. */
+void Studio::runMasterTape (int n)
+{
+    int state = masterState;
+    if (state == idle || isRendering) return;
+    auto& b = *masterBench; auto s = soundSettings();
+    if (state == wanted) { b.begin (0, 15, 0); if (! masterState.compare_exchange_strong (state, running)) return; state = running; }
+    s.machine[0].record = state == running; s.drive = state == running || state == stopping ? Drive::play : Drive::stop;
+    const float* in[] = { treated[Wiring::mainOut].data(), nullptr, nullptr }; float* out[] = { nullptr, nullptr, nullptr };
+    b.process (in, out, n, s);
+    if (state == running) masterSeconds = b.positionInches() / 15;
+    if (state == running && b.positionInches() > masterInches - 15) masterState.compare_exchange_strong (state, stopping);
+    if (state == stopping && ! b.recording()) masterState.compare_exchange_strong (state, stopped);
 }
 
 // Message thread ----------------------------------------------------------------------------------
@@ -757,6 +960,19 @@ void Studio::put (Deck& d, const Strip& s)
 
 void Studio::tick()
 {
+    if (masterState != idle) masterBench->service();
+    if (masterState == stopped && masterBench->requestSnapshot()) masterState = taken;
+    if (masterState == taken)
+        if (const auto t = masterBench->takeSnapshot())
+        {
+            const auto used = juce::jmin (t->length(), (int64_t) (masterSeconds * 15 * density));        // silence at the end was recorded too
+            if (! masterUnwanted && used > 0)
+            {
+                const auto name = freshName ("Master"); putOnShelf (t->piece (0, used, 90, 90), name, "Recorded from the console");
+                if (onMasterTape) onMasterTape (name);
+            }
+            masterState = idle;
+        }
     for (size_t i = 0; i < 3; ++i)
     {
         auto& d = decks[i];
@@ -1134,6 +1350,7 @@ bool Studio::readStrip (const juce::File& folder, const juce::XmlElement& xml, S
 bool Studio::save (const juce::File& folder, juce::String& error)
 {
     for (auto& d : decks) if (d.record || d.recorded) { error = "Stop recording before saving."; return false; }
+    if (masterState != idle) { error = "Stop the master tape before saving."; return false; }
     if (! folder.createDirectory()) { error = "Could not create " + folder.getFullPathName(); return false; }
 
     if (! lostTapes().isEmpty()) { error = "Some tapes are missing. Find them, or replace them, before saving."; return false; }

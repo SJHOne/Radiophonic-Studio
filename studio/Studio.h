@@ -2,6 +2,7 @@
 #include "Edits.h"
 #include "Sources.h"
 #include "Treatments.h"
+#include "Echo.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <deque>
 #include <functional>
@@ -12,12 +13,13 @@ enum class Transport { stop, play, reverse, windBack, windOn, hand };
 enum class Source { none, input1, input2, machine1, machine2, machine3, plugin1, plugin2, plugin3, inputs,      // inputs: 1 and 2 together
                     keying, oscillators, wobbulator, noise, gunfire, allSources,
                     filter1, filter2, bands, response, ring1, ring2, shaper, limiter, palace, mixer,      // as treatments::Unit
-                    oscillator1, oscillator12 = oscillator1 + 11, count };
+                    oscillator1, oscillator12 = oscillator1 + 11,
+                    group1, group2, group3, echo1, echo2, console, count };      // groups: before their faders; console: the main output
 constexpr int jacks = (int) Source::count;
 inline bool isTreatment (Source s) { return s >= Source::filter1 && s <= Source::mixer; }
 
 /** Places a cord can be plugged into, apart from the tape machines and plugins, which keep their own. */
-enum Socket { intoFilter1, intoFilter2, intoBands, intoResponse, intoRing1, intoCarrier1, intoRing2, intoCarrier2, intoShaper, intoLimiter, intoPalace, intoMixer = intoPalace + 16, sockets = intoMixer + 4 };
+enum Socket { intoFilter1, intoFilter2, intoBands, intoResponse, intoRing1, intoCarrier1, intoRing2, intoCarrier2, intoShaper, intoLimiter, intoPalace, intoMixer = intoPalace + 16, intoGroup1 = intoMixer + 4, sockets = intoGroup1 + 3 };      // intoGroup: back into the group's fader, after a treatment
 
 /** One tape machine: controls, what the audio thread reports back, and the tape on it. */
 struct Deck
@@ -111,16 +113,63 @@ struct TreatmentControls
     static double responseHz (float x) { return 60 * std::pow (200.0, (double) x); }
     static double turns (float x) { return 0.02 * std::pow (1000.0, (double) x); }       // a second
     static int beatsFor (float x) { return treatments::beatsPerTurn[(size_t) juce::jlimit (0, 6, juce::roundToInt (x))]; }
-    static int unitOf (int socket) { constexpr int u[] = { 0, 1, 2, 3, 4, 4, 5, 5, 6, 7 }; return socket >= intoMixer ? (int) treatments::mixer : socket >= intoPalace ? (int) treatments::palace : u[socket]; }
+    static int unitOf (int socket) { constexpr int u[] = { 0, 1, 2, 3, 4, 4, 5, 5, 6, 7 }; return socket >= intoGroup1 ? -1 : socket >= intoMixer ? (int) treatments::mixer : socket >= intoPalace ? (int) treatments::palace : u[socket]; }
+    treatments::Settings settings() const;
+    void reset();
+};
+
+/** The twenty-channel mixing console (BBC Monograph 51, section 4.6): eight channels to group 1, eleven to group 2 or 3,
+    and one straight to the main fader, where any other can be switched too. All positions 0 to 1. */
+struct ConsoleControls
+{
+    static constexpr int channels = 20, high = 8, independent = 19;                     // high: how many belong to group 1
+    std::array<std::atomic<float>, channels> source, fader, echo, chain, route;
+    std::array<std::atomic<float>, 3> group;
+    std::array<std::atomic<float>, 2> echoReturn, echoDevice;
+    std::atomic<float> group1To, main, tone, dim;                                       // group1To: main, group 2 or group 3
+    std::atomic<float> plateTime, plateBass, drumTime, drumRepeats, roomTime, roomDistance;
+
+    Source plugged (int c) const { return (Source) juce::jlimit (0, jacks - 1, juce::roundToInt (source[(size_t) c].load())); }
+    /** 0 to 2, or -1 for straight to the main fader. */
+    int groupOf (int c) const { const int r = juce::roundToInt (route[(size_t) c].load()); return c == independent ? -1 : c < high ? (r == 0 ? 0 : -1) : r < 2 ? 1 + juce::jmax (0, r) : -1; }
+    int group1Goes() const { return juce::jlimit (0, 2, juce::roundToInt (group1To.load())); }
+    int echoStep (int c) const { return juce::jlimit (0, 9, juce::roundToInt (echo[(size_t) c].load())); }
+    int chainOf (int c) const { return chain[(size_t) c] >= 0.5f ? 1 : 0; }
+    static constexpr float unity = 0.75f;
+    /** Even steps in decibels over most of the travel, 10 dB in hand above the line-up mark, and nothing at the bottom. */
+    static float decibels (float x) { return x <= 0.002f ? -200.0f : x >= 0.25f ? (x - unity) * (x > unity ? 40.0f : 60.0f) : -30 - (0.25f - x) * 160; }
+    static float gain (float x) { return x <= 0.002f ? 0.0f : std::pow (10.0f, decibels (x) / 20); }
+    /** The ten-position mixture switch: from all direct (0) to all echo (9). */
+    static std::pair<float, float> mixture (int step) { const float a = (float) step / 9 * juce::MathConstants<float>::halfPi; return { step == 9 ? 0.0f : std::cos (a), std::sin (a) }; }
+    echo::Settings settings() const;
+    void reset();
+};
+
+/** What feeds what, through cords and console together, and the order to run it in. */
+struct Wiring
+{
+    enum Node { firstBus = treatments::units, firstGroup = firstBus + 3, firstEcho = firstGroup + 3, mainOut = firstEcho + 2, nodes };      // bus: a group's sum; group: after its fader
+    std::array<Source, sockets> cords {};
+    std::array<Source, ConsoleControls::channels> channel {};
+    std::array<int, ConsoleControls::channels> group {}, chain {}, step {};
+    int group1Goes = 0;
+    std::array<unsigned, nodes> into {};
+    uint64_t used = 0;                                     // jacks plugged into anything here, as bits
+
+    Wiring (const TreatmentControls&, const ConsoleControls&);
+    static int nodeOf (Source s)
+    {
+        return isTreatment (s) ? (int) s - (int) Source::filter1 : s >= Source::group1 && s <= Source::group3 ? firstBus + (int) s - (int) Source::group1
+             : s == Source::echo1 || s == Source::echo2 ? firstEcho + (int) s - (int) Source::echo1 : s == Source::console ? (int) mainOut : -1;
+    }
+    bool isUsed (Source s) const { return ((used >> (int) s) & 1) != 0; }
+    treatments::OrderOf<nodes> order { into };
     /** Does this cord close a loop, so that its sound comes one chunk late? */
     bool isLate (int socket) const
     {
-        std::array<unsigned, treatments::units> into {};
-        for (int k = 0; k < sockets; ++k) if (const auto c = plugged (k); isTreatment (c)) into[(size_t) unitOf (k)] |= 1u << ((int) c - (int) Source::filter1);
-        return socket < sockets && isTreatment (plugged (socket)) && treatments::Order (into).isLate ((int) plugged (socket) - (int) Source::filter1, unitOf (socket));
+        const int from = socket < sockets ? nodeOf (cords[(size_t) socket]) : -1, unit = TreatmentControls::unitOf (socket);
+        return from >= 0 && order.isLate (from, unit >= 0 ? unit : firstGroup + socket - intoGroup1);
     }
-    treatments::Settings settings() const;
-    void reset();
 };
 
 struct ShelfTape { juce::String name, notes; tape::Strip strip; juce::String lost; };
@@ -187,6 +236,29 @@ public:
     void setTempo (double bpm, double ppq = 0, bool running = false) { beat.bpm = bpm; beat.ppq = ppq; beat.playing = running; }
     double sampleRate() const { return rate; }
     static juce::String jackName (Source, bool inPlugin);
+    bool isLate (int socket) const { return Wiring (treat, desk).isLate (socket); }
+
+    // Console ---------------------------------------------------------------------------------------
+    ConsoleControls desk;
+    std::array<std::atomic<float>, ConsoleControls::channels> channelMeter {};          // after the fader
+    std::atomic<float> deskMeter { 0 };                    // main output, whatever the loudspeaker is doing
+    std::atomic<bool> speakerMuted { false };              // a microphone is open on the console, and would howl
+    /** Message thread. */
+    void normalPlugging();
+    void unplugConsole();
+    void swapConsole();                                    // back to the plugging before
+    /** Starts machines together, at the same sample; bits 0 to 2. */
+    void remoteStart (int which) { starting |= which; }
+    void remoteStop (int which);
+    void cue (int which);                                  // each to its own mark A
+
+    /** The master tape: records the console's main output, and goes on the shelf when stopped. Message thread. */
+    static constexpr double masterInches = 15 * 60 * 10;   // ten minutes
+    bool startMasterTape (juce::String& why);
+    void stopMasterTape();
+    bool isMasterTapeRunning() const { const int m = masterState; return m >= wanted && m <= taken; }
+    std::atomic<double> masterSeconds { 0 };
+    std::function<void (juce::String)> onMasterTape;       // told its name when it reaches the shelf
 
     /** Message thread. Each replaces the cords and can be taken back with swapCords(). */
     enum Patch { unplugged, dalek, bankThroughPalace, noiseBands, tapeLoop };
@@ -280,7 +352,9 @@ private:
     struct KeyEvent { enum Kind { key, gun, releaseAll, letGo } kind; int circuit, octave, note; bool down; };
     void post (KeyEvent);
     void playEvents();
-    void startSounds (double seconds);                     // sources and treatments into a known state
+    void runMasterTape (int numSamples);
+    void startSounds (double seconds);                     // sources, treatments and console into a known state
+    std::vector<std::atomic<float>*> pluggingControls();
     static std::vector<double> scale (Tuning, SourceControls::Unit);
     sources::Sources instruments;
     juce::SpinLock postLock;                               // between those who press keys; never taken to read them
@@ -291,12 +365,21 @@ private:
     std::vector<double> tuningBefore;
     treatments::Treatments units;
     crystal::Transport beat;                               // audio thread
-    std::array<std::array<float, 64>, treatments::units> treated {};
-    std::array<std::array<float, 4 * 64>, treatments::units> treatedBefore {};     // for cords that close a loop
+    std::array<std::array<float, 64>, Wiring::nodes> treated {};                     // what each node of the wiring puts out
+    std::array<std::array<float, 4 * 64>, Wiring::nodes> treatedBefore {};           // for cords that close a loop
     std::array<std::array<float, 64>, sources::oscillators> single {};
     std::array<float, treatments::units> unitHearing {};
     std::array<float, jacks> dryHearing {};                // turned down where a jack is plugged into a treatment
     std::vector<float> cordsBefore;
+    echo::Echoes echoes;
+    std::array<float, ConsoleControls::channels> directGain {}, echoGain {};
+    std::array<float, 3> groupGain {}; std::array<float, 2> returnGain {};
+    float mainGain = 0, deskHearing = 0, dimNow = 1; double tonePhase = 0; bool deskSnap = true;
+    std::vector<float> consoleBefore;
+    std::atomic<int> starting { 0 };
+    enum MasterState { idle, wanted, running, stopping, stopped, taken };
+    std::atomic<int> masterState { idle };
+    std::unique_ptr<tape::Bench> masterBench = std::make_unique<tape::Bench>(); bool masterUnwanted = false;
 
     double rate = 48000;
     bool isRendering = false, wasPlaying = false, snap = false;         // audio thread

@@ -150,6 +150,17 @@ private:
             int hidden = 0; for (int i = 1; i < jacks; ++i) hidden += f.outputAt ((Source) i) == juce::Point<float>(); check (hidden == 0, "every output has a jack"); count = s.shelf.size();
         });
         step ([&] { check (! v->keyPressed (juce::KeyPress ('c', juce::ModifierKeys(), 'c')) && s.shelf.size() == count, "no unseen editing here either"); });
+        key (juce::KeyPress::tabKey);
+
+        // The console, worked with its buttons and faders.
+        step ([&]
+        {
+            auto& c = v->consoleView(); check (v->shownPage() == MainView::consolePage, "then the console"); v->refreshNow(); count = s.shelf.size(); c.normalPlugging(); s.bench.wobOn = 1; s.bench.wobDial = 0.5f; s.bench.wobLevel = 0.3f; run (0.5); check (s.deskMeter > 0.2f, "normal plugging brings the sources in"); check (s.channelMeter[15] > 0.2f, "and channel 16's lamp lights");
+            check (c.strip[15]->fader.slider.getSliderStyle() == juce::Slider::LinearVertical, "it has a fader"); c.strip[15]->fader.slider.setValue (0, juce::sendNotificationSync); run (2); check (s.desk.fader[15] == 0 && s.deskMeter < 0.1f, "pulling it down closes the channel"); c.strip[15]->fader.slider.setValue (0.75, juce::sendNotificationSync);
+            c.tape.onClick(); run (0.5); check (s.isMasterTapeRunning(), "REC runs the master tape"); c.start[0].go.onClick(); run (0.2); check (s.decks[0].transport == 1 && s.decks[1].transport == 0, "START 1 starts machine 1 alone"); c.start[0].go.onClick(); run (0.2); check (s.decks[0].transport == 0, "and stops it"); c.start[1].with.onClick(); c.all.onClick(); run (0.2); check (s.decks[0].transport == 1 && s.decks[1].transport == 0 && s.decks[2].transport == 1, "START ALL leaves out the one switched off"); c.stopAll.onClick(); run (0.3); check (s.decks[0].transport == 0 && s.decks[2].transport == 0, "STOP stops them"); c.start[1].with.onClick();
+            c.tape.onClick(); run (0.3); check (s.shelf.size() == count + 1 && s.shelf.back().name.startsWith ("Master"), "and the master is on the shelf"); s.takeOffShelf ((int) s.shelf.size() - 1); s.unplugConsole(); s.bench.wobOn = 0; run (0.2); v->refreshNow(); count = s.shelf.size();
+        });
+        step ([&] { check (! v->keyPressed (juce::KeyPress ('c', juce::ModifierKeys(), 'c')) && s.shelf.size() == count, "no unseen editing at the console"); });
         key (juce::KeyPress::tabKey); step ([&] { check (v->shownPage() == MainView::tapePage, "and back to the tape bench"); });
 
         // Import a file dropped on the window; a bad one must only be reported.

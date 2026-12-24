@@ -112,7 +112,7 @@ static void places()
 }
 
 /** An echo as an insert: fresh tape each time, and a render long enough to need many pages of tape. */
-static void echo()
+static void tapeEcho()
 {
     Host h; auto& s = h.p.studio; s.direct = 0; s.master = 1; s.tapeSound = false; juce::String why;
     s.load (0, fromAudio (noise (300, 6), 48000, 15), "Full reel", "Load"); h.idle();
@@ -211,6 +211,9 @@ static void instruments()
     // Again through treatments, with a loop of cords and the Crystal Palace in step with the song.
     s.patch (Studio::bankThroughPalace); s.plug (intoPalace + 4, Source::ring1); s.plug (intoRing1, Source::keying); s.plug (intoCarrier1, Source::filter1); s.plug (intoFilter1, Source::palace); s.treat.low[0] = 4; s.treat.speed = 0.7f; s.decks[0].source = (int) Source::palace; h.prepare (false); h.idle();
     const auto t1 = h.play (0, 3, 512, true), t2 = h.play (0, 3, 0, true); check (rms (t1) > 0.05 && t1 != x, "treated", rms (t1)); check (t1 == t2, "treatments: two renders are identical", difference (t1, t2)); h.prepare (false); h.idle(); const auto t3 = h.play (0, 3, 480, false); check (t1 == t3, "   and match playing", difference (t1, t3));
+    // And through the console: two echoes, a group through a filter, the tone and a cord from the main output back in.
+    s.normalPlugging(); for (auto& e : s.desk.echo) e = 4; for (int c = 0; c < 20; c += 2) s.desk.chain[(size_t) c] = 1; s.desk.echoDevice[1] = 2; s.desk.source[19] = (float) Source::shaper; s.desk.fader[19] = 0.5f; s.plug (intoShaper, Source::console); h.prepare (false); h.idle();
+    const auto u1 = h.play (0, 3, 512, true), u2 = h.play (0, 3, 0, true); check (rms (u1) > 0.05 && u1 != t1, "through the console", rms (u1)); check (u1 == u2, "console and echo: two renders are identical", difference (u1, u2)); h.prepare (false); h.idle(); const auto u3 = h.play (0, 3, 480, false); check (u1 == u3, "   and match playing", difference (u1, u3)); s.unplugConsole(); s.plug (intoShaper, Source::none);
     s.treat.beats = 2; h.prepare (false); h.idle(); const auto t4 = h.play (0, 3, 512, true), t5 = h.play (0, 3, 0, true); check (difference (t4, t5) < 1e-3, "locked to the beat too", difference (t4, t5));
 
     Host k (true); auto& c = k.p.studio; k.p.midi.keysDeck = MidiMap::keysPlayKeying; c.bench.drift = 0; c.setUnit (SourceControls::first); k.idle();
@@ -226,7 +229,7 @@ static void instruments()
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    const std::map<std::string, void (*)()> groups { { "renders", renders }, { "places", places }, { "echo", echo }, { "saving", saving }, { "playing", playing }, { "sources", instruments } };
+    const std::map<std::string, void (*)()> groups { { "renders", renders }, { "places", places }, { "echo", tapeEcho }, { "saving", saving }, { "playing", playing }, { "sources", instruments } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;

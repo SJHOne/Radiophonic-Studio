@@ -393,13 +393,15 @@ static void treating()
     r.press (0, Transport::play); s.load (0, edits::copy (fromAudio (Audio (48000 * 2, 0.0f), sr, 15), 0, 30, 90), "x", "x"); int dead = 0; juce::String which;
     Audio tone (96000); for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.4f * (float) std::sin (2 * pi * 600 * (double) i / sr); for (int m = 0; m < 3; ++m) { s.load (m, fromAudio (tone, sr, 15).looped(), "Tone", "x"); r.press (m, Transport::play); } r.run (1);
     std::vector<float> plugin (512, 0.1f); for (size_t i = 0; i < plugin.size(); i += 2) plugin[i] = -0.1f; for (auto& p : s.rackAudio) p = plugin.data();
+    // Something in every group and both echoes, so that the console's outputs carry sound too.
+    for (int c : { 0, 8, 9 }) { s.desk.source[(size_t) c] = (float) Source::wobbulator; s.desk.fader[(size_t) c] = 0.75f; s.desk.echo[(size_t) c] = 4; } s.desk.chain[8] = 1; s.desk.route[9] = 1; r.run (0.5);
     for (int from = 1; from < jacks; ++from) for (int to = 0; to < sockets; to += to >= intoPalace ? 7 : 1)
     {
         const auto src = (Source) from; if (isTreatment (src) || src == Source::input2 || src == Source::inputs) continue;            // those are covered below; the room has one microphone
         for (auto& c : t.cord) c = 0; if (to == intoCarrier1) s.plug (intoRing1, Source::wobbulator); if (to == intoCarrier2) s.plug (intoRing2, Source::wobbulator);
         s.plug (to, src); const int unit = TreatmentControls::unitOf (to); s.decks[2].source = (int) Source::filter1 + unit; if (src == Source::gunfire) s.fire (true); if (src == Source::keying) s.playKey (69, true); s.decks[2].inputMeter = 0; r.run (0.12); if (! (s.decks[2].inputMeter > 0.003f)) { ++dead; which << from << ">" << to << " "; } s.fire (false); if (src == Source::keying) s.releaseKeys (true);
     }
-    check (dead == 0, "every source reaches every treatment, and a tape machine beyond it " + which, dead); s.rackAudio = {}; s.releaseKeys (true); r.run (2);
+    check (dead == 0, "every source reaches every treatment, and a tape machine beyond it " + which, dead); s.rackAudio = {}; s.releaseKeys (true); s.desk.reset(); r.run (2);
     for (auto& c : t.cord) c = 0; b.wobOn = 0; b.noiseOn = 0; for (auto& o : b.oscillator) o.steady = 0; for (auto& d : s.decks) d.transport = 0; for (auto& x : t.high) x = 0; r.settle(); b.wobOn = 1; r.microphone = nullptr;
 
     // Plugging in takes the source off the loudspeakers, and a chain adds no delay.
@@ -422,6 +424,52 @@ static void treating()
 
     t.low[0] = 5; t.band[3] = 0.25f; t.beats = 3; const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-treat", ""); juce::String error; check (s.save (dir, error), "saved " + error); Room q; auto& o = q.studio; check (o.open (dir, error), "opened " + error);
     check (o.treat.plugged (intoPalace + 15) == (Source) ((int) Source::oscillator1 + 7) && o.treat.low[0] == 5 && o.treat.band[3] == 0.25f && o.treat.beats == 3 && o.decks[2].source == (int) Source::limiter, "cords and settings return"); dir.deleteRecursively();
+}
+
+/** The plan's test for phase 7: a mix of several tapes can be performed and recorded to a master tape. */
+static void console()
+{
+    Room r; auto& s = r.studio; auto& c = s.desk; auto& b = s.bench; juce::String why; s.tapeSound = false; b.drift = 0; b.monitor = 1; s.treat.monitor = 1;
+    b.wobDial = (float) (std::log (1000.0 / 20) / std::log (1000.0)); b.wobDepth = 0; b.wobLevel = 0.2f; b.wobOn = 1; const float unity = ConsoleControls::unity;
+    const auto at = [&] (double hz) { r.run (0.3); return levelAt (r.listen (0.8), hz, 4800, 32768); }; const auto plug = [&] (int ch, Source x, float fader) { c.source[(size_t) ch - 1] = (float) x; c.fader[(size_t) ch - 1] = fader; };
+    near (at (1000), 0.2, 0.003, "nothing plugged into the console: heard as before");
+    plug (14, Source::wobbulator, 0); check (at (1000) < 1e-5, "plugged in with its fader down: silent", rms (r.heard)); c.fader[13] = unity; near (at (1000), 0.2, 0.001, "at the line-up mark: the same level"); s.treat.untreated = 1; near (at (1000), 0.4, 0.001, "   exactly in step with the original"); s.treat.untreated = 0;
+    c.fader[13] = 1; near (at (1000), 0.2 * std::pow (10, 0.5), 0.01, "10 dB in hand"); c.fader[13] = unity;
+    c.group[1] = 0; check (at (1000) < 1e-5, "group 2's fader governs it"); c.route[13] = 1; near (at (1000), 0.2, 0.001, "switched to group 3"); c.route[13] = 2; c.group[2] = 0; near (at (1000), 0.2, 0.001, "switched straight to the main fader"); c.main = 0; check (at (1000) < 1e-5, "which governs everything"); c.main = unity; c.source[13] = 0;
+    plug (1, Source::wobbulator, unity); near (at (1000), 0.2, 0.001, "channel 1 goes by group 1"); c.group[0] = 0; check (at (1000) < 1e-5, "   under its fader"); c.group[0] = unity; c.group1To = 1; check (at (1000) < 1e-5, "group 1 can pass through group 2, now closed"); c.group[1] = unity; near (at (1000), 0.2, 0.001, "   and open"); c.group1To = 0; c.group[2] = unity; plug (20, Source::wobbulator, unity); c.fader[0] = 0; near (at (1000), 0.2, 0.001, "channel 20 is independent"); c.source[19] = 0; c.fader[0] = unity;
+
+    // The echo switch.
+    c.echo[0] = 9; c.echoDevice[0] = echo::drum; c.echoReturn[0] = 0; check (at (1000) < 1e-5, "position 9: nothing but echo, and that is down"); c.echoReturn[0] = unity; check (at (1000) > 0.01, "echo up", at (1000)); c.group[0] = 0; r.run (4); check (rms (r.listen (0.3)) < 1e-4, "closing the group closes its echo too", rms (r.heard)); c.group[0] = unity; c.chain[0] = 1; c.echoReturn[0] = 0; check (at (1000) > 0.005, "the other chain", at (1000)); c.echoReturn[1] = 0; check (at (1000) < 1e-5, "   has its own fader"); c.echo[0] = 0; c.chain[0] = 0; for (auto& e : c.echoReturn) e = unity; r.run (6); near (at (1000), 0.2, 0.001, "position 0: all direct"); c.source[0] = 0; r.run (3);
+
+    // Ordinary plugging: transparent until something is moved, and it can be taken back.
+    b.wobOn = 0; s.normalPlugging(); b.wobOn = 1; near (at (1000), 0.2, 0.001, "normal plugging leaves levels alone, through group 3's filter"); s.treat.low[1] = 9; check (at (1000) < 0.005, "which can then be used"); s.treat.low[1] = 0; s.swapConsole(); check (c.plugged (15) == Source::none && s.treat.plugged (intoGroup1 + 2) == Source::none, "back to the plugging before"); s.swapConsole(); check (c.plugged (15) == Source::wobbulator, "and again"); b.wobOn = 0;
+
+    // Microphones.
+    r.microphone = [] (int64_t i) { return 0.2f * (float) std::sin (2 * pi * 500 * (double) i / sr); }; r.run (0.3); check (c.plugged (11) == Source::input1 && c.fader[11] == 0 && ! s.speakerMuted, "the microphone's fader starts closed"); plug (16, Source::wobbulator, unity); b.wobOn = 1; near (at (1000), 0.2, 0.001, "so the rest is heard"); c.fader[11] = unity; check (at (1000) < 1e-4 && s.speakerMuted, "opening it mutes the loudspeaker"); near (s.deskMeter, 0.4, 0.05, "   though the console still passes it"); s.treat.hearInputs = 1; near (at (500), 0.2, 0.002, "with headphones it can be heard"); s.treat.hearInputs = 0; c.fader[11] = 0; b.wobOn = 0; r.microphone = nullptr; r.run (0.5);
+
+    // Line-up tone and dim.
+    c.tone = 1; near (at (1000), 0.398, 0.004, "line-up tone, 8 dB below full"); c.dim = 1; near (at (1000), 0.0398, 0.001, "dimmed"); near (s.deskMeter, 0.398, 0.01, "   on the loudspeaker only"); c.dim = 0; c.tone = 0; r.run (0.3);
+
+    // A cord from the console's output back into it.
+    plug (4, Source::response, 1); s.plug (intoResponse, Source::console); c.tone = 1; r.run (0.2); c.tone = 0; r.run (3); const double howl = rms (r.listen (0.3)); check (howl > 0.05 && howl < 1, "a loop through the console howls, bounded", howl); c.source[3] = 0; s.plug (intoResponse, Source::none); r.run (2); check (rms (r.listen (0.2)) < 1e-5, "and stops when unplugged");
+
+    // A performance: three tapes, started together, faded, with echo, on to a master tape.
+    const double hz[] = { 440, 660, 880 }; for (int m = 0; m < 3; ++m) { Audio x (48000 * 5); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.2f * (float) std::sin (2 * pi * hz[m] * (double) i / sr); s.load (m, fromAudio (x, sr, 15), "Tone " + juce::String (m + 1), "x"); s.decks[(size_t) m].markA = s.decks[(size_t) m].markB = 1; } r.settle();
+    s.cue (7); r.run (0.3); bool cued = true; for (auto& d : s.decks) cued = cued && std::abs (d.place - 1) < 0.01; check (cued, "all three cued to their marks", s.decks[2].place);
+    c.fader[10] = 0; c.echo[8] = 3; c.echoDevice[0] = echo::plate; check (s.startMasterTape (why), "master tape running " + why); check (! s.startMasterTape (why), "only one at a time"); r.run (0.5); s.remoteStart (7); r.run (0.02); check (s.decks[0].place == s.decks[1].place && s.decks[1].place == s.decks[2].place && s.decks[0].place > 1, "remote start: all three at the same sample", s.decks[0].place); r.run (1.5);
+    for (int i = 0; i <= 50; ++i) { c.fader[9] = unity * (1 - (float) i / 50); c.fader[10] = unity * (float) i / 50; r.run (0.02); } r.run (1); s.remoteStop (7); r.run (1.5); const auto tapes = s.shelf.size(); juce::String told; s.onMasterTape = [&] (juce::String n) { told = n; }; const double length = s.masterSeconds; s.stopMasterTape(); for (int i = 0; i < 20; ++i) r.run (0.03); check (s.shelf.size() == tapes + 1 && told == s.shelf.back().name && ! s.isMasterTapeRunning(), "the master is on the shelf as " + told);
+    if (s.shelf.size() > tapes)
+    {
+        const auto& t = s.shelf.back().strip; near (t.lengthInches() / 15, length, 0.1, "as long as the performance, seconds"); auto x = t.samples(); const auto level = [&] (double f, double from) { double re = 0, im = 0; const size_t n = 48000, a0 = (size_t) (from * 96000); if (a0 + n > x.size()) return -1.0; for (size_t i = 0; i < n; ++i) { const double w = 2 * pi * f * (double) i / 96000, v = x[a0 + i] * (1 - std::cos (2 * pi * (double) i / (double) n)); re += v * std::cos (w); im += v * std::sin (w); } return 2 * std::sqrt (re * re + im * im) / (double) n; };
+        check (level (440, 0) < 0.001, "it begins before the tapes", level (440, 0)); near (level (660, 1.2), 0.2, 0.01, "then machine 2 at its level"); check (level (880, 1.2) < 0.002, "with machine 3 faded out"); near (level (880, 3.4), 0.2, 0.01, "the crossfade as performed"); check (level (660, 3.4) < 0.002, "   both ways", level (660, 3.4)); check (level (440, 4.6) > 0.001, "and the plate rings on after the tapes stop", level (440, 4.6));
+        s.load (0, t, "Master", "x"); r.settle(); check (s.canEdit (0), "it can be laced up and cut like any other tape");
+    }
+    check (s.startMasterTape (why) && s.isMasterTapeRunning(), "another"); juce::String error; const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-desk", ""); check (! s.save (dir, error) && error.contains ("master"), "saving waits for it: " + error); r.run (0.3); s.stopMasterTape(); for (int i = 0; i < 20; ++i) r.run (0.03);
+    c.route[8] = 1; c.roomTime = 3; check (s.save (dir, error), "saved " + error); Room q; auto& o = q.studio; check (o.open (dir, error), "opened " + error); check (o.desk.plugged (8) == Source::machine1 && o.desk.route[8] == 1 && o.desk.echo[8] == 3 && o.desk.roomTime == 3 && o.treat.plugged (intoGroup1 + 1) == Source::filter1, "the console returns as it was");
+    // A project from before there was a console.
+    { const auto f = dir.getChildFile ("project.xml"); auto xml = juce::parseXML (f); for (auto* e = xml->getFirstChildElement(); e != nullptr;) { auto* next = e->getNextElement(); const auto id = e->getStringAttribute ("id"); if (e->hasTagName ("control") && (id.startsWith ("channel") || id.startsWith ("group") || id.startsWith ("echo") || id == "main.fader" || id.startsWith ("cord"))) xml->removeChildElement (e, true); e = next; } xml->writeTo (f); check (o.open (dir, error) && o.desk.plugged (8) == Source::none && o.desk.main == unity, "an older project opens with nothing plugged into the console"); }
+    dir.deleteRecursively();
+    s.startMasterTape (why); r.run (0.2); s.reset(); for (int i = 0; i < 20; ++i) r.run (0.03); check (s.shelf.empty() && ! s.isMasterTapeRunning(), "New throws away a master still running");
 }
 
 /** Unsaved work must survive the app vanishing, at any moment, without touching the user's own project. */
@@ -462,7 +510,7 @@ static void autosaving()
 
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving } };
+    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving }, { "console", console } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;

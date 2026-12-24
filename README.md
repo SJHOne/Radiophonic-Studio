@@ -3,7 +3,7 @@
 A software version of the BBC Radiophonic Workshop's 1963-68 tape rooms.
 Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 
-**State:** phases 0 to 6. The tape bench, sound sources, treatments and jackfield work as an app, which can use VST3 plugins, and as plugins for Cubase.
+**State:** phases 0 to 7. The tape bench, sound sources, treatments, jackfield, console and echo work as an app, which can use VST3 plugins, and as plugins for Cubase.
 
 Double-click `Radiophonic Studio.bat` to run it.
 
@@ -54,7 +54,7 @@ While recording in the app you hear the source itself; tick **Hear rec** on the 
 In Cubase you hear both, so turn **Monitor** at the foot of the page down to hear only tape.
 
 ## Treatments and jackfield
-Press **TREATMENTS** (or Tab again). Outputs are the upper rows of jacks and inputs the lower ones.
+Press **TREAT** (or Tab again). Outputs are the upper rows of jacks and inputs the lower ones.
 - **Plugging:** drag from one jack to another, or click one and then the other. Click a plugged input to take the cord out.
   Right-click a jack for a list. Point at a jack to pick out its own cords. **CORDS BACK** undoes the last change of cord.
   An output can feed any number of inputs; an input takes one cord, so use the **Mixer** to join sounds.
@@ -68,6 +68,22 @@ Press **TREATMENTS** (or Tab again). Outputs are the upper rows of jacks and inp
 The units: two filters with nine cut-offs each way, response control, octave (or third-octave) filter, two ring modulators,
 square-wave shaper, limiter, mixer, and the Crystal Palace, which steps round sixteen inputs. An empty Crystal Palace input carries
 on the sound before it. **Locked to** turns it in time with the song in Cubase, or with the tempo box in the app.
+
+## Console and echo
+Press **CONSOLE**. Nothing is plugged in at first, and everything is heard as before. **PLUGGING > Normal plugging** connects
+the machines, inputs and sound sources; or press a name strip above a fader to choose. What is plugged into the console is then
+heard only through it.
+- **Channels:** 1 to 8 go by group 1 (they are meant for the eight-track, but take anything), 9 to 19 by group 2 or 3, and 20 straight to
+  the main fader. The switch above each fader changes this. The white line on a fader is the line-up mark: no change in level.
+- **Echo:** the small knob is the ten-position mixture switch, from all direct (0) to all echo (9). **E1/E2** chooses the echo.
+  Two of the three devices can be used at once: a **plate**, a **drum** with seven heads, and an echo **room**.
+- **Groups through a treatment:** in normal plugging, group 2 passes through Filter 1 and group 3 through Filter 2. To use something else, plug
+  **Group 2** (console out) into a treatment and the treatment into **Group 2** (back into groups) on the jackfield. If a group goes silent, look there.
+- **Remote start:** **CUE** winds the machines marked **WITH ALL** to their mark A, and **START ALL** starts them at exactly the same moment.
+- **Master tape:** **REC** records the main output on to a fourth machine, for up to ten minutes. Press **STOP** and it is on the tape shelf.
+  (**REC MASTER** at the top is different: it records everything you hear to a WAV file.) Autosave covers a master once it is on the shelf.
+- **Microphones:** opening a microphone's fader mutes the loudspeaker, as it might howl. With headphones on, press **MICS MUTED**.
+- **Meter:** line-up tone reads 4; aim for peaks of 6. Every fader can be tied to a MIDI fader with a right-click.
 
 ## In Cubase
 Close Cubase and double-click `Install plugins for Cubase.bat`. There are two plugins:
@@ -116,6 +132,7 @@ Cubase's auto save includes the plugin.
 ## Code
 - `dsp/` tape engine, plain C++17, no JUCE: `Pages.h`, `Strip.h` (tape and splicing), `Resample.h` (speed, head losses),
   `Sound.h` (equalisation, saturation, hiss), `Bench.h` (up to three machines on one tape)
+- `dsp/Echo.h` plate, drum and room; the console itself is in `Studio::process`, with `Wiring` working out what feeds what
 - `dsp/Treatments.h` the treatments, and the order to run them in; `dsp/crystal/` the Crystal Palace, copied unchanged from its own project
 - `studio/` three machines, shelf, edits, undo and files, with no interface; shared with the plugin later
 - `studio/Autosave.h` the app's safety copies; they reuse the plugin's tape files named after their contents

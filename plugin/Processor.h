@@ -18,7 +18,11 @@ public:
                           // Phase 6
                           "filter1.high", "filter1.low", "filter2.high", "filter2.low", "band1", "band2", "band3", "band4", "band5", "band6", "band7", "band8", "response.pitch", "response.gain",
                           "ring1.pitch", "ring1.diodes", "ring1.level", "ring2.pitch", "ring2.diodes", "ring2.level", "shaper.drive", "shaper.level", "limiter.gain", "limiter.recovery",
-                          "palace.speed", "palace.inertia", "palace.vane", "palace.gap", "palace.tremolo", "palace.vibrato", "palace.level", "mixer1", "mixer2", "mixer3", "mixer4", "treat.monitor", "treat.untreated" })
+                          "palace.speed", "palace.inertia", "palace.vane", "palace.gap", "palace.tremolo", "palace.vibrato", "palace.level", "mixer1", "mixer2", "mixer3", "mixer4", "treat.monitor", "treat.untreated",
+                          // Phase 7
+                          "channel1.fader", "channel2.fader", "channel3.fader", "channel4.fader", "channel5.fader", "channel6.fader", "channel7.fader", "channel8.fader", "channel9.fader", "channel10.fader", "channel11.fader", "channel12.fader", "channel13.fader", "channel14.fader", "channel15.fader", "channel16.fader", "channel17.fader", "channel18.fader", "channel19.fader", "channel20.fader",
+                          "channel1.echo", "channel2.echo", "channel3.echo", "channel4.echo", "channel5.echo", "channel6.echo", "channel7.echo", "channel8.echo", "channel9.echo", "channel10.echo", "channel11.echo", "channel12.echo", "channel13.echo", "channel14.echo", "channel15.echo", "channel16.echo", "channel17.echo", "channel18.echo", "channel19.echo", "channel20.echo",
+                          "group1.fader", "group2.fader", "group3.fader", "echo1.fader", "echo2.fader", "main.fader", "plate.time", "plate.bass", "drum.time", "drum.repeats", "room.time", "room.distance" })
         {
             auto& c = studio.controls.at (id);
             auto* p = new Parameter (id, c);

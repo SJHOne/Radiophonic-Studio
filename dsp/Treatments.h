@@ -231,23 +231,24 @@ private:
     Section peak; Glide peakHz, peakDb; Ring rings[2]; Shaper square; Limit limit; crystal::Engine engine;
 };
 
-/** Works out in what order to run the units, so that sound passes along a chain of cords with no delay. Only a cord that
-    closes a loop has to carry sound from a moment before. from[u] lists, as bits, the units plugged into unit u. */
-struct Order
+/** Works out in what order to run things that feed one another, so that sound passes along a chain of cords with no delay. Only a cord that
+    closes a loop has to carry sound from a moment before. from[u] lists, as bits, what is plugged into u. */
+template <int count> struct OrderOf
 {
-    std::array<int, units> sequence {}, place {};
+    std::array<int, count> sequence {}, place {};
     bool isLate (int source, int into) const { return place[(size_t) source] >= place[(size_t) into]; }
-    explicit Order (const std::array<unsigned, units>& from)
+    explicit OrderOf (const std::array<unsigned, count>& from)
     {
-        std::array<int, units> state {}; int n = 0;
+        std::array<int, count> state {}; int n = 0;
         const auto visit = [&] (const auto& self, int u) -> void
         {
             if (state[(size_t) u] != 0) return;
             state[(size_t) u] = 1;
-            for (int v = 0; v < units; ++v) if ((from[(size_t) u] >> v) & 1) self (self, v);
+            for (int v = 0; v < count; ++v) if ((from[(size_t) u] >> v) & 1) self (self, v);
             place[(size_t) u] = n; sequence[(size_t) n++] = u;
         };
-        for (int u = 0; u < units; ++u) visit (visit, u);
+        for (int u = 0; u < count; ++u) visit (visit, u);
     }
 };
+using Order = OrderOf<units>;
 }

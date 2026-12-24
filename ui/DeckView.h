@@ -40,7 +40,7 @@ public:
         {
             const auto k = (Source) i;
             if (k == (Source) ((int) Source::machine1 + number) || (s.inPlugin && k >= Source::plugin1 && k <= Source::plugin3)) continue;
-            if (k == Source::keying || k == Source::filter1 || k == Source::oscillator1) source.addSeparator();
+            if (k == Source::keying || k == Source::filter1 || k == Source::oscillator1 || k == Source::group1) source.addSeparator();
             source.addItem (i == 0 ? juce::String ("No source") : Studio::jackName (k, s.inPlugin), i + 1);
         }
         source.setTooltip ("What this machine records");

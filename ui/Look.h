@@ -51,6 +51,22 @@ public:
         g.setColour (colours::cream); g.drawLine ({ c.getPointOnCircumference (k * 0.35f, a), c.getPointOnCircumference (k, a) }, 2.2f);
         if (s.hasKeyboardFocus (true)) { g.setColour (colours::amber); g.drawEllipse (juce::Rectangle<float> (2 * k + 3, 2 * k + 3).withCentre (c), 1.5f); }
     }
+    /** A console fader: a slot, a scale in decibels and a coloured grip. */
+    void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float lo, float hi, juce::Slider::SliderStyle style, juce::Slider& s) override
+    {
+        if (style != juce::Slider::LinearVertical) { LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, lo, hi, style, s); return; }
+        const float c = (float) x + (float) w * 0.5f, top = (float) y, tall = (float) h;
+        for (float db : { 10.0f, 5.0f, 0.0f, -5.0f, -10.0f, -20.0f, -30.0f, -50.0f })
+        {
+            const float v = db > 0 ? 0.75f + db / 40 : db >= -30 ? 0.75f + db / 60 : 0.25f + (db + 30) / 160, at = top + tall * (1 - v); const bool line = db == 0;
+            g.setColour (colours::cream.withAlpha (line ? 1.0f : 0.45f)); g.drawLine (c - (line ? 13.0f : 9.0f), at, c + (line ? 13.0f : 9.0f), at, line ? 1.6f : 1.0f);
+        }
+        g.setColour (juce::Colours::black); g.fillRoundedRectangle (c - 2.5f, top - 4, 5, tall + 8, 2.5f);
+        const auto grip = juce::Rectangle<float> (juce::jmin (26.0f, (float) w - 4), 20).withCentre ({ c, pos }); const auto colour = s.findColour (juce::Slider::thumbColourId);
+        g.setColour (juce::Colours::black.withAlpha (0.4f)); g.fillRoundedRectangle (grip.translated (0, 2), 3); g.setColour (colour); g.fillRoundedRectangle (grip, 3);
+        g.setColour (colour.contrasting (0.8f)); g.fillRect (grip.withSizeKeepingCentre (grip.getWidth() - 4, 2)); g.setColour (juce::Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (grip, 3, 1);
+    }
+    int getSliderThumbRadius (juce::Slider& s) override { return s.getSliderStyle() == juce::Slider::LinearVertical ? 11 : LookAndFeel_V4::getSliderThumbRadius (s); }
     juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::FontOptions (juce::jmin (13.0f, (float) h * 0.6f), juce::Font::bold); }
     juce::Font getComboBoxFont (juce::ComboBox&) override { return juce::FontOptions (13.0f); }
     void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool) override
@@ -238,6 +254,7 @@ public:
     void snapTo (double interval) { slider.setRange (control.low, control.high, interval); }
     /** No words, only the knob: for panels that print their own. */
     void bare() { plain = true; resized(); }
+    void asFader (juce::Colour grip) { slider.setSliderStyle (juce::Slider::LinearVertical); slider.setSliderSnapsToMousePosition (false); slider.setColour (juce::Slider::thumbColourId, grip); bare(); }
     void paint (juce::Graphics& g) override
     {
         if (mapped) { g.setColour (colours::green); g.fillEllipse ((float) getWidth() - (plain ? 5.0f : 9.0f), plain ? 0.0f : 4.0f, 5, 5); }
