@@ -77,12 +77,19 @@ int main (int argc, char** argv)
     save (dir + "1 one strike - speeds and reverse.wav", x);
 
     // A tune made as the Workshop did: dub the strike at a speed for each note, cut to length, join, loop.
+    // Blank leader lets the machine reach speed first. Each cut falls in the silence just before the
+    // strike, so the slanted join has finished before the note begins and nothing starts mid-wave.
+    const auto withLeader = Strip::join (Strip::blank (20), tape);
     Strip tune;
     const int semitones[] = { 0, 3, 7, 12, 10, 7, 3, 5 };
     for (int n : semitones)
     {
-        const auto dub = fromAudio (play (tape, 15 * std::pow (2.0, n / 12.0), 0.5), sr, 15);
-        tune = Strip::join (tune, dub.piece (inches (0.5), inches (0.5 + 3.75), 90, 45));      // 3.75 in = a quarter second
+        const double ips = 15 * std::pow (2.0, n / 12.0);
+        const auto dub = play (withLeader, ips, 20 / ips + 1);
+        size_t onset = 0;
+        while (onset < dub.size() && std::abs (dub[onset]) < 0.02f) ++onset;
+        const auto cut = (int64_t) ((double) onset / sr * 15 * density) - inches (0.16);
+        tune = Strip::join (tune, fromAudio (dub, sr, 15).piece (cut, cut + inches (3.75)));   // 3.75 in = a quarter second
     }
     save (dir + "2 eight cut notes on a loop.wav", play (tune.looped(), 15, 8));
 
