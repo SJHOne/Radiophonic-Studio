@@ -73,7 +73,7 @@ struct SourceControls
     };
     std::array<Oscillator, sources::oscillators> oscillator;
     std::array<std::atomic<float>, sources::circuits> attack, decay, feed;
-    std::atomic<float> unit, octaves, keyLevel, drift, monitor;
+    std::atomic<float> unit, octaves, keyLevel, drift, edge, monitor;
     std::atomic<float> wobOn, wobDial, wobFine, wobRate, wobDepth, wobScan, wobLevel, noiseOn, noiseLevel;
     std::atomic<float> gunDecay, gunCutoff, gunRate, gunRicochet, gunLevel;
 

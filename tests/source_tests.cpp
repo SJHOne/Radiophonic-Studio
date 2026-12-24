@@ -62,6 +62,10 @@ static void oscillator()
         double worst = 0; for (double g = 60; g < 20000; g += 41.3) { const double away = std::abs (g / hz - std::round (g / hz)) * hz; if (away > 8) worst = std::max (worst, level (o.steady, g, 20000, 65536)); }
         check (db (worst / f) < -60, "   nothing between the harmonics, dB", db (worst / f), -60);
     }
+    // Softer edges: the note keeps its strength, the top goes, and a chord makes no false tones.
+    { const auto take = [] (double edge) { Sources s; s.prepare (sr); auto set = quiet(); set.edge = edge; set.oscillator[0] = { 261.63, true, 0.5f, 1, true }; Sound o; run (s, set, o, 96000); return o.steady; };
+      const auto open = take (13000), soft = take (3500); const auto lost = [&] (int h) { return db (level (soft, 261.63 * h, 20000, 65536) / level (open, 261.63 * h, 20000, 65536)); };
+      near (lost (1), 0, 0.5, "softened: the note itself, dB"); check (lost (25) < -10 && lost (41) < -18, "   upper harmonics, dB", lost (25), lost (41)); }
     // Mark-space ratio brings in even harmonics.
     { Sources s; s.prepare (sr); auto set = quiet(); set.oscillator[0] = { 300, true, 0.25f, 1, true }; Sound o; run (s, set, o, 96000);
       near (db (level (o.steady, 600, 20000, 65536) / level (o.steady, 300, 20000, 65536)), db (0.5 / std::sin (pi * 0.25)), 0.4, "a quarter mark: second harmonic, dB"); }

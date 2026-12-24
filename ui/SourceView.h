@@ -361,12 +361,13 @@ public:
     std::function<void (juce::String)> onMessage;
 
     SourceView (Studio& s, MidiMap& m) : studio (s), keying (s, m), effects (s, m),
-        drift (s, m, "osc.drift", {}, 1.5, percent), monitor (s, m, "sources.monitor", {}, 0.8, percent)
+        edge (s, m, "osc.edge", {}, 3500, percent), drift (s, m, "osc.drift", {}, 1.5, percent), monitor (s, m, "sources.monitor", {}, 0.8, percent)
     {
         for (int i = 0; i < sources::oscillators; ++i) { auto* o = bank.add (new OscillatorView (s, m, i)); o->onMessage = [this] (juce::String t) { if (onMessage) onMessage (t); }; addAndMakeVisible (o); }
         keying.onMessage = [this] (juce::String t) { if (onMessage) onMessage (t); };
         addAndMakeVisible (keying); addAndMakeVisible (effects);
-        for (auto* k : { &drift, &monitor }) { k->bare(); addAndMakeVisible (k); }
+        for (auto* k : { &edge, &drift, &monitor }) { k->bare(); addAndMakeVisible (k); }
+        edge.centreOn (3500); edge.slider.setTooltip ("How sharp the square waves are. Turn down for a softer, more flute-like tone. Sine waves are not affected.");
         drift.slider.setTooltip ("How far the oscillators wander in pitch, in cents"); monitor.slider.setTooltip ("How loudly the sources are heard. Does not change what is recorded.");
         for (size_t i = 0; i < 3; ++i)
         {
@@ -387,7 +388,7 @@ public:
     void refresh()
     {
         for (auto* o : bank) o->refresh();
-        keying.refresh(); effects.refresh(); drift.refresh(); monitor.refresh();
+        keying.refresh(); effects.refresh(); edge.refresh(); drift.refresh(); monitor.refresh();
         for (size_t i = 0; i < 3; ++i)
         {
             machine[i].record.setToggleState (studio.decks[i].record, juce::dontSendNotification);
@@ -408,15 +409,17 @@ public:
             drawMeter (g, machine[i].meter.toFloat(), studio.decks[i].inputMeter, true);
         }
         g.setColour (colours::cream); g.setFont (juce::FontOptions (12.0f));
-        g.drawText ("Drift " + juce::String (studio.bench.drift.load(), 1), drift.getRight() + 3, strip.getY(), 60, strip.getHeight(), juce::Justification::centredLeft);
-        g.drawText ("Monitor", monitor.getRight() + 3, strip.getY(), 50, strip.getHeight(), juce::Justification::centredLeft);
+        g.drawText ("Edge", edge.getRight() + 2, strip.getY(), 32, strip.getHeight(), juce::Justification::centredLeft);
+        g.drawText ("Drift", drift.getRight() + 2, strip.getY(), 32, strip.getHeight(), juce::Justification::centredLeft);
+        g.drawText ("Monitor", monitor.getRight() + 2, strip.getY(), 50, strip.getHeight(), juce::Justification::centredLeft);
     }
     void resized() override
     {
         auto r = getLocalBounds().reduced (4);
         strip = r.removeFromBottom (32); r.removeFromBottom (2);
-        auto s = strip; auto right = s.removeFromRight (170);
-        drift.setBounds (right.removeFromLeft (30).withSizeKeepingCentre (30, 30)); right.removeFromLeft (62); monitor.setBounds (right.removeFromLeft (30).withSizeKeepingCentre (30, 30));
+        auto s = strip; auto right = s.removeFromRight (208);
+        for (auto* k : { &edge, &drift }) { k->setBounds (right.removeFromLeft (30).withSizeKeepingCentre (30, 30)); right.removeFromLeft (35); }
+        monitor.setBounds (right.removeFromLeft (30).withSizeKeepingCentre (30, 30));
         const int w = s.getWidth() / 3;
         for (auto& x : machine)
         {
@@ -435,5 +438,5 @@ public:
     juce::OwnedArray<OscillatorView> bank; Studio& studio; KeyingView keying; EffectsView effects;
 
 private:
-    Knob drift, monitor; juce::Rectangle<int> strip;
+    Knob edge, drift, monitor; juce::Rectangle<int> strip;
 };

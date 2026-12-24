@@ -41,7 +41,7 @@ Press **Sound sources** (or Tab). The MIDI keyboard then plays the keying unit, 
 
 - **Twelve oscillators**, laid out like a Jason AG-10. The dial runs backwards, as on the original. Hold Ctrl while dragging for
   fine tuning, or click the reading and type `440` or `C#4+20`. **KEYED** sounds only through the keying unit; **STEADY** sounds all the time.
-  **MARK** changes the width of a square wave. Double-click the white strip to write a label.
+  **MARK** changes the width of a square wave, and **Edge**, at the foot of the page, makes all of them softer or sharper. Double-click the white strip to write a label.
 - **Keying unit.** Lever: attack. Knob: decay, from 0.2 to 5 seconds, then hold. **Let go** ends held notes.
   - It starts as the second unit with all twelve keys. *As built*: only eight circuits, on the white keys. *First unit*: twelve keys, decay only, with a click.
   - The tuning menu sets a piano, Pythagorean or just scale, and can go back to the tuning before.

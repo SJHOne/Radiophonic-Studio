@@ -14,7 +14,7 @@ public:
                           // Phase 5
                           "sources.monitor", "keying.level", "osc.drift", "wob.dial", "wob.fine", "wob.level", "noise.level", "gun.decay", "gun.cutoff", "gun.rate", "gun.level",
                           "osc1.dial", "osc2.dial", "osc3.dial", "osc4.dial", "osc5.dial", "osc6.dial", "osc7.dial", "osc8.dial", "osc9.dial", "osc10.dial", "osc11.dial", "osc12.dial",
-                          "osc1.level", "osc2.level", "osc3.level", "osc4.level", "osc5.level", "osc6.level", "osc7.level", "osc8.level", "osc9.level", "osc10.level", "osc11.level", "osc12.level" })
+                          "osc1.level", "osc2.level", "osc3.level", "osc4.level", "osc5.level", "osc6.level", "osc7.level", "osc8.level", "osc9.level", "osc10.level", "osc11.level", "osc12.level", "osc.edge" })
         {
             auto& c = studio.controls.at (id);
             auto* p = new Parameter (id, c);

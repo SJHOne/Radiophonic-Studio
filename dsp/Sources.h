@@ -26,6 +26,7 @@ struct Settings
     struct Circuit { int attack = 0; double decay = 0.2; int feed = 0; };       // attack -1: simply switched on; decay < 0: held
     std::array<Oscillator, oscillators> oscillator;
     std::array<Circuit, circuits> circuit;
+    double edge = 13000;                                                        // how far up a square wave's harmonics reach, c/s
     float keyLevel = 1, drift = 1.5f;                                           // drift in cents
     struct { bool on = false; double hz = 440, rate = 0, depth = 0, scan = 0; float level = 0.5f; } wobbulator;
     struct { bool on = false; float level = 0.3f; } noise;
@@ -83,7 +84,9 @@ struct Biquad
 class Wave
 {
 public:
-    void prepare (double sr) { ring.lowPass (sr, std::min (13000.0, 0.3 * sr), 1.3); slope = 1 - 2 * pi * 12 / sr; clear(); }
+    void prepare (double sr) { soften (sr, 13000); slope = 1 - 2 * pi * 12 / sr; clear(); }
+    /** Rounds off a square wave. Fully open it rings a little; lower settings only soften. */
+    void soften (double sr, double hz) { ring.lowPass (sr, std::min (hz, 0.3 * sr), 0.6 + 0.7 * std::clamp ((hz - 6000) / 7000, 0.0, 1.0)); }
     void clear() { late.fill (0); fix.fill (0); at = 0; ring.s1 = ring.s2 = 0; last = tilt = 0; }
 
     static float sine (uint64_t phase)
@@ -158,13 +161,14 @@ public:
         for (auto& o : osc) o.wave.prepare (sr);
         for (auto& c : key) c.wave.prepare (sr);
         ricochet.prepare (sr);
+        edge = edgeSet = 13000;
         begin (0);
     }
 
     /** Puts everything into a known, silent state, as if switched on at this time in the song. */
     void begin (double seconds)
     {
-        start = seconds; clock = 0; snap = true;
+        start = seconds; clock = 0; snap = true; edgeSet = 0;
         for (size_t i = 0; i < osc.size(); ++i) { osc[i].phase = ((uint64_t) i * 0x9E3779B97F4A7C15ull) >> 8; osc[i].wave.clear(); osc[i].on = false; }
         for (auto& c : key) { c.keyer.silence(); c.wave.clear(); c.on = false; c.note = -1; }
         hiss.seed = 0x1958u + (uint32_t) (int64_t) std::llround (seconds * 1000) * 2654435761u; if (hiss.seed == 0) hiss.seed = 1;
@@ -260,6 +264,13 @@ private:
         const double glide = snap ? 1 : 1 - std::exp (-tick / (0.012 * sr));
         const auto fade = (float) glide;
         ramp = (float) (1 / (0.005 * sr));
+        if (snap) edge = s.edge; else edge += glide * (s.edge - edge);
+        if (std::abs (edge - edgeSet) > 0.5)
+        {
+            edgeSet = edge;
+            for (auto& o : osc) o.wave.soften (sr, edge);
+            for (auto& k : key) k.wave.soften (sr, edge);
+        }
         for (size_t i = 0; i < osc.size(); ++i)
         {
             // Each drifts in its own slow way. How much the real ones drifted is not known.
@@ -336,7 +347,7 @@ private:
 
     double sr = 48000, start = 0; int64_t clock = 0; bool snap = true;
     std::array<Osc, oscillators> osc; std::array<Key, circuits> key;
-    float ramp = 0.01f, keyLevel = 1;
+    float ramp = 0.01f, keyLevel = 1; double edge = 13000, edgeSet = 13000;
     double carrier = 0, wobble = 0, scan = 0, wobHz = 440, wobRate = 0; float wobGate = 0, wobLevel = 0;
     tape::Noise hiss, powder; float hissGate = 0, hissLevel = 0;
     bool trigger = false; double shot = 0, shotFall = 0.999; int64_t again = 0, ricochetIn = -1; float gunLevel = 0, loud = 1;

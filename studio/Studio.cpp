@@ -26,7 +26,7 @@ sources::Settings SourceControls::settings() const
         s.circuit[i] = { unitNow() == first ? -1 : juce::jlimit (0, 2, juce::roundToInt (attack[i].load())),
                          sources::decaySeconds (juce::roundToInt (decay[i].load())), juce::jlimit (0, sources::oscillators - 1, juce::roundToInt (feed[i].load())) };
     }
-    s.keyLevel = keyLevel; s.drift = drift;
+    s.keyLevel = keyLevel; s.drift = drift; s.edge = edge;
     const auto pick = [] (const auto& list, float at) { return list[(size_t) juce::jlimit (0, (int) list.size() - 1, juce::roundToInt (at))]; };
     s.wobbulator.on = wobOn >= 0.5f; s.wobbulator.hz = wobHz(); s.wobbulator.rate = pick (sources::wobbleRates, wobRate);
     s.wobbulator.depth = pick (sources::wobbleDepths, wobDepth); s.wobbulator.scan = wobScan < 0.5f ? 0.0 : wobScan.load(); s.wobbulator.level = wobLevel;
@@ -43,7 +43,7 @@ void SourceControls::reset()
         o.square = 0; o.mark = 0.5f; o.level = 0.7f; o.steady = 0; o.label = {};
         attack[i] = 0; decay[i] = 4; feed[i] = (float) i;
     }
-    unit = (float) extended; octaves = 1; keyLevel = 1; drift = 1.5f; monitor = 0.8f;
+    unit = (float) extended; octaves = 1; keyLevel = 1; drift = 1.5f; edge = 3500; monitor = 0.8f;
     wobOn = 0; wobDial = 0.45f; wobFine = 0; wobRate = 4; wobDepth = 4; wobScan = 0; wobLevel = 0.4f; noiseOn = 0; noiseLevel = 0.2f;
     gunDecay = 0.8f; gunCutoff = (float) (std::log (5000.0 / 60) / std::log (200.0)); gunRate = 0; gunRicochet = 0; gunLevel = 0.8f;
 }
@@ -172,6 +172,7 @@ Studio::Studio (bool plugin) : inPlugin (plugin)
     controls["keying.octaves"] = { &bench.octaves, 0, 1, "Keys in every octave" };
     controls["keying.level"] = { &bench.keyLevel, 0, 1, "Keying unit output" };
     controls["osc.drift"] = { &bench.drift, 0, 20, "Oscillator drift", {}, {}, fixed (1, " cents") };
+    controls["osc.edge"] = { &bench.edge, 800, 13000, "Edge of the square waves", {}, {}, [] (float v) { return juce::String (juce::roundToInt (v)) + " c/s"; } };
     controls["sources.monitor"] = { &bench.monitor, 0, 1, "Sound sources monitor level" };
     controls["wob.on"] = { &bench.wobOn, 0, 1, "Wobbulator on" };
     controls["wob.dial"] = { &bench.wobDial, 0, 1, "Wobbulator frequency", {}, {}, [] (float v) { return juce::String (juce::roundToInt (20 * std::pow (1000.0, (double) v))) + " c/s"; } };
