@@ -1,0 +1,5 @@
+build/
+tools/
+*.mp3
+*.wav
+demo/
