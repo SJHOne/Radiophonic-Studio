@@ -1,6 +1,138 @@
 #include "Studio.h"
 using namespace tape;
 
+// Sound sources -----------------------------------------------------------------------------------
+
+std::pair<int, int> SourceControls::circuitFor (int note) const
+{
+    const int from = note - 60, octave = (int) std::floor (from / 12.0), step = from - 12 * octave;
+    const bool any = octaves >= 0.5f;
+    if (octave < -2 || octave > 3) return { -1, 0 };
+    if (unitNow() != second) return octave == 0 || any || (octave == 1 && step == 0) ? std::pair (step, octave) : std::pair (-1, 0);
+    // Eight circuits, on the white keys from middle C to the C above.
+    constexpr int white[] = { 0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6 };
+    if (octave == 1 && step == 0) return { 7, 0 };
+    if (white[step] < 0 || (octave != 0 && ! any)) return { -1, 0 };
+    return { white[step], octave };
+}
+
+sources::Settings SourceControls::settings() const
+{
+    sources::Settings s;
+    for (size_t i = 0; i < oscillator.size(); ++i)
+    {
+        const auto& o = oscillator[i];
+        s.oscillator[i] = { o.hz(), o.square >= 0.5f, juce::jlimit (0.05f, 0.95f, o.mark.load()), o.level, o.steady >= 0.5f };
+        s.circuit[i] = { unitNow() == first ? -1 : juce::jlimit (0, 2, juce::roundToInt (attack[i].load())),
+                         sources::decaySeconds (juce::roundToInt (decay[i].load())), juce::jlimit (0, sources::oscillators - 1, juce::roundToInt (feed[i].load())) };
+    }
+    s.keyLevel = keyLevel; s.drift = drift;
+    const auto pick = [] (const auto& list, float at) { return list[(size_t) juce::jlimit (0, (int) list.size() - 1, juce::roundToInt (at))]; };
+    s.wobbulator.on = wobOn >= 0.5f; s.wobbulator.hz = wobHz(); s.wobbulator.rate = pick (sources::wobbleRates, wobRate);
+    s.wobbulator.depth = pick (sources::wobbleDepths, wobDepth); s.wobbulator.scan = wobScan < 0.5f ? 0.0 : wobScan.load(); s.wobbulator.level = wobLevel;
+    s.noise.on = noiseOn >= 0.5f; s.noise.level = noiseLevel;
+    s.gun.decay = gunDecay; s.gun.cutoff = cutoffHz(); s.gun.rate = gunRate < 1 ? 0.0 : gunRate.load(); s.gun.ricochet = gunRicochet >= 0.5f; s.gun.level = gunLevel;
+    return s;
+}
+
+void SourceControls::reset()
+{
+    for (size_t i = 0; i < oscillator.size(); ++i)
+    {
+        auto& o = oscillator[i];
+        o.square = 0; o.mark = 0.5f; o.level = 0.7f; o.steady = 0; o.label = {};
+        attack[i] = 0; decay[i] = 4; feed[i] = (float) i;
+    }
+    unit = (float) second; octaves = 1; keyLevel = 1; drift = 1.5f; monitor = 0.8f;
+    wobOn = 0; wobDial = 0.45f; wobFine = 0; wobRate = 4; wobDepth = 4; wobScan = 0; wobLevel = 0.4f; noiseOn = 0; noiseLevel = 0.2f;
+    gunDecay = 0.8f; gunCutoff = (float) (std::log (5000.0 / 60) / std::log (200.0)); gunRate = 0; gunRicochet = 0; gunLevel = 0.8f;
+}
+
+/** Pitches for the circuits in use, from middle C with A at 440. Oscillators the unit does not use carry the scale on. */
+std::vector<double> Studio::scale (Tuning t, SourceControls::Unit unit)
+{
+    constexpr double pure[] = { 1, 16.0 / 15, 9.0 / 8, 6.0 / 5, 5.0 / 4, 4.0 / 3, 45.0 / 32, 3.0 / 2, 8.0 / 5, 5.0 / 3, 9.0 / 5, 15.0 / 8 };
+    constexpr double fifths[] = { 1, 2187.0 / 2048, 9.0 / 8, 32.0 / 27, 81.0 / 64, 4.0 / 3, 729.0 / 512, 3.0 / 2, 128.0 / 81, 27.0 / 16, 16.0 / 9, 243.0 / 128 };
+    constexpr int major[] = { 0, 2, 4, 5, 7, 9, 11 };
+    const auto ratio = [&] (int n) { return t == just ? pure[n] : t == pythagorean ? fifths[n] : std::pow (2.0, n / 12.0); };
+    std::vector<double> hz;
+    for (int i = 0; i < sources::oscillators; ++i)
+    {
+        const int n = unit == SourceControls::second ? major[i % 7] : i, octave = unit == SourceControls::second ? i / 7 : 0;
+        hz.push_back (440 / ratio (9) * ratio (n) * (1 << octave));
+    }
+    return hz;
+}
+void Studio::tune (Tuning t)
+{
+    if (t == own) return;
+    tuningBefore.clear();
+    for (auto& o : bench.oscillator) tuningBefore.push_back (o.hz());
+    size_t i = 0;
+    for (double hz : scale (t, bench.unitNow())) bench.oscillator[i++].tune (hz);
+    changedSinceSave = true;
+}
+Studio::Tuning Studio::tuning() const
+{
+    for (auto t : { equal, pythagorean, just })
+    {
+        const auto want = scale (t, bench.unitNow());
+        bool same = true;
+        for (size_t i = 0; i < want.size(); ++i) same = same && std::abs (std::log2 (bench.oscillator[i].hz() / want[i])) < 0.1 / 1200;
+        if (same) return t;
+    }
+    return own;
+}
+void Studio::untune()
+{
+    if (tuningBefore.size() != bench.oscillator.size()) return;
+    std::vector<double> present;
+    for (size_t i = 0; i < tuningBefore.size(); ++i) { present.push_back (bench.oscillator[i].hz()); bench.oscillator[i].tune (tuningBefore[i]); }
+    tuningBefore = present;
+    changedSinceSave = true;
+}
+void Studio::setUnit (SourceControls::Unit u)
+{
+    if (u == bench.unitNow()) return;
+    const auto t = tuning();
+    releaseKeys();
+    bench.unit = (float) u;
+    if (t != own) tune (t);                                // the same scale on the new keys, but never over a tuning made by hand
+    changedSinceSave = true;
+}
+
+void Studio::post (KeyEvent e)
+{
+    const juce::SpinLock::ScopedLockType lock (postLock);
+    int a, na, b, nb;
+    eventFifo.prepareToWrite (1, a, na, b, nb);
+    if (na > 0) events[(size_t) a] = e;
+    eventFifo.finishedWrite (na);
+}
+void Studio::playKey (int note, bool down)
+{
+    if (! down) { post ({ KeyEvent::key, -1, 0, note, false }); return; }      // whichever circuit it was playing
+    if (const auto [circuit, octave] = bench.circuitFor (note); circuit >= 0) post ({ KeyEvent::key, circuit, octave, note, true });
+}
+void Studio::fire (bool down) { post ({ KeyEvent::gun, 0, 0, 0, down }); }
+void Studio::releaseKeys (bool quickly) { post ({ quickly ? KeyEvent::letGo : KeyEvent::releaseAll, 0, 0, 0, false }); }
+void Studio::playEvents()
+{
+    int a, na, b, nb;
+    const int waiting = eventFifo.getNumReady();
+    eventFifo.prepareToRead (waiting, a, na, b, nb);
+    for (int i = 0; i < na + nb; ++i)
+    {
+        const auto& e = events[(size_t) (i < na ? a + i : b + i - na)];
+        if (e.kind == KeyEvent::gun) instruments.fire (e.down);
+        else if (e.kind == KeyEvent::releaseAll) instruments.releaseAll();
+        else if (e.kind == KeyEvent::letGo) instruments.letGo();
+        else if (e.down) instruments.press (e.circuit, e.octave, e.note);
+        else instruments.release (e.note);
+    }
+    eventFifo.finishedRead (na + nb);
+}
+
 Studio::Studio (bool plugin) : inPlugin (plugin)
 {
     for (int i = 0; i < 3; ++i)
@@ -20,6 +152,41 @@ Studio::Studio (bool plugin) : inPlugin (plugin)
     controls["saturation"] = { &saturation, 0, 6, "Tape saturation" };
     controls["wow"] = { &wow, 0, 0.02f, "Wow, slow drift in speed" };
     controls["flutter"] = { &flutter, 0, 0.01f, "Flutter, fast shake in speed" };
+    // Sound sources.
+    const auto fixed = [] (int places, const char* unit) { return [places, unit] (float v) { return juce::String (v, places) + unit; }; };
+    for (int i = 0; i < sources::oscillators; ++i)
+    {
+        auto& o = bench.oscillator[(size_t) i]; const auto n = juce::String (i + 1), id = "osc" + n + ".", label = "Oscillator " + n + " ";
+        controls[id + "dial"] = { &o.dial, 0, 1, label + "frequency", {}, {}, [&o] (float v) { return juce::String (std::pow (10.0, 1 + std::round (o.range.load()) + v), 1) + " c/s"; } };
+        controls[id + "range"] = { &o.range, 0, 3, label + "range" };
+        controls[id + "square"] = { &o.square, 0, 1, label + "square wave" };
+        controls[id + "mark"] = { &o.mark, 0.05f, 0.95f, label + "mark-space ratio" };
+        controls[id + "level"] = { &o.level, 0, 1, label + "output" };
+        controls[id + "steady"] = { &o.steady, 0, 1, label + "steady sound" };
+        const auto k = "key" + n + "."; const auto key = "Keying circuit " + n + " ";
+        controls[k + "attack"] = { &bench.attack[(size_t) i], 0, 2, key + "attack" };
+        controls[k + "decay"] = { &bench.decay[(size_t) i], 0, (float) sources::holdPosition, key + "decay" };
+        controls[k + "feed"] = { &bench.feed[(size_t) i], 0, sources::oscillators - 1, key + "oscillator" };
+    }
+    controls["keying.unit"] = { &bench.unit, 0, 2, "Keying unit" };
+    controls["keying.octaves"] = { &bench.octaves, 0, 1, "Keys in every octave" };
+    controls["keying.level"] = { &bench.keyLevel, 0, 1, "Keying unit output" };
+    controls["osc.drift"] = { &bench.drift, 0, 20, "Oscillator drift", {}, {}, fixed (1, " cents") };
+    controls["sources.monitor"] = { &bench.monitor, 0, 1, "Sound sources monitor level" };
+    controls["wob.on"] = { &bench.wobOn, 0, 1, "Wobbulator on" };
+    controls["wob.dial"] = { &bench.wobDial, 0, 1, "Wobbulator frequency", {}, {}, [] (float v) { return juce::String (juce::roundToInt (20 * std::pow (1000.0, (double) v))) + " c/s"; } };
+    controls["wob.fine"] = { &bench.wobFine, -50, 50, "Wobbulator frequency increment", {}, {}, fixed (1, " c/s") };
+    controls["wob.rate"] = { &bench.wobRate, 0, 8, "Wobbulator modulation frequency" };
+    controls["wob.depth"] = { &bench.wobDepth, 0, 8, "Wobbulator frequency deviation" };
+    controls["wob.scan"] = { &bench.wobScan, 0, 60, "Wobbulator automatic scanning", {}, {}, fixed (1, " s") };
+    controls["wob.level"] = { &bench.wobLevel, 0, 1, "Wobbulator output" };
+    controls["noise.on"] = { &bench.noiseOn, 0, 1, "White noise on" };
+    controls["noise.level"] = { &bench.noiseLevel, 0, 1, "White noise output" };
+    controls["gun.decay"] = { &bench.gunDecay, 0.05f, 4, "Gunfire decay", {}, {}, fixed (2, " s") };
+    controls["gun.cutoff"] = { &bench.gunCutoff, 0, 1, "Gunfire distance (low-pass filter)", {}, {}, [] (float v) { return juce::String (juce::roundToInt (60 * std::pow (200.0, (double) v))) + " c/s"; } };
+    controls["gun.rate"] = { &bench.gunRate, 0, 20, "Gunfire shots a second (0 is single)", {}, {}, fixed (1, "") };
+    controls["gun.ricochet"] = { &bench.gunRicochet, 0, 1, "Gunfire ricochet" };
+    controls["gun.level"] = { &bench.gunLevel, 0, 1, "Gunfire output" };
     writerThread.startThread();
     reset();
 }
@@ -32,6 +199,10 @@ void Studio::reset()
     lastRemoved.reset();
     for (auto& l : rackLevel) l = 0.8f;
     if (onReset) onReset();
+    releaseKeys (true);
+    bench.reset();
+    { size_t i = 0; for (double hz : scale (equal, bench.unitNow())) bench.oscillator[i++].tune (hz); }
+    tuningBefore.clear();
     for (int i = 0; i < 3; ++i)
     {
         auto& d = decks[(size_t) i];
@@ -59,6 +230,7 @@ void Studio::prepare (double sampleRate)
         d.bench->prepare (sampleRate);
         d.bench->setPosition (at + headGap);
     }
+    instruments.prepare (sampleRate);
     for (auto& h : heard) h.fill (0);
     for (auto& p : passed) p.fill (0);
     masterNow = 0;
@@ -84,6 +256,7 @@ void Studio::beginRender()
     for (auto& h : heard) h.fill (0);
     for (auto& p : passed) p.fill (0);
     now = 0; snap = true; wasPlaying = false;
+    instruments.begin (0);
     isRendering = true;
 }
 void Studio::endRender()
@@ -98,6 +271,7 @@ void Studio::endRender()
         d.bench->setPosition (d.before.place + headGap);
         d.followed = false; d.startIn = -1;
     }
+    instruments.begin (0);
     wasPlaying = false; snap = true;
 }
 
@@ -110,6 +284,8 @@ void Studio::hostTime (bool playing, double seconds, int numSamples, bool render
 
     nowSeconds = seconds; hostSeconds = seconds;
     const bool started = playing && (! wasPlaying || jumped);
+    // Known state at the start of the song, so that a render matches it. A loop in the song lets ringing notes ring on.
+    if (playing && ! wasPlaying) instruments.begin (seconds);
     for (size_t i = 0; i < 3; ++i)
     {
         auto& d = decks[i];
@@ -221,7 +397,9 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
     const bool isLaced = laced;
     const float fade = 1.0f - std::exp (-1.0f / (0.01f * (float) rate));
     std::array<float, 3> inPeak {}, outPeak {}, rackPeak {};
-    float masterPeak = 0;
+    float masterPeak = 0, sourcePeak = 0;
+    playEvents();
+    const auto sounds = bench.settings();
 
     for (int start = 0, n = 0; start < numSamples; start += n)
     {
@@ -238,6 +416,10 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             for (int c = 0; c < 2; ++c)
                 if (const int from = juce::jmin (c, numIn - 1); from >= 0 && in[from] != nullptr) std::copy_n (in[from] + start, n, dry[(size_t) c].data());
 
+        instruments.process (sounds, { made[1].data(), made[0].data(), made[2].data(), made[3].data(), made[4].data() }, n);
+        std::array<float, chunk> together {};
+        for (auto& x : made) for (int i = 0; i < n; ++i) together[(size_t) i] += x[(size_t) i];
+
         // What each record amplifier is plugged into. Other machines arrive one chunk late (about 1 ms).
         std::array<bool, 3> live {};
         for (size_t m = 0; m < 3; ++m)
@@ -253,6 +435,8 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
                 const float* a = numIn > 0 ? in[0] : nullptr; const float* b = numIn > 1 ? in[1] : a;
                 if (a != nullptr && b != nullptr) { for (int i = 0; i < n; ++i) both[(size_t) i] = 0.5f * (a[start + i] + b[start + i]); from = both.data(); }
             }
+            else if (src == Source::allSources) from = together.data();
+            else if (src >= Source::keying) from = made[(size_t) src - (size_t) Source::keying].data();
             else if (src >= Source::plugin1) { if (const auto* p = rackAudio[(size_t) src - (size_t) Source::plugin1]) from = p + start; }
             else if (src >= Source::machine1 && (size_t) src - (size_t) Source::machine1 != m) 
             {
@@ -308,7 +492,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             const bool howl = ! inPlugin && decks[m].record && live[m] && ! decks[m].hearInput;
             target[m] = howl ? 0.0f : decks[m].level * (winding ? 0.1f : 1.0f);
         }
-        if (snap) { hearing = target; masterNow = master; directNow = direct; snap = false; }
+        if (snap) { hearing = target; masterNow = master; directNow = direct; sourcesHearing = bench.monitor; snap = false; }
         std::array<float, chunk> mix {};
         for (int i = 0; i < n; ++i)
         {
@@ -321,6 +505,9 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
                 if (separateOut[m] != nullptr) separateOut[m][start + i] = overload (x * masterNow, 0.98f);
                 else sum += x;
             }
+            sourcesHearing += fade * (bench.monitor - sourcesHearing);
+            sum += sourcesHearing * together[(size_t) i];
+            sourcePeak = juce::jmax (sourcePeak, std::abs (together[(size_t) i]));
             for (size_t k = 0; k < 3; ++k)
             {
                 rackHearing[k] += fade * (rackLevel[k] - rackHearing[k]);
@@ -353,7 +540,10 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
     const auto hold = [&] (std::atomic<float>& meter, float peak)
     { meter = juce::jmax (peak, meter.load() * std::exp (-(float) numSamples / (0.35f * (float) rate))); };
     for (size_t m = 0; m < 3; ++m) { hold (decks[m].inputMeter, inPeak[m]); hold (decks[m].outputMeter, outPeak[m]); hold (rackMeter[m], rackPeak[m]); }
-    hold (masterMeter, masterPeak);
+    hold (masterMeter, masterPeak); hold (sourceMeter, sourcePeak);
+    int lit = 0;
+    for (int c = 0; c < sources::circuits; ++c) if (instruments.sounding (c)) lit |= 1 << c;
+    soundingNow = lit;
 }
 
 // Message thread ----------------------------------------------------------------------------------
@@ -827,6 +1017,11 @@ bool Studio::toXml (juce::XmlElement& xml, const WriteTape& write, juce::String&
         e->setAttribute ("name", s.name); e->setAttribute ("notes", s.notes);
         if (! add (*e, "shelf" + juce::String (++n), s.strip, s.lost)) return false;
     }
+    for (auto& o : bench.oscillator)
+    {
+        auto* e = xml.createNewChildElement ("oscillator");
+        e->setAttribute ("label", o.label);
+    }
     if (onSave) onSave (xml);
     return true;
 }
@@ -862,11 +1057,13 @@ bool Studio::fromXml (const juce::XmlElement& xml, const ReadTape& read, juce::S
         if (const auto c = controls.find (e->getStringAttribute ("id")); c != controls.end())
             *c->second.value = juce::jlimit (c->second.low, c->second.high, (float) e->getDoubleAttribute ("value"));
     size_t i = 0;
+    for (auto* e : xml.getChildWithTagNameIterator ("oscillator")) if (i < bench.oscillator.size()) bench.oscillator[i++].label = e->getStringAttribute ("label").substring (0, 40);
+    i = 0;
     for (auto* e : xml.getChildWithTagNameIterator ("machine"))
     {
         auto& d = decks[i];
         d.name = e->getStringAttribute ("name"); d.nominal = e->getDoubleAttribute ("nominal", 15) < 11 ? 7.5f : 15.0f;
-        d.source = juce::jlimit (0, (int) Source::inputs, e->getIntAttribute ("source"));
+        d.source = juce::jlimit (0, (int) Source::allSources, e->getIntAttribute ("source"));
         d.erase = e->getBoolAttribute ("erase", true); d.hearInput = e->getBoolAttribute ("hearInput");
         d.follow = e->getBoolAttribute ("follow"); d.cueTime = e->getDoubleAttribute ("cueTime"); d.cuePlace = juce::jmax (0.0, e->getDoubleAttribute ("cuePlace"));
         put (d, machines[i].first);

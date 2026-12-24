@@ -40,6 +40,8 @@ public:
         source.addItem (s.inPlugin ? "Track" : "Inputs 1+2", 10);
         for (int i = 0; i < 3; ++i) if (i != number) source.addItem ("Machine " + juce::String (i + 1), 4 + i);
         if (! s.inPlugin) for (int i = 0; i < 3; ++i) source.addItem ("Plugin " + juce::String (i + 1), 7 + i);
+        source.addSeparator();
+        source.addItem ("Keying unit", 11); source.addItem ("Oscillators", 12); source.addItem ("Wobbulator", 13); source.addItem ("White noise", 14); source.addItem ("Gunfire", 15); source.addItem ("All sound sources", 16);
         source.setTooltip ("What this machine records");
         source.onChange = [this] { deck.source = source.getSelectedId() - 1; studio.changedSinceSave = true; };
         erase.setButtonText ("Erase"); erase.setTooltip ("Erase old sound while recording. Turn off to add sound on sound.");

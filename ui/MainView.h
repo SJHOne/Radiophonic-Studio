@@ -3,6 +3,7 @@
 #include "EditBlock.h"
 #include "RackView.h"
 #include "HostPanel.h"
+#include "SourceView.h"
 
 /** The whole bench. Knows nothing of audio devices, so it can be drawn and tested without them.
     In the app it has a plugin rack; in the plugin it has none, and shows how to keep time with the song. */
@@ -39,6 +40,15 @@ public:
             addAndMakeVisible (v);
         }
         addAndMakeVisible (block);
+        bench.onMessage = [this] (juce::String t) { say (t); };
+        for (size_t i = 0; i < 3; ++i)
+        {
+            bench.machine[i].onRecord = [this, i] { choose ((int) i); decks[(int) i]->toggleRecord(); };
+            bench.machine[i].onStop = [this, i] { choose ((int) i); decks[(int) i]->stopAll(); };
+            bench.machine[i].onPlay = [this, i] { choose ((int) i); decks[(int) i]->press (Transport::play); };
+        }
+        addChildComponent (bench);
+        add (page, "Sound sources", "Switch between the tape bench and the sound sources (Tab)", [this] { showSources (! bench.isVisible()); });
         for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) addAndMakeVisible (k);
         wow.centreOn (0.003); flutter.centreOn (0.0015);
 
@@ -63,9 +73,10 @@ public:
         keys.addItem ("Keyboard off", 1);
         for (int i = 0; i < 3; ++i) keys.addItem ("Keys play machine " + juce::String (i + 1), i + 2);
         for (int i = 0; rack != nullptr && i < Rack::slots; ++i) keys.addItem ("Keys play plugin " + juce::String (i + 1), i + 5);
+        keys.addItem ("Keys play the keying unit", 8); keys.addItem ("Keys fire the gun", 9);
         keys.setTooltip ("What the MIDI keyboard plays. A tape machine changes speed in semitones and plays from mark A; middle C is the recorded pitch.");
         keys.setSelectedId (1, juce::dontSendNotification);
-        keys.onChange = [this] { const int k = keys.getSelectedId(); midi.keysDeck = k < 5 ? k - 2 : -1; if (rack != nullptr) rack->setKeys (k < 5 ? -1 : k - 5); else studio.changedSinceSave = true; };
+        keys.onChange = [this] { const int k = keys.getSelectedId(); midi.setKeys (k < 5 ? k - 2 : k >= 8 ? k - 5 : -1); if (rack != nullptr) rack->setKeys (k < 5 || k >= 8 ? -1 : k - 5); else studio.changedSinceSave = true; };
         keys.setWantsKeyboardFocus (false); addAndMakeVisible (keys);
 
         // Editing.
@@ -116,6 +127,19 @@ public:
         repaint();
     }
     void refreshNow() { timerCallback(); }
+    bool isSourcesShown() const { return bench.isVisible(); }
+    SourceView& sourcesPage() { return bench; }
+    /** The sound sources take the place of the machines and the editing block; the shelf stays. */
+    void showSources (bool on)
+    {
+        bench.setVisible (on); block.setVisible (! on);
+        for (auto* d : decks) d->setVisible (! on);
+        for (auto* c : std::initializer_list<juce::Component*> { &markA, &markB, &toSound, &goA, &cut, &copy, &keep, &loop, &turn, &leader, &dub, &undo, &redo, &setB, &angleBox, &noteBox, &bpm, &wave }) c->setVisible (! on);
+        page.setButtonText (on ? "Tape bench" : "Sound sources");
+        // Nothing else is using the keyboard: let it play what is on show.
+        if (on && midi.keysDeck < 0 && (rack == nullptr || rack->getKeys() < 0)) { midi.setKeys (MidiMap::keysPlayKeying); say ("The MIDI keyboard now plays the keying unit"); }
+        repaint();
+    }
     /** After the whole session has been replaced. */
     void reload() { shelfCount = studio.shelf.size(); list.updateContent(); list.repaint(); choose (0); }
     bool working() const { return jobs.getNumJobs() > 0; }
@@ -153,23 +177,27 @@ public:
     {
         g.fillAll (colours::room);
         g.setColour (colours::bench); g.fillRect (benchArea);
-        g.setColour (colours::panel); g.fillRoundedRectangle (editArea.toFloat(), 6); g.fillRoundedRectangle (shelfArea.toFloat(), 6); g.fillRoundedRectangle (rackArea.toFloat(), 6);
+        g.setColour (colours::panel); if (! bench.isVisible()) g.fillRoundedRectangle (editArea.toFloat(), 6);
+        g.fillRoundedRectangle (shelfArea.toFloat(), 6); g.fillRoundedRectangle (rackArea.toFloat(), 6);
         g.fillRoundedRectangle (knobArea.toFloat(), 6);
         g.setColour (colours::ink); g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
         g.drawText (rack != nullptr ? "PLUGINS" : "WITH THE SONG", rackArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
         g.drawText ("TAPE SHELF", shelfArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
 
+        if (! bench.isVisible()) paintInfo (g);
+        g.setColour (colours::cream); g.setFont (juce::FontOptions (13.0f));
+        g.drawText (jobs.getNumJobs() > 0 ? "Working..." : message.isNotEmpty() ? message : deviceNote, statusArea, juce::Justification::left);
+        drawMeter (g, meterArea.toFloat(), studio.masterMeter, true);
+        if (dropping) { g.setColour (colours::amber); g.drawRect (getLocalBounds(), 4); }
+    }
+    void paintInfo (juce::Graphics& g)
+    {
         const auto& d = studio.decks[(size_t) deckNow()];
         const double len = std::abs (d.markB - d.markA), ips = d.ips();
         g.setFont (juce::FontOptions (12.5f));
         g.drawText ("Machine " + juce::String (deckNow() + 1) + "    A " + juce::String (d.markA, 2) + " in    B " + juce::String (d.markB, 2) + " in    length "
                         + juce::String (len, 2) + " in = " + juce::String (len / ips, 3) + " s at " + juce::String (ips, 1) + " ips        one note = " + juce::String (noteInches(), 2) + " in",
                     infoArea, juce::Justification::left);
-
-        g.setColour (colours::cream); g.setFont (juce::FontOptions (13.0f));
-        g.drawText (jobs.getNumJobs() > 0 ? "Working..." : message.isNotEmpty() ? message : deviceNote, statusArea, juce::Justification::left);
-        drawMeter (g, meterArea.toFloat(), studio.masterMeter, true);
-        if (dropping) { g.setColour (colours::amber); g.drawRect (getLocalBounds(), 4); }
     }
 
     void resized() override
@@ -179,7 +207,7 @@ public:
         auto bar = top.removeFromLeft (350);
         auto row = bar.removeFromTop (30);
         for (auto* b : { &newProject, &openProject, &saveProject, &import, &audio }) b->setBounds (row.removeFromLeft (68).reduced (2));
-        row = bar.removeFromTop (28); lace.setBounds (row.removeFromLeft (230).reduced (2)); sound.setBounds (row.reduced (2));
+        row = bar.removeFromTop (28); lace.setBounds (row.removeFromLeft (168).reduced (2)); sound.setBounds (row.removeFromLeft (84).reduced (2)); page.setBounds (row.reduced (2, 1));
         auto right = top.removeFromRight (290);
         row = right.removeFromTop (30);
         masterRec.setBounds (row.removeFromLeft (120).reduced (2)); keys.setBounds (row.reduced (2));
@@ -202,6 +230,7 @@ public:
         row = buttons.removeFromTop (30); put.setBounds (row.removeFromLeft (row.getWidth() / 2).reduced (2)); insert.setBounds (row.reduced (2));
         join.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (2)); more.setBounds (buttons.reduced (2));
 
+        bench.setBounds (r);
         editArea = r.removeFromBottom (juce::jlimit (230, 330, r.getHeight() * 36 / 100)); r.removeFromBottom (8);
         benchArea = r;
         auto dr = r.reduced (4);
@@ -227,6 +256,8 @@ public:
             return true;
         }
         auto* d = decks[selected];
+        if (k == juce::KeyPress::tabKey) { showSources (! bench.isVisible()); return true; }
+        if (bench.isVisible() && c != 'r' && k != juce::KeyPress::spaceKey && ! (c >= '1' && c <= '3')) return false;    // no unseen editing
         if (rack == nullptr && (k == juce::KeyPress::spaceKey || k == juce::KeyPress::returnKey)) return false;      // the host's own transport keys
         if (k == juce::KeyPress::spaceKey)
         {
@@ -253,9 +284,9 @@ private:
         if (host != nullptr) host->refresh();
         for (auto* d : decks) d->refresh();
         for (auto* v : plugins) v->refresh();
-        keys.setSelectedId (rack != nullptr && rack->getKeys() >= 0 ? rack->getKeys() + 5 : midi.keysDeck + 2, juce::dontSendNotification);
+        keys.setSelectedId (rack != nullptr && rack->getKeys() >= 0 ? rack->getKeys() + 5 : midi.keysDeck < 3 ? midi.keysDeck + 2 : midi.keysDeck + 5, juce::dontSendNotification);
         for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) k->refresh();
-        block.refresh();
+        if (bench.isVisible()) bench.refresh(); else block.refresh();
         lace.setToggleState (studio.laced, juce::dontSendNotification); sound.setToggleState (studio.tapeSound, juce::dontSendNotification);
         masterRec.setToggleState (studio.isMasterRunning(), juce::dontSendNotification);
         if (++messageAge > 30 * 8) message.clear();
@@ -431,8 +462,9 @@ private:
     juce::OwnedArray<SlotView> plugins;
     juce::OwnedArray<DeckView> decks;
     EditBlock block;
+    SourceView bench { studio, midi };
     Knob spacing, hiss, saturation, wow, flutter, master;
-    juce::TextButton newProject, openProject, saveProject, import, audio, masterRec, markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, put, insert, join, more;
+    juce::TextButton newProject, openProject, saveProject, import, audio, masterRec, page, markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, put, insert, join, more;
     juce::ToggleButton lace, sound, wave;
     juce::ComboBox keys, angleBox, noteBox;
     juce::Label bpm;

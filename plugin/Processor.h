@@ -10,7 +10,11 @@ public:
     {
         // Every bench knob can be automated. Order and ids must never change, or saved automation breaks.
         for (auto* id : { "machine1.speed", "machine1.input", "machine1.level", "machine1.echo", "machine2.speed", "machine2.input", "machine2.level", "machine2.echo",
-                          "machine3.speed", "machine3.input", "machine3.level", "machine3.echo", "spacing", "hiss", "saturation", "wow", "flutter", "master", "direct" })
+                          "machine3.speed", "machine3.input", "machine3.level", "machine3.echo", "spacing", "hiss", "saturation", "wow", "flutter", "master", "direct",
+                          // Phase 5
+                          "sources.monitor", "keying.level", "osc.drift", "wob.dial", "wob.fine", "wob.level", "noise.level", "gun.decay", "gun.cutoff", "gun.rate", "gun.level",
+                          "osc1.dial", "osc2.dial", "osc3.dial", "osc4.dial", "osc5.dial", "osc6.dial", "osc7.dial", "osc8.dial", "osc9.dial", "osc10.dial", "osc11.dial", "osc12.dial",
+                          "osc1.level", "osc2.level", "osc3.level", "osc4.level", "osc5.level", "osc6.level", "osc7.level", "osc8.level", "osc9.level", "osc10.level", "osc11.level", "osc12.level" })
         {
             auto& c = studio.controls.at (id);
             auto* p = new Parameter (id, c);
@@ -62,6 +66,7 @@ public:
             studio.hostTime (playing, seconds + (playing ? from / rate : 0.0), to - from, isNonRealtime());
             studio.process (in, juce::jmin (2, numIn), out, juce::jmin (2, numOut), to - from);
         };
+        studio.hostTime (playing, seconds, 0, isNonRealtime());       // starting the song clears the sources: before its first note, not after
         int at = 0;
         for (const auto e : events)                      // notes start exactly where they fall
         {
@@ -137,14 +142,14 @@ public:
 private:
     struct Parameter : juce::AudioProcessorParameterWithID
     {
-        Parameter (const juce::String& id, const Studio::Control& c) : AudioProcessorParameterWithID (juce::ParameterID { id, 1 }, c.label), value (*c.value), low (c.low), high (c.high), initial (toHost (c.value->load())) {}
+        Parameter (const juce::String& id, const Studio::Control& c) : AudioProcessorParameterWithID (juce::ParameterID { id, 1 }, c.label), value (*c.value), low (c.low), high (c.high), show (c.show), initial (toHost (c.value->load())) {}
         float toHost (float v) const { return juce::jlimit (0.0f, 1.0f, (v - low) / (high - low)); }
         float getValue() const override { return toHost (value); }
         void setValue (float v) override { value = low + (high - low) * juce::jlimit (0.0f, 1.0f, v); }
         float getDefaultValue() const override { return initial; }
-        juce::String getText (float v, int) const override { return juce::String (low + (high - low) * v, high <= 0.05f ? 4 : 2); }
+        juce::String getText (float v, int) const override { const float x = low + (high - low) * v; return show ? show (x) : juce::String (x, high <= 0.05f ? 4 : 2); }
         float getValueForText (const juce::String& t) const override { return toHost (t.getFloatValue()); }
-        std::atomic<float>& value; const float low, high, initial;
+        std::atomic<float>& value; const float low, high; const std::function<juce::String (float)> show; const float initial;
     };
 
     static BusesProperties buses (bool instrument)
@@ -175,7 +180,7 @@ private:
         const bool ok = studio.fromXml (xml, [&] (const juce::XmlElement& e, tape::Strip& s) { return TapeStore::read (e, { folder, store.folder, TapeStore::defaultFolder() }, s); }, error);
         if (! ok) { problem = error; return; }
         store.folder = folder;
-        midi.keysDeck = juce::jlimit (-1, 2, xml.getIntAttribute ("keys", -1));
+        midi.keysDeck = juce::jlimit (-1, MidiMap::keysFireGun, xml.getIntAttribute ("keys", -1));
         midi.fromText (xml.getStringAttribute ("midi"));
         windowSize = { juce::jlimit (1120, 6000, xml.getIntAttribute ("width", 1240)), juce::jlimit (760, 4000, xml.getIntAttribute ("height", 800)) };
         const auto lost = studio.lostTapes();

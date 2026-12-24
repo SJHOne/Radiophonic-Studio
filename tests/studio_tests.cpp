@@ -338,9 +338,54 @@ static void character()
     dir.deleteRecursively();
 }
 
+/** The plan's test for phase 5: tune the bank, play it, and make tapes from every source. */
+static void soundSources()
+{
+    Room r; auto& s = r.studio; auto& b = s.bench; juce::String why; s.tapeSound = false; b.drift = 0; b.monitor = 1;
+    // Which key plays what.
+    using P = std::pair<int, int>;
+    check (b.unitNow() == SourceControls::second && b.circuitFor (60) == P (0, 0) && b.circuitFor (64) == P (2, 0) && b.circuitFor (72) == P (7, 0) && b.circuitFor (61).first < 0, "eight circuits on the white keys");
+    check (b.circuitFor (76) == P (2, 1) && b.circuitFor (48) == P (0, -1), "other octaves reach the same oscillators"); b.octaves = 0; check (b.circuitFor (76).first < 0, "   unless switched off"); b.octaves = 1;
+    near (b.oscillator[5].hz(), 440, 0.01, "tuned with A at 440");
+    s.setUnit (SourceControls::extended); near (b.oscillator[9].hz(), 440, 0.01, "all twelve keys: the scale moves to fit"); check (b.circuitFor (61) == P (1, 0) && b.circuitFor (72) == P (0, 1), "black keys play, and the top C");
+    s.tune (Studio::pythagorean); near (b.oscillator[7].hz() / b.oscillator[0].hz(), 1.5, 1e-5, "Pythagorean fifth"); check (s.tuning() == Studio::pythagorean, "   recognised"); s.tune (Studio::just); near (b.oscillator[4].hz() / b.oscillator[0].hz(), 1.25, 1e-5, "just third");
+    b.oscillator[3].tune (333.3); check (s.tuning() == Studio::own, "tuned by hand"); s.setUnit (SourceControls::first); near (b.oscillator[3].hz(), 333.3, 0.01, "changing unit leaves hand tuning alone"); s.tune (Studio::equal); s.untune(); near (b.oscillator[3].hz(), 333.3, 0.01, "and it can be brought back");
+    s.setUnit (SourceControls::extended); s.tune (Studio::equal);
+
+    // Play a chord, record it, and compare what is on the tape.
+    s.decks[0].source = (int) Source::keying; s.decks[0].inputGain = 1; for (auto& d : b.decay) d = 2;
+    r.record (0, true); r.press (0, Transport::play); r.run (0.5); for (int n : { 60, 64, 67 }) s.playKey (n, true); const auto live = r.listen (1); check (s.isCircuitSounding (4) && ! s.isCircuitSounding (3), "the keys down are shown");
+    for (int n : { 60, 64, 67 }) s.playKey (n, false); r.run (1); check (! s.isCircuitSounding (4), "notes end"); r.record (0, false); r.press (0, Transport::stop); r.settle();
+    for (double hz : { 261.63, 329.63, 392.0 }) check (levelAt (live, hz, 10000, 32768) > 0.2, "heard while recording", levelAt (live, hz, 10000, 32768));
+    s.playFrom (0, 0); const auto back = r.listen (2.5); r.press (0, Transport::stop); r.settle(); for (double hz : { 261.63, 329.63, 392.0 }) near (levelAt (back, hz, 48000, 32768) / 0.8, levelAt (live, hz, 10000, 32768), 0.01, "and the same on the tape");
+    check (levelAt (back, 311.13, 48000, 32768) < 0.001, "nothing else on it");
+    // While recording, the replay head is kept off the loudspeakers, or every note would be heard twice.
+    r.record (0, true); r.press (0, Transport::play); r.run (0.5); s.playKey (60, true); r.run (0.5); s.decks[0].level = 1; const double one = rms (r.listen (0.5)); near (one, 0.5 * 0.7 / std::sqrt (2.0), 0.01, "one note at one level while recording"); s.releaseKeys (true); r.record (0, false); r.press (0, Transport::stop); r.settle();
+
+    // Every source reaches its own place on the menu, and "all" is their sum.
+    b.wobOn = 1; b.noiseOn = 1; b.oscillator[11].steady = 1;
+    for (auto src : { Source::keying, Source::oscillators, Source::wobbulator, Source::noise, Source::gunfire, Source::allSources })
+    {
+        s.decks[1].source = (int) src; s.playKey (60, true); s.fire (true); s.decks[1].inputMeter = 0; r.run (0.2); check (s.decks[1].inputMeter > 0.05f, "source " + juce::String ((int) src) + " arrives", s.decks[1].inputMeter); s.fire (false); s.releaseKeys (true); r.run (1.2);
+        if (src == Source::keying || src == Source::gunfire) check (s.decks[1].inputMeter < 0.02f, "   and only that one", s.decks[1].inputMeter);
+    }
+    b.wobOn = 0; b.noiseOn = 0; b.oscillator[11].steady = 0; r.run (0.1); check (rms (r.listen (0.2)) < 1e-6, "all off is silent", rms (r.heard));
+    for (int i = 0; i < 2000; ++i) s.playKey (60 + i % 12, i % 2 == 0);                                                   // far more than the queue holds, with no audio running
+    s.releaseKeys (true); r.run (0.1); s.releaseKeys (true); r.run (0.5); check (rms (r.listen (0.2)) < 1e-6, "a flood of keys does no harm", rms (r.heard));
+
+    // Saved with the project; older projects open with everything at rest.
+    b.oscillator[2].tune (1234.5); b.oscillator[2].square = 1; b.oscillator[2].label = "Wind"; b.decay[4] = 11; b.attack[4] = 2; b.feed[4] = 7; b.gunRicochet = 1; s.decks[2].source = (int) Source::allSources;
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-sources", ""); juce::String error; check (s.save (dir, error), "saved " + error);
+    Room q; auto& o = q.studio; check (o.open (dir, error), "opened " + error); const auto& c = o.bench; near (c.oscillator[2].hz(), 1234.5, 0.01, "tuning returns");
+    check (c.oscillator[2].square == 1 && c.oscillator[2].label == "Wind" && c.decay[4] == 11 && c.attack[4] == 2 && c.feed[4] == 7 && c.gunRicochet == 1 && c.unitNow() == SourceControls::extended && o.decks[2].source == (int) Source::allSources, "and everything else");
+    const auto file = dir.getChildFile ("project.xml"); auto xml = juce::parseXML (file); juce::Array<juce::XmlElement*> gone;
+    for (auto* e : xml->getChildIterator()) { const auto id = e->getStringAttribute ("id"); if (e->hasTagName ("oscillator") || id.startsWith ("osc") || id.startsWith ("key") || id.startsWith ("wob") || id.startsWith ("gun") || id.startsWith ("noise") || id.startsWith ("sources")) gone.add (e); } for (auto* e : gone) xml->removeChildElement (e, true); xml->writeTo (file);
+    check (gone.size() > 100 && o.open (dir, error) && c.unitNow() == SourceControls::second && c.oscillator[2].label.isEmpty() && std::abs (c.oscillator[5].hz() - 440) < 0.01, "a project from before the sources opens too"); dir.deleteRecursively();
+}
+
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files }, { "character", character } };
+    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;

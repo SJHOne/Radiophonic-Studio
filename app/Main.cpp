@@ -66,7 +66,7 @@ private:
     }
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
     {
-        if (! midi.takes (m)) rack.midiIn (m);           // straight to the plugin being played, with no delay
+        if (! midi.takes (m)) { if (! midi.toSources (m)) rack.midiIn (m); }      // straight to what is being played, with no delay
         if (m.isController() || m.isNoteOnOrOff())
             juce::MessageManager::callAsync ([this, m, ok = alive] { if (*ok) midi.handle (m); });
     }

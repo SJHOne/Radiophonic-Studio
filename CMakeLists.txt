@@ -22,6 +22,15 @@ foreach(group strip replay speed reverse splice loop echo feedback record realti
   add_test(NAME tape_${group} COMMAND tape_tests ${group})
 endforeach()
 
+add_executable(source_tests tests/source_tests.cpp)
+target_link_libraries(source_tests PRIVATE radiophonic_dsp)
+if(MSVC)
+  target_compile_options(source_tests PRIVATE /W4)
+endif()
+foreach(group oscillator keying wobbulator gunfire repeatable)
+  add_test(NAME source_${group} COMMAND source_tests ${group})
+endforeach()
+
 add_executable(tape_demo tests/demo.cpp)
 target_link_libraries(tape_demo PRIVATE radiophonic_dsp)
 
@@ -51,7 +60,7 @@ if(RS_BUILD_JUCE)
   target_sources(studio_tests PRIVATE tests/studio_tests.cpp)
   target_compile_definitions(studio_tests PRIVATE ${RS_COMMON_DEFS})
   target_link_libraries(studio_tests PRIVATE studio juce::juce_recommended_config_flags)
-  foreach(group session machines edits files character)
+  foreach(group session machines edits files character sources)
     add_test(NAME studio_${group} COMMAND studio_tests ${group})
   endforeach()
 
@@ -121,7 +130,7 @@ if(RS_BUILD_JUCE)
   target_include_directories(plugin_tests PRIVATE plugin ui)
   target_compile_definitions(plugin_tests PRIVATE ${RS_COMMON_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
   target_link_libraries(plugin_tests PRIVATE rack juce::juce_recommended_config_flags)
-  foreach(group renders places echo saving playing)
+  foreach(group renders places echo saving playing sources)
     add_test(NAME plugin_${group} COMMAND plugin_tests ${group})
   endforeach()
 

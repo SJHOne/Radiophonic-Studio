@@ -3,7 +3,7 @@
 A software version of the BBC Radiophonic Workshop's 1963-68 tape rooms.
 Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 
-**State:** phases 0 to 4. The tape bench works as an app, which can use VST3 plugins, and as a plugin for Cubase.
+**State:** phases 0 to 5. The tape bench and the sound sources work as an app, which can use VST3 plugins, and as plugins for Cubase.
 
 Double-click `Radiophonic Studio.bat` to run it.
 
@@ -35,6 +35,23 @@ Three slots at the lower right hold VST3 instruments or effects.
 
 Plugins and their settings are saved with the project. If one is missing when a project opens, its settings are
 kept. Plugins are heard and recorded in mono. MIDI knobs not tied to the bench go to the plugin being played.
+
+## Sound sources
+Press **Sound sources** (or Tab). The MIDI keyboard then plays the keying unit, unless it was already playing something else.
+
+- **Twelve oscillators**, laid out like a Jason AG-10. The dial runs backwards, as on the original. Hold Ctrl while dragging for
+  fine tuning, or click the reading and type `440` or `C#4+20`. **KEYED** sounds only through the keying unit; **STEADY** sounds all the time.
+  **MARK** changes the width of a square wave. Double-click the white strip to write a label.
+- **Keying unit.** Lever: attack. Knob: decay, from 0.2 to 5 seconds, then hold. **Let go** ends held notes.
+  - *Second unit*: eight circuits on the white keys. *All twelve keys*: the same with black keys. *First unit*: decay only, with a click.
+  - The tuning menu sets a piano, Pythagorean or just scale, and can go back to the tuning before.
+  - **Every octave** lets keys in other octaves play the same oscillators. The real unit had one octave.
+- **Wobbulator**: one turn of the dial covers 20 to 20,000 c/s. **Scan** sweeps the whole range by itself.
+- **Gunfire**: hold **FIRE** with **Rapid** turned up for a machine gun. A low **Distance** setting sounds far away.
+
+To record, press **REC** beside a machine at the foot of the page. The source menu on the tape bench can choose one source alone.
+While recording in the app you hear the source itself; tick **Hear rec** on the machine to hear the tape too, for echo.
+In Cubase you hear both, so turn **Monitor** at the foot of the page down to hear only tape.
 
 ## In Cubase
 Close Cubase and double-click `Install plugins for Cubase.bat`. There are two plugins:
@@ -93,6 +110,8 @@ To check the audio interface, playing only silence and keeping nothing:
 
 ## Rules for using the engine
 - One control thread loads tapes, takes snapshots and calls `Bench::service()` about every 50 ms.
+- `dsp/Sources.h` holds the sound sources. They advance on a clock counted from `begin()`, so renders do not depend on block size.
+- New automatable knobs go at the end of the list in `plugin/Processor.h`.
 - The audio thread only calls `process()`, `setPosition()` and `begin()`.
 - In the app, `Rack` runs the plugins and then `Studio`; it holds a slot's lock while its plugin runs.
 - A loaded tape waits until recording stops before it is swapped in.

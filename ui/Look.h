@@ -88,7 +88,22 @@ public:
 
     juce::String learning;                               // id of the control waiting for a knob
     std::map<int, juce::String> map;                     // channel * 128 + controller -> control id
-    std::atomic<int> keysDeck { -1 };                                   // machine played from the keyboard, or none
+    std::atomic<int> keysDeck { -1 };                                   // machine played from the keyboard, none, or:
+    static constexpr int keysPlayKeying = 3, keysFireGun = 4;
+
+    /** Any thread: notes for the sound sources go straight there, without waiting for the window. True if taken. */
+    bool toSources (const juce::MidiMessage& m)
+    {
+        const int d = keysDeck;
+        if (d < keysPlayKeying) return false;
+        if (m.isAllNotesOff()) studio.releaseKeys();
+        else if (! m.isNoteOnOrOff()) return false;
+        else if (d == keysPlayKeying) studio.playKey (m.getNoteNumber(), m.isNoteOn());
+        else studio.fire (m.isNoteOn());
+        return true;
+    }
+    /** Changing what the keys play must not leave notes sounding. */
+    void setKeys (int k) { if (k != keysDeck) { studio.releaseKeys(); keysDeck = k; } }
     std::function<void()> onLearned;
 
     void handle (const juce::MidiMessage& m)             // message thread
@@ -106,6 +121,7 @@ public:
                 if (const auto c = studio.controls.find (at->second); c != studio.controls.end())
                     *c->second.value = c->second.low + (c->second.high - c->second.low) * (float) m.getControllerValue() / 127.0f;
         }
+        else if (keysDeck >= keysPlayKeying) return;     // toSources() has had it
         else if (m.isNoteOn() && keysDeck >= 0)
         {
             auto& d = studio.decks[studio.laced ? 0 : (size_t) keysDeck];
@@ -131,7 +147,8 @@ public:
             heard = k;
             if (const auto* c = tied[(size_t) k].load()) *c->value = c->low + (c->high - c->low) * (float) m.getControllerValue() / 127.0f;
         }
-        else if (const int d = keysDeck; d >= 0)
+        else if (toSources (m)) return;
+        else if (const int d = keysDeck; d >= 0 && d < 3)
         {
             if (m.isNoteOn()) { held = m.getNoteNumber(); studio.key (d, held, true); }
             else if ((m.isNoteOff() && m.getNoteNumber() == held) || (m.isAllNotesOff() && held >= 0)) { studio.key (d, held, false); held = -1; }
@@ -185,7 +202,7 @@ class Knob : public juce::Component
 {
 public:
     Knob (Studio& s, MidiMap& m, const juce::String& controlId, const juce::String& caption, double reset, std::function<juce::String (double)> toText)
-        : midi (m), id (controlId), control (s.controls.at (controlId))
+        : studio (s), midi (m), id (controlId), control (s.controls.at (controlId))
     {
         slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
         slider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
@@ -196,7 +213,7 @@ public:
         slider.setTitle (control.label);
         slider.onValueChange = [this]
         {
-            *control.value = (float) slider.getValue();
+            *control.value = (float) slider.getValue(); studio.changedSinceSave = true;
             if (control.onTurn) { if (! held) hold (true); control.onTurn ((float) slider.getValue()); if (! dragging) hold (false); }
             refresh();
         };
@@ -219,14 +236,17 @@ public:
     /** Puts this value at the middle of the knob's travel, for finer control near the bottom. */
     void centreOn (double value) { slider.setSkewFactorFromMidPoint (value); refresh(); }
     void snapTo (double interval) { slider.setRange (control.low, control.high, interval); }
+    /** No words, only the knob: for panels that print their own. */
+    void bare() { plain = true; resized(); }
     void paint (juce::Graphics& g) override
     {
+        if (mapped) { g.setColour (colours::green); g.fillEllipse ((float) getWidth() - (plain ? 5.0f : 9.0f), plain ? 0.0f : 4.0f, 5, 5); }
+        if (plain) return;
         g.setColour (colours::ink);
         g.setFont (juce::FontOptions (11.5f, juce::Font::bold)); g.drawText (name, getLocalBounds().removeFromTop (14), juce::Justification::centred);
         g.setFont (juce::FontOptions (11.5f)); g.drawText (shown, getLocalBounds().removeFromBottom (14), juce::Justification::centred);
-        if (mapped) { g.setColour (colours::green); g.fillEllipse ((float) getWidth() - 9, 4, 5, 5); }
     }
-    void resized() override { slider.setBounds (getLocalBounds().reduced (0, 14)); }
+    void resized() override { slider.setBounds (plain ? getLocalBounds() : getLocalBounds().reduced (0, 14)); }
     void mouseDown (const juce::MouseEvent& e) override
     {
         if (! e.mods.isPopupMenu()) return;
@@ -239,12 +259,12 @@ public:
     juce::Slider slider;
 
 private:
-    MidiMap& midi;
+    Studio& studio; MidiMap& midi;
     juce::String id, name, shown;
     Studio::Control control;
     std::function<juce::String (double)> text;
     void hold (bool on) { if (on != held && control.onHold) control.onHold (on); held = on; }
-    bool mapped = false, held = false, dragging = false;
+    bool plain = false, mapped = false, held = false, dragging = false;
 };
 
 inline juce::String percent (double v) { return juce::String (juce::roundToInt (v * 100)) + "%"; }

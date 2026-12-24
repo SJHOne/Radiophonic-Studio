@@ -1,5 +1,6 @@
 #pragma once
 #include "Edits.h"
+#include "Sources.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <deque>
 #include <functional>
@@ -7,7 +8,8 @@
 #include <map>
 
 enum class Transport { stop, play, reverse, windBack, windOn, hand };
-enum class Source { none, input1, input2, machine1, machine2, machine3, plugin1, plugin2, plugin3, inputs };   // inputs: 1 and 2 together
+enum class Source { none, input1, input2, machine1, machine2, machine3, plugin1, plugin2, plugin3, inputs,      // inputs: 1 and 2 together
+                    keying, oscillators, wobbulator, noise, gunfire, allSources };
 
 /** One tape machine: controls, what the audio thread reports back, and the tape on it. */
 struct Deck
@@ -52,6 +54,37 @@ private:
     std::atomic<bool> loop { false };
     bool needsLoad = false, recorded = false, asked = false, askedFinal = false;
     int sinceAsked = 0;
+};
+
+/** The controls of the sound sources. All are plain numbers so that each can be tied to a MIDI knob and saved. */
+struct SourceControls
+{
+    enum Unit { first, second, extended };                 // twelve keys, decay only; eight white keys; the second with all keys
+    struct Oscillator
+    {
+        std::atomic<float> dial, range, square, mark, level, steady;                // dial 0 to 1 is 1 to 10 on the scale
+        double hz() const { return std::pow (10.0, 1 + std::round (range.load()) + dial); }
+        void tune (double hz)
+        {
+            const double x = std::log10 (juce::jlimit (10.0, 100000.0, hz)) - 1, r = juce::jlimit (0.0, 3.0, std::floor (x + 1e-9));
+            range = (float) r; dial = (float) (x - r);
+        }
+        juce::String label;                                // message thread only
+    };
+    std::array<Oscillator, sources::oscillators> oscillator;
+    std::array<std::atomic<float>, sources::circuits> attack, decay, feed;
+    std::atomic<float> unit, octaves, keyLevel, drift, monitor;
+    std::atomic<float> wobOn, wobDial, wobFine, wobRate, wobDepth, wobScan, wobLevel, noiseOn, noiseLevel;
+    std::atomic<float> gunDecay, gunCutoff, gunRate, gunRicochet, gunLevel;
+
+    Unit unitNow() const { return (Unit) juce::jlimit (0, 2, juce::roundToInt (unit.load())); }
+    int keysInUse() const { return unitNow() == second ? 8 : 12; }
+    double wobHz() const { return juce::jlimit (1.0, 20050.0, 20 * std::pow (1000.0, (double) wobDial) + wobFine); }
+    double cutoffHz() const { return 60 * std::pow (200.0, (double) gunCutoff); }
+    /** Which circuit a MIDI note plays, and how many octaves from the oscillator's own pitch; -1 for none. */
+    std::pair<int, int> circuitFor (int note) const;
+    sources::Settings settings() const;
+    void reset();
 };
 
 struct ShelfTape { juce::String name, notes; tape::Strip strip; juce::String lost; };
@@ -99,6 +132,22 @@ public:
     /** A key pressed or released on a machine, from any thread. */
     void key (int deck, int note, bool down);
     std::atomic<double> hostSeconds { 0 };
+
+    // Sound sources ---------------------------------------------------------------------------------
+    SourceControls bench;
+    /** Any thread. Notes sound at the next process(). */
+    void playKey (int note, bool down);
+    void fire (bool down);
+    void releaseKeys (bool quickly = false);               // quickly: also ends notes held at infinity
+    bool isCircuitSounding (int circuit) const { return (soundingNow >> circuit) & 1; }
+    std::atomic<float> sourceMeter { 0 };
+
+    /** Message thread. */
+    enum Tuning { equal, pythagorean, just, own };
+    void tune (Tuning);
+    Tuning tuning() const;                                 // own: tuned by hand
+    void untune();                                         // back to the tuning before
+    void setUnit (SourceControls::Unit);
 
     // Message thread ------------------------------------------------------------------------------
     std::array<juce::String, 3> rackNames;                 // empty where there is no plugin
@@ -161,6 +210,7 @@ public:
         std::atomic<float>* value; float low, high; juce::String label;
         std::function<void (float)> onTurn;                // told when a person turns the knob, or
         std::function<void (bool)> onHold;                 // takes hold of it and lets go: for the host
+        std::function<juce::String (float)> show;          // in words, where the number alone means little
     };
     std::map<juce::String, Control> controls;
 
@@ -174,6 +224,18 @@ private:
     tape::Bench& engine (Deck& d) { return isRendering ? *d.renderBench : *d.bench; }
     void beginRender(), endRender();
     void startWithHost (Deck&, double secondsPastCue);
+
+    struct KeyEvent { enum Kind { key, gun, releaseAll, letGo } kind; int circuit, octave, note; bool down; };
+    void post (KeyEvent);
+    void playEvents();
+    static std::vector<double> scale (Tuning, SourceControls::Unit);
+    sources::Sources instruments;
+    juce::SpinLock postLock;                               // between those who press keys; never taken to read them
+    juce::AbstractFifo eventFifo { 256 }; std::array<KeyEvent, 256> events {};
+    std::atomic<int> soundingNow { 0 };
+    std::array<std::array<float, 64>, 5> made {};          // keying unit, steady oscillators, wobbulator, noise, gunfire
+    float sourcesHearing = 0;
+    std::vector<double> tuningBefore;
 
     double rate = 48000;
     bool isRendering = false, wasPlaying = false, snap = false;         // audio thread

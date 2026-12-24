@@ -197,10 +197,31 @@ static void playing()
     std::unique_ptr<juce::AudioProcessorEditor> e (q.p.createEditor()); check (e != nullptr && e->getWidth() >= 1120, "window opens");
 }
 
+/** The sources in a host: exact timing, and renders that repeat and match playing. */
+static void instruments()
+{
+    Host h (true); auto& s = h.p.studio; auto& b = s.bench; h.p.midi.keysDeck = MidiMap::keysPlayKeying; h.idle();
+    b.oscillator[8].steady = 1; b.wobOn = 1; b.wobRate = 5; b.wobScan = 3; b.noiseOn = 1; b.oscillator[1].square = 1; for (auto& d : b.decay) d = 5;
+    // Machine 1 records the keying unit as it plays, for an echo.
+    s.decks[0].source = (int) Source::keying; s.decks[0].follow = true; s.decks[0].record = true; s.decks[0].echo = 0.5f;
+    h.notes = { { 0, juce::MidiMessage::noteOn (1, 60, 1.0f) }, { 9001, juce::MidiMessage::noteOff (1, 60) }, { 12345, juce::MidiMessage::noteOn (1, 62, 1.0f) }, { 13333, juce::MidiMessage::noteOn (1, 76, 1.0f) }, { 40000, juce::MidiMessage::noteOff (1, 62) }, { 61000, juce::MidiMessage::noteOff (1, 76) } };
+    const auto x = h.play (0, 3, 512, true), y = h.play (0, 3, 0, true); check (rms (x) > 0.05, "there is sound", rms (x)); check (x == y, "two renders are identical, whatever the block size", difference (x, y));
+    h.prepare (false); h.idle(); const auto live = h.play (0, 3, 480, false); check (x == live, "and match playing", difference (x, live)); h.idle(); const auto again = h.play (0, 3, 512, true); check (x == again, "and a later render", difference (x, again));
+
+    Host k (true); auto& c = k.p.studio; k.p.midi.keysDeck = MidiMap::keysPlayKeying; c.bench.drift = 0; c.setUnit (SourceControls::first); k.idle();
+    k.notes = { { 0, juce::MidiMessage::noteOn (1, 69, 1.0f) }, { 24000, juce::MidiMessage::noteOff (1, 69) }, { 90007, juce::MidiMessage::noteOn (1, 60, 1.0f) } }; const auto z = k.play (0, 2.5, 512, true);
+    check (rms (z, 100, 4000) > 0.05, "a note on the very first sample of the song sounds", rms (z, 100, 4000)); near (pitch (Audio (z.begin() + 4000, z.begin() + 24000), 48000), 440, 0.05, "at its own pitch");
+    size_t first = 90007 - 2000; while (first < z.size() && std::abs (z[first]) < 1e-5f) ++first; check (first >= 90007 && first < 90015, "a note starts where it is written, sample", (double) first, 90007);
+    k.p.midi.keysDeck = MidiMap::keysFireGun; k.notes = { { 5000, juce::MidiMessage::noteOn (1, 40, 1.0f) }, { 9000, juce::MidiMessage::noteOff (1, 40) } }; const auto g = k.play (0, 1, 512, true); check (rms (g, 0, 5000) == 0 && rms (g, 5000, 8000) > 0.02, "keys can fire the gun", rms (g, 5000, 8000));
+    juce::MemoryBlock state; k.prepare (false); k.idle(); k.p.getStateInformation (state); Host n (true); n.p.setStateInformation (state.getData(), (int) state.getSize()); check (n.p.midi.keysDeck == MidiMap::keysFireGun && n.p.studio.bench.unitNow() == SourceControls::first, "saved with the song");
+    const auto& ps = k.p.getParameters(); check (ps[18]->getName (99) == "Direct sound" && ps[19]->getName (99) == "Sound sources monitor level", "older automation still finds its knobs");
+    c.setUnit (SourceControls::extended); const int before = juce::roundToInt (c.bench.oscillator[0].hz()); ps[30]->setValue (0); near (c.bench.oscillator[0].hz(), 100, 0.01, "automation turns an oscillator's dial (was " + juce::String (before) + ")"); check (ps[30]->getText (0.5f, 20).contains ("316.2"), "   shown to the host as " + ps[30]->getText (0.5f, 20));
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    const std::map<std::string, void (*)()> groups { { "renders", renders }, { "places", places }, { "echo", echo }, { "saving", saving }, { "playing", playing } };
+    const std::map<std::string, void (*)()> groups { { "renders", renders }, { "places", places }, { "echo", echo }, { "saving", saving }, { "playing", playing }, { "sources", instruments } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;

@@ -47,6 +47,16 @@ public:
             const auto f = dir.getChildFile ("6 plugin.png"); f.deleteFile(); juce::FileOutputStream out (f);
             juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
         }
+        for (int size = 0; size < 2; ++size)
+        {
+            Studio p; MidiMap k (p); Rack q (p); q.prepare (48000, 480); MainView v (p, k, &q); v.setSize (size ? 1120 : 1320, size ? 760 : 860); v.showSources (true);
+            if (size) p.setUnit (SourceControls::extended);
+            p.bench.oscillator[2].square = 1; p.bench.oscillator[4].steady = 1; p.bench.oscillator[0].label = "Theme, bass"; p.bench.oscillator[5].tune (3210); p.bench.decay[2] = 11; p.bench.attack[1] = 2; p.playKey (64, true);
+            std::vector<float> l (480), r (480); float* op[] = { l.data(), r.data() }; for (int i = 0; i < 50; ++i) q.process (nullptr, 0, op, 2, 480);
+            v.refreshNow();
+            const auto f = dir.getChildFile (size ? "8 sources small.png" : "7 sources.png"); f.deleteFile(); juce::FileOutputStream out (f);
+            juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
+        }
         quit();
     }
     void shutdown() override {}

@@ -37,6 +37,7 @@ private:
         }
     }
     void check (bool ok, const juce::String& what) { log << (ok ? "ok    " : "FAIL  ") << what << "\n"; if (! ok) ++failures; }
+    void near (double got, double want, double tol, const juce::String& what) { check (std::abs (got - want) <= tol, what + ": " + juce::String (got, 3)); }
     void step (std::function<void()> f) { steps.push_back (std::move (f)); }
     void click (const juce::String& t, int skip = 0) { step ([this, t, skip] { auto* b = find (t, nullptr, skip); check (b != nullptr, "button " + t); if (b != nullptr) b->triggerClick(); }); }
     void key (int k, int mods = 0) { step ([this, k, mods] { check (v->keyPressed (juce::KeyPress (k, mods, 0)), "key " + juce::KeyPress (k, mods, 0).getTextDescription()); }); }
@@ -111,6 +112,22 @@ private:
             m.map[128 + 21] = "hiss"; m.fromText (m.toText());
             check (m.takes (juce::MidiMessage::controllerEvent (1, 21, 5)) && ! m.takes (juce::MidiMessage::controllerEvent (1, 1, 5)), "only knobs tied to the bench are kept from plugins");
         });
+
+        // The sound sources' page.
+        key (juce::KeyPress::tabKey);
+        step ([&]
+        {
+            check (v->isSourcesShown() && m.keysDeck == MidiMap::keysPlayKeying, "Tab shows the sources, and the keyboard plays them"); v->refreshNow();
+            auto& b = v->sourcesPage(); auto& k = b.keying; const auto at = [&] (int n) { return k.keyArea (n).getCentre().withY (k.keyArea (n).getBottom() - 6); };
+            const auto now = juce::Time::getCurrentTime(); const auto press = [&] (juce::Point<float> p) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys::leftButtonModifier, 0.5f, 0, 0, 0, 0, &k, &k, now, p, now, 1, false); };
+            k.mouseDown (press (at (64))); run (0.1); check (s.isCircuitSounding (2), "pressing a key on screen plays its circuit"); k.mouseDrag (press (at (67))); run (0.1); check (s.isCircuitSounding (4), "sliding to the next plays that"); k.mouseUp (press (at (67))); run (1); check (! s.isCircuitSounding (4), "letting go ends it");
+            m.toSources (juce::MidiMessage::noteOn (1, 60, 1.0f)); run (0.1); check (s.isCircuitSounding (0), "the MIDI keyboard plays too"); m.setKeys (-1); run (1); check (! s.isCircuitSounding (0), "switching the keyboard away ends its notes"); m.setKeys (MidiMap::keysPlayKeying);
+            auto* o = b.bank[3]; for (auto* c : o->getChildren()) if (auto* l = dynamic_cast<juce::Label*> (c); l != nullptr && l->getText().contains ("c/s")) l->setText ("Bb3 +10", juce::sendNotificationSync); near (s.bench.oscillator[3].hz(), 233.08 * std::pow (2, 10 / 1200.0), 0.05, "a pitch can be typed"); check (s.tuning() == Studio::own, "and counts as tuned by hand");
+            check (readFrequency ("440") == 440 && readFrequency ("1.5k") == 1500 && std::abs (readFrequency ("C#4") - 277.18) < 0.01 && readFrequency ("hello") == 0 && readFrequency ("") == 0 && readFrequency ("B") == 0 && readFrequency ("5") == 0, "and nonsense is refused");
+            s.decks[2].source = (int) Source::machine1; b.machine[2].record.onClick(); run (0.2); check (s.decks[2].record && s.decks[2].source == (int) Source::allSources && s.decks[2].transport == 1, "REC here records the sources"); b.machine[2].stop.onClick(); run (0.4); check (! s.decks[2].record && s.decks[2].transport == 0, "and STOP stops");
+            count = s.shelf.size();
+        });
+        step ([&] { check (! v->keyPressed (juce::KeyPress ('c', juce::ModifierKeys(), 'c')) && s.shelf.size() == count, "editing keys do nothing while the tape is out of sight"); }); key (juce::KeyPress::tabKey); step ([&] { check (! v->isSourcesShown(), "and back"); m.setKeys (-1); });
 
         // Import a file dropped on the window; a bad one must only be reported.
         step ([&]
