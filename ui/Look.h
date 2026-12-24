@@ -88,7 +88,7 @@ public:
 
     juce::String learning;                               // id of the control waiting for a knob
     std::map<int, juce::String> map;                     // channel * 128 + controller -> control id
-    int keysDeck = -1;                                   // machine played from the keyboard, or none
+    std::atomic<int> keysDeck { -1 };                                   // machine played from the keyboard, or none
     std::function<void()> onLearned;
 
     void handle (const juce::MidiMessage& m)             // message thread
@@ -122,6 +122,30 @@ public:
             if (! d.record) d.transport = (int) Transport::stop;
         }
     }
+    /** The plugin's way in, on the audio thread: notes and tied knobs act at once. */
+    void fromHost (const juce::MidiMessage& m)
+    {
+        if (m.isController())
+        {
+            const int k = m.getChannel() * 128 + m.getControllerNumber();
+            heard = k;
+            if (const auto* c = tied[(size_t) k].load()) *c->value = c->low + (c->high - c->low) * (float) m.getControllerValue() / 127.0f;
+        }
+        else if (const int d = keysDeck; d >= 0)
+        {
+            if (m.isNoteOn()) { held = m.getNoteNumber(); studio.key (d, held, true); }
+            else if ((m.isNoteOff() && m.getNoteNumber() == held) || (m.isAllNotesOff() && held >= 0)) { studio.key (d, held, false); held = -1; }
+        }
+    }
+    /** Message thread, regularly, in the plugin: finishes tying a knob that fromHost() has heard. */
+    void poll()
+    {
+        const int k = heard.exchange (-1);
+        if (k < 0 || learning.isEmpty()) return;
+        forget (learning);
+        map[k] = learning; learning.clear(); publish();
+        if (onLearned) onLearned();
+    }
     void forget (const juce::String& id)
     {
         for (auto i = map.begin(); i != map.end();) i = i->second == id ? map.erase (i) : std::next (i);
@@ -140,7 +164,17 @@ public:
     bool takes (const juce::MidiMessage& m) const { return m.isController() && taken[(size_t) (m.getChannel() * 128 + m.getControllerNumber())]; }
 
 private:
-    void publish() { for (size_t i = 0; i < taken.size(); ++i) taken[i] = map.count ((int) i) > 0; }
+    void publish()
+    {
+        for (size_t i = 0; i < taken.size(); ++i)
+        {
+            const auto at = map.find ((int) i);
+            const auto c = at != map.end() ? studio.controls.find (at->second) : studio.controls.end();
+            taken[i] = at != map.end(); tied[i] = c != studio.controls.end() ? &c->second : nullptr;
+        }
+    }
+    std::array<std::atomic<const Studio::Control*>, 17 * 128> tied {};
+    std::atomic<int> heard { -1 };
     std::array<std::atomic<bool>, 17 * 128> taken {};
     Studio& studio;
     int held = -1;
@@ -160,7 +194,14 @@ public:
         slider.setPopupMenuEnabled (false);
         slider.setTooltip (control.label + ". Double-click to reset, right-click to tie to a MIDI knob.");
         slider.setTitle (control.label);
-        slider.onValueChange = [this] { *control.value = (float) slider.getValue(); refresh(); };
+        slider.onValueChange = [this]
+        {
+            *control.value = (float) slider.getValue();
+            if (control.onTurn) { if (! held) hold (true); control.onTurn ((float) slider.getValue()); if (! dragging) hold (false); }
+            refresh();
+        };
+        slider.onDragStart = [this] { dragging = true; hold (true); };
+        slider.onDragEnd = [this] { dragging = false; hold (false); };
         slider.addMouseListener (this, false);
         text = std::move (toText); name = caption;
         addAndMakeVisible (slider);
@@ -202,7 +243,8 @@ private:
     juce::String id, name, shown;
     Studio::Control control;
     std::function<juce::String (double)> text;
-    bool mapped = false;
+    void hold (bool on) { if (on != held && control.onHold) control.onHold (on); held = on; }
+    bool mapped = false, held = false, dragging = false;
 };
 
 inline juce::String percent (double v) { return juce::String (juce::roundToInt (v * 100)) + "%"; }

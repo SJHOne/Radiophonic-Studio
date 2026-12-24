@@ -1,0 +1,207 @@
+#include "Processor.h"
+#include <iostream>
+using namespace tape;
+
+static int failures = 0;
+static void check (bool ok, const juce::String& what, double got = 0, double want = 0)
+{
+    std::cout << (ok ? "ok    " : "FAIL  ") << what << "  (got " << got << ", want " << want << ")\n" << std::flush;
+    if (! ok) ++failures;
+}
+static void near (double got, double want, double tol, const juce::String& what) { check (std::abs (got - want) <= tol, what, got, want); }
+using Audio = std::vector<float>;
+static double rms (const Audio& x, size_t a = 0, size_t b = (size_t) -1) { b = std::min (b, x.size()); double s = 0; for (auto i = a; i < b; ++i) s += (double) x[i] * x[i]; return std::sqrt (s / (double) std::max<size_t> (1, b - a)); }
+static double difference (const Audio& a, const Audio& b, size_t from = 0) { double d = 0; for (auto i = from; i < std::min (a.size(), b.size()); ++i) d = std::max (d, (double) std::abs (a[i] - b[i])); return d; }
+static double pitch (const Audio& x, double sr) { int n = 0; size_t a = 0, b = 0; for (size_t i = 1; i < x.size(); ++i) if (x[i - 1] < 0 && x[i] >= 0) { if (n++ == 0) a = i; b = i; } return n < 2 ? 0 : (n - 1) * sr / (double) (b - a); }
+
+/** A pretend host. */
+struct Song : juce::AudioPlayHead
+{
+    juce::Optional<PositionInfo> getPosition() const override { PositionInfo p; p.setIsPlaying (playing); p.setTimeInSamples (at); return p; }
+    bool playing = false; int64_t at = 0;
+};
+struct Host
+{
+    StudioProcessor p; Song song; double sr = 48000; juce::Random random { 7 };
+    std::function<float (int64_t)> track;
+    std::vector<std::pair<int64_t, juce::MidiMessage>> notes;
+    explicit Host (bool instrument = false) : p (instrument) { p.setPlayHead (&song); prepare (false); }
+    void prepare (bool offline)
+    {
+        p.setNonRealtime (offline); p.setRateAndBufferSizeDetails (sr, 1024); p.prepareToPlay (sr, 1024);
+    }
+    void idle (int blocks = 60) { song.playing = false; for (int i = 0; i < blocks; ++i) { block (256); p.studio.tick(); } }
+    Audio block (int n)
+    {
+        juce::AudioBuffer<float> b (juce::jmax (2, p.getTotalNumOutputChannels()), n); b.clear();
+        for (int i = 0; track && i < n; ++i) for (int c = 0; c < 2; ++c) b.setSample (c, i, track (song.at + i));
+        juce::MidiBuffer m; for (auto& [t, e] : notes) if (song.playing && t >= song.at && t < song.at + n) m.addEvent (e, (int) (t - song.at));
+        p.processBlock (b, m);
+        if (song.playing) song.at += n;
+        last = b;
+        return Audio (b.getReadPointer (0), b.getReadPointer (0) + n);
+    }
+    /** Plays part of the song. size 0: a different block size every time. */
+    Audio play (double from, double seconds, int size, bool offline, bool keepGoing = false)
+    {
+        prepare (offline); song.at = (int64_t) std::llround (from * sr); song.playing = true;
+        Audio out; const auto want = (size_t) (seconds * sr);
+        while (out.size() < want)
+        {
+            const int n = (int) std::min<size_t> (want - out.size(), (size_t) (size > 0 ? size : 1 + random.nextInt (900)));
+            const auto x = block (n); out.insert (out.end(), x.begin(), x.end());
+            if (! offline && ! keepGoing && out.size() % 5 == 0) p.studio.tick();
+        }
+        song.playing = false; block (64);
+        return out;
+    }
+    juce::AudioBuffer<float> last;
+};
+static Audio noise (double seconds, uint32_t seed) { Audio x ((size_t) (seconds * 48000)); Noise n (seed); float y = 0; for (auto& v : x) { y += 0.2f * (n.next() - y); v = 0.6f * y; } return x; }
+static Audio sine (double hz, double seconds) { Audio x ((size_t) (seconds * 48000)); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.4f * (float) std::sin (2 * pi * hz * (double) i / 48000); return x; }
+
+/** The plan's test: repeated renders are identical, and match what is played. */
+static void renders()
+{
+    Host h; auto& s = h.p.studio; s.direct = 0;
+    s.load (0, Strip::join (fromAudio (noise (6, 3), 48000, 15), Strip::blank (100)), "Noise", "Load");
+    s.load (1, fromAudio (noise (1.1, 4), 48000, 15).looped(), "Loop", "Load"); s.decks[1].semitones = -5;
+    for (int i = 0; i < 2; ++i) s.decks[(size_t) i].follow = true;
+    s.decks[1].cueTime = 1.234567; s.decks[0].cuePlace = 2; s.decks[1].level = 0.5f;
+    // Machine 3 copies machine 1 live, so machine-to-machine sound is covered too.
+    s.decks[2].source = (int) Source::machine1; s.decks[2].follow = true; s.decks[2].record = true; s.decks[2].echo = 0.5f; s.decks[2].level = 0.6f;
+    h.idle();
+    const auto tapeBefore = s.decks[2].strip.samples();
+
+    const auto a = h.play (0, 5, 512, true), b = h.play (0, 5, 512, true), c = h.play (0, 5, 0, true);
+    check (rms (a) > 0.02, "the render has sound in it", rms (a));
+    check (a == b, "two renders are identical, sample for sample", difference (a, b));
+    check (a == c, "and with different block sizes", difference (a, c));
+    h.prepare (false); h.idle();
+    check (s.decks[2].strip.samples() == tapeBefore, "rendering did not alter the tape being recorded on");
+    const auto live = h.play (0, 5, 480, false); check (a == live, "playing gives the same as rendering", difference (a, live));
+    h.idle (); check (s.decks[2].strip.samples() != tapeBefore, "while playing does record");
+    const auto again = h.play (0, 5, 512, true); check (a == again, "and a render afterwards is still the same", difference (a, again));
+
+    // A render started twice without telling the plugin in between.
+    h.prepare (true); std::array<Audio, 2> twice;
+    for (auto& x : twice) { h.song.at = 0; h.song.playing = true; while (x.size() < 96000) { const auto y = h.block (512); x.insert (x.end(), y.begin(), y.end()); } h.song.playing = false; h.block (512); }
+    check (twice[0] == twice[1], "renders one after another match", difference (twice[0], twice[1])); check (std::equal (twice[0].begin(), twice[0].begin() + 90000, a.begin()), "   and match the first", difference (twice[0], a));
+}
+
+/** Starting in the middle must land where the tape would have been. */
+static void places()
+{
+    Host h; auto& s = h.p.studio; s.direct = 0; s.tapeSound = false;
+    s.load (0, fromAudio (noise (8, 5), 48000, 15), "Noise", "Load"); s.decks[0].follow = true; s.decks[0].cueTime = 0.5; h.idle();
+    const auto whole = h.play (0, 6, 512, true), part = h.play (3.3, 2, 512, true);
+    const Audio same (whole.begin() + (size_t) (3.3 * 48000), whole.begin() + (size_t) (5.3 * 48000));
+    check (rms (Audio (whole.begin(), whole.begin() + 23900)) < 1e-4, "silent until its moment in the song", rms (whole, 0, 23900)); check (rms (whole, 26000, 60000) > 0.05, "then it plays");
+    check (difference (same, part, 4800) < 1e-3, "starting at 3.3 s matches playing from the top", difference (same, part, 4800));
+
+    // The host loops back while playing.
+    h.prepare (false); h.song.playing = true; h.song.at = 48000; Audio first, second;
+    for (auto* x : { &first, &second }) { h.song.at = 48000; while (x->size() < 24000) { const auto y = h.block (480); x->insert (x->end(), y.begin(), y.end()); } }
+    check (first == second && rms (first) > 0.05, "looping in the host repeats exactly", difference (first, second));
+    h.song.playing = false; h.block (480); check (s.decks[0].transport == 0, "stops with the host");
+    const auto past = h.play (20, 1, 512, true); check (rms (past) < 1e-6, "past the end of the tape: silent", rms (past));
+
+    // Input: the track itself passes through, unless turned down.
+    h.track = [] (int64_t i) { return 0.25f * (float) std::sin (2 * pi * 300 * (double) i / 48000); }; s.decks[0].follow = false; s.direct = 1; h.idle (20);
+    near (rms (h.play (0, 1, 512, false)), 0.25 / std::sqrt (2.0), 0.001, "the track passes straight through");
+}
+
+/** An echo as an insert: fresh tape each time, and a render long enough to need many pages of tape. */
+static void echo()
+{
+    Host h; auto& s = h.p.studio; s.direct = 0; s.master = 1; s.tapeSound = false; juce::String why;
+    s.load (0, fromAudio (noise (300, 6), 48000, 15), "Full reel", "Load"); h.idle();
+    s.setLaced (true, why); s.decks[0].follow = true; s.decks[0].level = 1; s.decks[1].level = 0; s.decks[2].level = 0; s.setRecord (0, true, why);
+    h.track = [] (int64_t i) { return i >= 48000 && i < 52800 ? 0.4f * (float) std::sin (2 * pi * 700 * (double) i / 48000) : 0.0f; };
+    const auto x = h.play (0, 3, 512, true);
+    check (rms (x, 0, 52000) < 1e-3, "the old recording is not heard", rms (x, 0, 52000));
+    near (rms (x, 53300, 57200), 0.4 / std::sqrt (2.0), 0.02, "the track comes back 0.1 s later");
+    h.track = [] (int64_t i) { return 0.3f * (float) std::sin (2 * pi * 500 * (double) i / 48000); };
+    const auto t = juce::Time::getMillisecondCounterHiRes(); const auto y = h.play (0, 60, 512, true);
+    std::cout << "      one minute rendered in " << (juce::Time::getMillisecondCounterHiRes() - t) / 1000 << " s\n";
+    double worst = 1; for (size_t i = 48000; i + 4800 < y.size(); i += 4800) worst = std::min (worst, rms (y, i, i + 4800));
+    near (worst, 0.3 / std::sqrt (2.0), 0.01, "a long fast render loses no tape");
+}
+
+static void saving()
+{
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-plugin", "");
+    juce::MemoryBlock state; Audio before; int files = 0;
+    {
+        Host h; h.p.store.folder = dir; auto& s = h.p.studio; s.direct = 0.25f;
+        s.load (0, Strip::join (fromAudio (noise (2, 8), 48000, 15), Strip::blank (4000)), "Reel one", "Load"); s.load (1, fromAudio (sine (330, 1), 48000, 15).looped(), "Loop", "Load");
+        s.putOnShelf (s.decks[1].strip, "Same loop", "notes"); s.putOnShelf (fromAudio (noise (1, 9), 48000, 15), "Other", "notes");
+        s.decks[0].follow = true; s.decks[0].cueTime = 0.25; s.decks[1].follow = true; s.wow = 0.005f; h.p.midi.keysDeck = 2; h.p.midi.map[128 + 7] = "hiss"; h.idle();
+        before = h.play (0, 2, 512, true); h.prepare (false); h.idle();
+        const auto t = juce::Time::getMillisecondCounterHiRes(); h.p.getStateInformation (state); std::cout << "      saved in " << juce::Time::getMillisecondCounterHiRes() - t << " ms, " << state.getSize() << " bytes in the song\n";
+        files = dir.getNumberOfChildFiles (juce::File::findFiles); check (files == 3, "identical tapes share a file", files, 3);
+        juce::MemoryBlock twice; h.p.getStateInformation (twice); check (twice == state && dir.getNumberOfChildFiles (juce::File::findFiles) == files, "saving again writes nothing new");
+        check (! s.changedSinceSave, "nothing left unsaved");
+    }
+    const auto open = [&] (Host& h) { h.p.setStateInformation (state.getData(), (int) state.getSize()); };
+    {
+        Host h; open (h); auto& s = h.p.studio;
+        check (s.decks[0].name == "Reel one" && s.decks[1].strip.isLoop() && s.shelf.size() == 2 && s.shelf[0].name == "Same loop" && s.decks[0].follow && s.direct == 0.25f && h.p.midi.keysDeck == 2 && h.p.midi.map.size() == 1 && h.p.problem.isEmpty(), "everything returns " + h.p.problem);
+        const auto after = h.play (0, 2, 512, true); check (after == before, "and renders identically at once", difference (after, before));
+        // From another thread, as some hosts do.
+        juce::MemoryBlock other; std::atomic<bool> done { false }; std::thread th ([&] { h.p.getStateInformation (other); done = true; });
+        while (! done) juce::MessageManager::getInstance()->runDispatchLoopUntil (10); th.join(); check (other == state, "saving from another thread gives the same");
+    }
+    // The tape folder has moved.
+    const auto moved = dir.getSiblingFile (dir.getFileName() + "-moved"); dir.moveFileTo (moved);
+    {
+        Host h; open (h); auto& s = h.p.studio; h.p.store.folder = dir;
+        check (s.lostTapes().size() == 4 && h.p.problem.contains ("Reel one"), "missing tapes are named: " + h.p.problem);
+        juce::MemoryBlock kept; h.p.getStateInformation (kept); check (kept == state, "saving while they are missing keeps the references");
+        juce::String why; const bool saved = s.save (dir, why); check (! saved, "exporting a project with missing tapes is refused: " + why);
+        check (h.p.lookForTapes (moved) == 4 && s.lostTapes().isEmpty(), "and they can be found again"); h.idle();
+        const auto after = h.play (0, 2, 512, true); check (after == before, "   sounding the same", difference (after, before));
+        h.prepare (false); check (h.p.keepTapesIn (dir) && dir.getNumberOfChildFiles (juce::File::findFiles) == files, "and copied into the song's folder");
+        const auto blocked = moved.getChildFile ("a file"); blocked.replaceWithText ("x");
+        const bool kept2 = h.p.keepTapesIn (blocked); check (! kept2 && h.p.problem.isNotEmpty() && h.p.store.folder == dir, "a folder that cannot be used is reported: " + h.p.problem.substring (0, 70));
+        const char junk[] = "nonsense"; h.p.setStateInformation (junk, 8); check (s.decks[0].name == "Reel one", "nonsense from the host is ignored");
+    }
+    dir.deleteRecursively(); moved.deleteRecursively();
+}
+
+static void playing()
+{
+    Host h (true); auto& s = h.p.studio; s.tapeSound = false; s.wow = 0; s.flutter = 0;
+    s.load (0, fromAudio (sine (440, 6), 48000, 15), "Tone", "Load"); s.decks[0].markA = 1.5; s.decks[0].markB = 20; s.decks[0].level = 1; h.idle();
+    h.notes = { { 10007, juce::MidiMessage::noteOn (1, 60, 1.0f) }, { 58007, juce::MidiMessage::noteOff (1, 60) }, { 72003, juce::MidiMessage::noteOn (1, 67, 1.0f) }, { 120003, juce::MidiMessage::noteOff (1, 67) } };
+    const auto a = h.play (0, 3, 512, true), b = h.play (0, 3, 0, true);
+    size_t first = 0; while (first < a.size() && std::abs (a[first]) < 1e-5f) ++first;
+    check (first >= 10007 && first < 10107, "a note starts where it is written, sample", (double) first, 10007);
+    near (pitch (Audio (a.begin() + 34000, a.begin() + 56000), 48000), 440, 0.5, "middle C is the recorded pitch"); near (pitch (Audio (a.begin() + 96000, a.begin() + 118000), 48000), 440 * std::pow (2, 7 / 12.0), 1, "G is a fifth higher");
+    check (a == b, "whatever the block size", difference (a, b)); check (rms (a, 70000, 72000) < 1e-2, "coasts to a stop between notes", rms (a, 70000, 72000));
+
+    // One output per machine.
+    h.prepare (false);
+    auto l = h.p.getBusesLayout(); l.outputBuses.getReference (1) = juce::AudioChannelSet::mono(); check (h.p.setBusesLayout (l), "machine 1's own output can be switched on");
+    h.prepare (true); h.song.at = 40000; h.notes = { { 40000, juce::MidiMessage::noteOn (1, 60, 1.0f) } }; h.song.playing = true; for (int i = 0; i < 60; ++i) h.block (512);
+    check (h.last.getNumChannels() == 3 && h.last.getRMSLevel (2, 0, 512) > 0.1f && h.last.getRMSLevel (0, 0, 512) < 1e-5f, "it takes the machine out of the mix", h.last.getRMSLevel (2, 0, 512));
+
+    // Knobs, automation and MIDI learn.
+    Host q; auto& c = q.p.studio; auto& ps = q.p.getParameters(); check (ps.size() >= 19, "knobs offered for automation", ps.size(), 19);
+    ps[0]->setValue (1); check (c.decks[0].semitones == 12, "automation moves varispeed"); ps[0]->setValue (ps[0]->getDefaultValue()); near (c.decks[0].semitones, 0, 1e-5, "its default is normal speed");
+    struct Ear : juce::AudioProcessorParameter::Listener { void parameterValueChanged (int, float v) override { value = v; } void parameterGestureChanged (int, bool on) override { on ? ++downs : ++ups; } float value = -1; int downs = 0, ups = 0; } ear;
+    ps[3]->addListener (&ear); { Look look; Knob k (c, q.p.midi, "machine1.echo", "Echo", 0, percent); k.slider.setValue (0.65, juce::sendNotificationSync); } ps[3]->removeListener (&ear);
+    near (ear.value, 0.5, 1e-4, "turning a knob tells the host"); check (ear.downs == 1 && ear.ups == 1, "   as one gesture");
+    q.p.midi.learning = "hiss"; q.p.midi.fromHost (juce::MidiMessage::controllerEvent (2, 30, 1)); q.p.midi.poll(); q.p.midi.fromHost (juce::MidiMessage::controllerEvent (2, 30, 127));
+    check (q.p.midi.learning.isEmpty() && c.hiss == -30, "a MIDI knob can be tied in the plugin", c.hiss, -30);
+    std::unique_ptr<juce::AudioProcessorEditor> e (q.p.createEditor()); check (e != nullptr && e->getWidth() >= 1120, "window opens");
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const std::map<std::string, void (*)()> groups { { "renders", renders }, { "places", places }, { "echo", echo }, { "saving", saving }, { "playing", playing } };
+    for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
+    std::cout << failures << " failure(s)\n";
+    return failures != 0;
+}

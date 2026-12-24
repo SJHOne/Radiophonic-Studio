@@ -3,7 +3,7 @@
 A software version of the BBC Radiophonic Workshop's 1963-68 tape rooms.
 Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 
-**State:** phases 0 to 3. The tape bench app works and can use VST3 plugins. Our own VST3 plugin is still an empty shell.
+**State:** phases 0 to 4. The tape bench works as an app, which can use VST3 plugins, and as a plugin for Cubase.
 
 Double-click `Radiophonic Studio.bat` to run it.
 
@@ -36,6 +36,29 @@ Three slots at the lower right hold VST3 instruments or effects.
 Plugins and their settings are saved with the project. If one is missing when a project opens, its settings are
 kept. Plugins are heard and recorded in mono. MIDI knobs not tied to the bench go to the plugin being played.
 
+## In Cubase
+Close Cubase and double-click `Install plugins for Cubase.bat`. There are two plugins:
+- **Radiophonic Studio**, an insert effect: records the track it is on, and makes tape echo.
+- **Radiophonic Studio Instrument**: plays tapes from MIDI, with a separate output for each machine. It has no audio input.
+
+**In time with the song:** at the lower right, tick **Machine 1 starts with the song**. To line a sound up, put mark A on it,
+put Cubase's cursor where it belongs, and press **A at cursor**. The tape finds its place wherever you start.
+
+**Recording a track:** set the machine's source to **Track**, press **REC**, tick **starts with the song**, and play.
+Press **STOP** on the machine before editing. **Direct** is the track's own sound; turn it down to hear only tape.
+
+**Echo:** as above, tick **One tape through all three** and turn up **Echo**. A reel lasts five minutes at 15 ips. For a
+longer song, put a loop on machine 1, longer than twice the spacing plus 4 inches.
+
+**Rendering:** an export uses copies of the tapes, always starting the same way. Repeated exports are identical and
+never change your tapes. Playing in real time with **REC** on does record.
+
+**Where tapes are kept:** `Documents\Radiophonic Studio\Cubase tapes`. The song holds only their names, so **back this folder up**,
+or press **Tapes** to keep them in the song's own folder. If tapes go missing, **Tapes** can look for them.
+Nothing is deleted from the folder automatically, because older versions of a song may still need it.
+
+Every knob can be automated. **Save** and **Open** in the plugin exchange projects with the app.
+
 ## Tape sound
 The knobs along the top set the character of every machine. Double-click one for its standard setting.
 - **Hiss:** laid on the tape as it is recorded, so it builds up with each dub. Fully down is off.
@@ -47,7 +70,7 @@ The knobs along the top set the character of every machine. Double-click one for
 **MIDI:** right-click any knob to tie it to a MIDI knob. "Keys play 1" makes the keyboard set machine 1's speed
 and play from A; middle C is the original pitch, two octaves down to one octave up.
 
-## Projects
+## Projects in the app
 A project is a folder with `project.xml` and one WAV per tape. Undo history is not saved, and splices become
 part of the recording. There is no autosave.
 
@@ -56,7 +79,7 @@ part of the recording. There is no autosave.
   `Sound.h` (equalisation, saturation, hiss), `Bench.h` (up to three machines on one tape)
 - `studio/` three machines, shelf, edits, undo and files, with no interface; shared with the plugin later
 - `host/` the plugin rack, app only
-- `ui/` the bench; `app/` audio, MIDI and window; `plugin/` VST3 shell
+- `ui/` the bench; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
 - `tests/` engine, workflow and interface tests, window snapshots, audio demo
 
 ## Build and test (PowerShell)
@@ -70,6 +93,6 @@ To check the audio interface, playing only silence and keeping nothing:
 
 ## Rules for using the engine
 - One control thread loads tapes, takes snapshots and calls `Bench::service()` about every 50 ms.
-- The audio thread only calls `process()` and `setPosition()`.
+- The audio thread only calls `process()`, `setPosition()` and `begin()`.
 - In the app, `Rack` runs the plugins and then `Studio`; it holds a slot's lock while its plugin runs.
 - A loaded tape waits until recording stops before it is swapped in.

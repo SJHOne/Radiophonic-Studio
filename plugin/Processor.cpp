@@ -1,36 +1,58 @@
-#include <juce_audio_utils/juce_audio_utils.h>
+#include "Processor.h"
 
-/** Empty shell: passes audio through unchanged. The tape bench arrives in phase 4. */
-class StudioProcessor : public juce::AudioProcessor
+class StudioEditor : public juce::AudioProcessorEditor
 {
 public:
-    StudioProcessor()
-        : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo())
-                                           .withOutput ("Output", juce::AudioChannelSet::stereo())) {}
-
-    const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override  { return false; }
-    bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 0; }
-    int getNumPrograms() override    { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return "Default"; }
-    void changeProgramName (int, const juce::String&) override {}
-
-    bool isBusesLayoutSupported (const BusesLayout& l) const override
+    explicit StudioEditor (StudioProcessor& p) : AudioProcessorEditor (p), processor (p), view (p.studio, p.midi, nullptr)
     {
-        return l.getMainInputChannelSet() == juce::AudioChannelSet::stereo()
-            && l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+        view.onTapes = [this] { tapesMenu(); };
+        addAndMakeVisible (view);
+        setResizable (true, true);
+        setResizeLimits (1120, 760, 6000, 4000);
+        setSize (p.windowSize.x, p.windowSize.y);
+        p.onRestored = [this] { view.reload(); report(); };
+        report();
     }
-    void prepareToPlay (double, int) override {}
-    void releaseResources() override {}
-    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+    ~StudioEditor() override { processor.onRestored = nullptr; }
+    void resized() override { view.setBounds (getLocalBounds()); processor.windowSize = { getWidth(), getHeight() }; }
 
-    bool hasEditor() const override { return true; }
-    juce::AudioProcessorEditor* createEditor() override { return new juce::GenericAudioProcessorEditor (*this); }
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
+private:
+    void report()
+    {
+        view.deviceNote = processor.problem.isNotEmpty() ? processor.problem : "Tapes for this song are kept in " + processor.store.folder.getFullPathName();
+    }
+    void tapesMenu()
+    {
+        juce::PopupMenu m;
+        const auto lost = processor.studio.lostTapes();
+        m.addSectionHeader ("Tapes are kept in " + processor.store.folder.getFullPathName());
+        m.addItem ("Keep them in another folder, such as this song's...", [this] { choose ("Folder for this song's tapes", [this] (juce::File f)
+        {
+            view.say (processor.keepTapesIn (f) ? "Tapes copied to " + f.getFullPathName() + ". Save the song to remember this." : processor.problem); report();
+        }); });
+        m.addItem ("Show the folder", processor.store.folder.isDirectory(), false, [this] { processor.store.folder.revealToUser(); });
+        m.addItem (lost.isEmpty() ? "No tapes are missing" : "Look for " + juce::String (lost.size()) + " missing...", ! lost.isEmpty(), false, [this] { choose ("Folder with the missing tapes", [this] (juce::File f)
+        {
+            const int n = processor.lookForTapes (f); const auto left = processor.studio.lostTapes().size();
+            if (left == 0) processor.problem = {};
+            view.reload(); view.say (juce::String (n) + " found, " + juce::String (left) + " still missing"); report();
+        }); });
+        m.showMenuAsync (juce::PopupMenu::Options().withParentComponent (this));
+    }
+    void choose (const juce::String& title, std::function<void (juce::File)> then)
+    {
+        chooser = std::make_unique<juce::FileChooser> (title, processor.store.folder);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                              [then] (const juce::FileChooser& c) { if (c.getResult() != juce::File()) then (c.getResult()); });
+    }
+
+    StudioProcessor& processor;
+    MainView view;
+    std::unique_ptr<juce::FileChooser> chooser;
 };
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new StudioProcessor(); }
+juce::AudioProcessorEditor* StudioProcessor::createEditor() { return new StudioEditor (*this); }
+
+#ifdef JucePlugin_Name
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new StudioProcessor (JucePlugin_IsSynth != 0); }
+#endif

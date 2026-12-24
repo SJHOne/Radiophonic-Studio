@@ -9,7 +9,7 @@ public:
     void initialise (const juce::String& args) override
     {
         report = juce::File (args.unquoted()); r.prepare (48000, 480);
-        v = std::make_unique<MainView> (s, m, r);
+        v = std::make_unique<MainView> (s, m, &r);
         v->addToDesktop (0); v->setVisible (false);
         script(); startTimer (60);
     }

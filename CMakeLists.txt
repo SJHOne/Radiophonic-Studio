@@ -68,20 +68,19 @@ if(RS_BUILD_JUCE)
   target_link_libraries(RadiophonicStudioApp PRIVATE rack
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
-  juce_add_plugin(RadiophonicStudio
-    PRODUCT_NAME "Radiophonic Studio"
-    COMPANY_NAME "Radiophonic Studio Project"
-    BUNDLE_ID "local.radiophonicstudio.plugin"
-    PLUGIN_MANUFACTURER_CODE Rsto
-    PLUGIN_CODE Rst1
-    FORMATS VST3
-    VST3_CATEGORIES Fx
-    COPY_PLUGIN_AFTER_BUILD FALSE)
-  target_sources(RadiophonicStudio PRIVATE plugin/Processor.cpp)
-  target_compile_definitions(RadiophonicStudio PUBLIC ${RS_COMMON_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
-  target_link_libraries(RadiophonicStudio
-    PRIVATE radiophonic_dsp juce::juce_audio_utils
-    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+  # The bench as a plugin, twice: an insert effect, and an instrument with an output for each machine.
+  function(rs_add_bench target name code synth categories)
+    juce_add_plugin(${target} PRODUCT_NAME "${name}" COMPANY_NAME "Radiophonic Studio Project"
+      BUNDLE_ID "local.radiophonicstudio.${target}" PLUGIN_MANUFACTURER_CODE Rsto PLUGIN_CODE ${code}
+      FORMATS VST3 VST3_CATEGORIES ${categories} IS_SYNTH ${synth} NEEDS_MIDI_INPUT TRUE COPY_PLUGIN_AFTER_BUILD FALSE)
+    target_sources(${target} PRIVATE plugin/Processor.cpp)
+    target_include_directories(${target} PRIVATE ui host)
+    target_compile_definitions(${target} PUBLIC ${RS_COMMON_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(${target} PRIVATE studio juce::juce_audio_utils
+      PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+  endfunction()
+  rs_add_bench(RadiophonicStudio "Radiophonic Studio" Rst1 FALSE Fx)
+  rs_add_bench(RadiophonicStudioInstrument "Radiophonic Studio Instrument" Rst2 TRUE Instrument)
 
   # Draws the window to PNG files without opening audio, for checking the layout.
   juce_add_gui_app(ui_snapshot PRODUCT_NAME "ui_snapshot")
@@ -114,6 +113,16 @@ if(RS_BUILD_JUCE)
   get_target_property(SHELL_PLUGIN RadiophonicStudio_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
   foreach(group check session project effect)
     add_test(NAME rack_${group} COMMAND rack_tests ${group} $<TARGET_FILE:RadiophonicStudioApp> "${TEST_SYNTH}" "${SHELL_PLUGIN}")
+  endforeach()
+
+  # The plugin's own code in a pretend host.
+  juce_add_console_app(plugin_tests PRODUCT_NAME "plugin_tests")
+  target_sources(plugin_tests PRIVATE tests/plugin_tests.cpp plugin/Processor.cpp)
+  target_include_directories(plugin_tests PRIVATE plugin ui)
+  target_compile_definitions(plugin_tests PRIVATE ${RS_COMMON_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
+  target_link_libraries(plugin_tests PRIVATE rack juce::juce_recommended_config_flags)
+  foreach(group renders places echo saving playing)
+    add_test(NAME plugin_${group} COMMAND plugin_tests ${group})
   endforeach()
 
   # Lists audio drivers and MIDI inputs without opening any of them.

@@ -11,7 +11,7 @@ public:
         const juce::File dir (args.unquoted());
         Studio s; MidiMap m (s); Rack rack (s); rack.prepare (48000, 480);
         {
-            MainView v (s, m, rack);
+            MainView v (s, m, &rack);
             const auto run = [&] (double seconds)
             {
                 std::vector<float> in (480), l (480), r (480); static int64_t clock = 0;
@@ -39,6 +39,13 @@ public:
             shoot ("3 marked.png");
             v.choose (1); shoot ("4 loop.png");
             s.decks[1].transport = 0; run (0.5); v.choose (0); s.setLaced (true, why); s.decks[0].transport = 1; run (1); v.setSize (1120, 760); shoot ("5 laced small.png");
+        }
+        {
+            Studio p (true); MidiMap k (p); p.prepare (48000);
+            MainView v (p, k, nullptr); v.setSize (1240, 800);
+            p.decks[0].follow = true; p.decks[0].cueTime = 72.5; p.decks[0].cuePlace = 12; v.refreshNow();
+            const auto f = dir.getChildFile ("6 plugin.png"); f.deleteFile(); juce::FileOutputStream out (f);
+            juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
         }
         quit();
     }

@@ -107,10 +107,33 @@ public:
     void setPosition (double tapeInches)
     {
         if (recordTail > 0) return;
+        freshOnly = false;
         position = tapeInches * density;
         positions.fill (position);
-        for (auto& m : state) m.head.reset();
+        for (auto& m : state) { m.head.reset(); m.dc.jumped = true; }
     }
+    /** Starts at full speed from a known state, so that the same start always gives the same sound. seconds sets
+        the phase of wow and flutter. Until newly recorded tape arrives, heads past a recording machine are
+        silent rather than playing what was there before. Drops the last few ms of any recording under way. */
+    void begin (double tapeInches, double ips, double seconds)
+    {
+        recordTail = 0;
+        for (size_t n = 0; n < state.size(); ++n)
+        {
+            auto& m = state[n];
+            m.audio.fill (0); m.gates.fill (0); m.gate = 0;
+            m.recordEq.s = m.replayEq.s = 0;
+            m.dc.prepare (sampleRate); m.dc.y = m.dc.last = 0;
+            m.hiss = Noise (0x1963u + 7919u * (uint32_t) n);
+        }
+        wander = Noise (0x1957u);
+        drift = driftTarget = 0;
+        velocity = ips; time = seconds; clock = historySize;
+        settled = false;
+        setPosition (tapeInches);
+        begun = position; freshOnly = true;
+    }
+
     double positionInches() const { return position / density; }
     double speedIps() const { return velocity; }
     /** True until everything heard by a record head is on the tape. */
@@ -123,6 +146,8 @@ public:
         update (s);
         auto* tape = current.load (std::memory_order_relaxed);
         const int count = std::clamp (s.machines, 1, maxMachines);
+        int recorder = 0;
+        while (recorder < count && ! s.machine[(size_t) recorder].record) ++recorder;
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -140,6 +165,7 @@ public:
                 float x = 0;
                 if (tape != nullptr)
                     x = st.head.read (*tape, position - offset (s, m) - s.recordToReplay * density, ratio);
+                if (freshOnly && m >= recorder && position - begun < offset (s, m - recorder) + s.recordToReplay * density) x = 0;
                 x = st.dc.process (x);
                 if (! s.sound.clean) x = st.replayEq.process (x);
                 heard[(size_t) m] = x * smooth (st.replayGain, s.machine[(size_t) m].replayGain);
@@ -167,7 +193,9 @@ public:
                 {
                     if (gate > 0 && ms.erase) eraseTape (*tape, st, before - offset (s, m) + s.eraseToRecord * density,
                                                          position - offset (s, m) + s.eraseToRecord * density, gate);
-                    recordTape (*tape, st, offset (s, m), s.sound);
+                    // The stretch between record and erase heads at the start has not passed the erase head.
+                    const double fresh = freshOnly && ms.erase ? begun - offset (s, m) + s.eraseToRecord * density : -1e18;
+                    recordTape (*tape, st, offset (s, m), s.sound, fresh);
                 }
             }
             recordTail = active ? writeLag + 2 : std::max (0, recordTail - 1);
@@ -257,7 +285,7 @@ private:
         passed (from, to, [&] (int64_t x, double) { tape.write (x, m.eraseHint, pool, [=] (float old) { return old * (1 - gate); }); });
     }
 
-    void recordTape (Strip& tape, Machine& m, double headOffset, const TapeSound& sound)
+    void recordTape (Strip& tape, Machine& m, double headOffset, const TapeSound& sound, double freshBelow)
     {
         const auto then = clock - writeLag;
         const float g0 = m.gates[(then - 1) & historyMask], g1 = m.gates[then & historyMask];
@@ -279,6 +307,7 @@ private:
             const float ceiling = sound.clean ? 1e6f : sound.ceiling;
             tape.write (x, m.recordHint, pool, [&] (float old)
             {
+                if ((double) x <= freshBelow) old = 0;
                 const float laid = sound.clean ? signal + sound.leftover * old
                                                : saturate (signal + sound.leftover * old, ceiling) + noise;
                 return old + gate * (laid - old);
@@ -298,7 +327,7 @@ private:
             {
                 outgoing.store (current.exchange (next), std::memory_order_release);
                 incoming.store (nullptr, std::memory_order_release);   // last: tells control the swap is complete
-                for (auto& m : state) { m.head.reset(); m.eraseHint = m.recordHint = 0; }
+                for (auto& m : state) { m.head.reset(); m.dc.jumped = true; m.eraseHint = m.recordHint = 0; }
             }
     }
     void collect() { delete outgoing.exchange (nullptr); }
@@ -313,7 +342,8 @@ private:
     double sampleRate = 48000, position = 0, velocity = 0, time = 0, drift = 0, driftTarget = 0;
     double gap = -1, spacing = -1, nominal = -1;
     float smoothing = 1, hissLevel = 0;
-    bool wasClean = false, settled = false;
+    double begun = 0;
+    bool wasClean = false, settled = false, freshOnly = false;
     int recordTail = 0;
     uint64_t clock = historySize;
     std::array<double, historySize> positions {};

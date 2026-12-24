@@ -46,12 +46,14 @@ struct DcBlock
     void prepare (double sampleRate) { r = 1 - 2 * pi * 12.0 / sampleRate; }
     float process (float x)
     {
+        if (jumped) { last = x; jumped = false; }
         y = x - last + r * y;
         if (std::abs (y) < 1e-15) y = 0;
         last = x;
         return (float) y;
     }
     double r = 0.998, y = 0, last = 0;
+    bool jumped = true;            // the tape has been moved or changed: no thump from the step
 };
 
 /** Repeatable noise. */

@@ -36,9 +36,10 @@ public:
         nominal.addItem ("7.5 ips", 1); nominal.addItem ("15 ips", 2);
         nominal.setTooltip ("Tape speed, in inches per second. Also switches the equalisation.");
         nominal.onChange = [this] { deck.nominal = nominal.getSelectedId() == 1 ? 7.5f : 15.0f; studio.changedSinceSave = true; };
-        source.addItem ("No source", 1); source.addItem ("Input 1", 2); source.addItem ("Input 2", 3);
+        source.addItem ("No source", 1); source.addItem (s.inPlugin ? "Track left" : "Input 1", 2); source.addItem (s.inPlugin ? "Track right" : "Input 2", 3);
+        source.addItem (s.inPlugin ? "Track" : "Inputs 1+2", 10);
         for (int i = 0; i < 3; ++i) if (i != number) source.addItem ("Machine " + juce::String (i + 1), 4 + i);
-        for (int i = 0; i < 3; ++i) source.addItem ("Plugin " + juce::String (i + 1), 7 + i);
+        if (! s.inPlugin) for (int i = 0; i < 3; ++i) source.addItem ("Plugin " + juce::String (i + 1), 7 + i);
         source.setTooltip ("What this machine records");
         source.onChange = [this] { deck.source = source.getSelectedId() - 1; studio.changedSinceSave = true; };
         erase.setButtonText ("Erase"); erase.setTooltip ("Erase old sound while recording. Turn off to add sound on sound.");
@@ -77,7 +78,7 @@ public:
         record.setToggleState (deck.record, juce::dontSendNotification);
         nominal.setSelectedId (driver().nominal < 11 ? 1 : 2, juce::dontSendNotification);
         nominal.setEnabled (! other); speed.setEnabled (! other); speed.slider.setEnabled (! other);
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 3 && ! studio.inPlugin; ++i)
             if (const auto& n = studio.rackNames[(size_t) i]; n != shownPlugins[(size_t) i]) { shownPlugins[(size_t) i] = n; source.changeItemText (7 + i, n.isEmpty() ? "Plugin " + juce::String (i + 1) : juce::String (i + 1) + ": " + n); if (deck.source == 6 + i) source.setSelectedId (0, juce::dontSendNotification); }
         source.setSelectedId (deck.source + 1, juce::dontSendNotification);
         erase.setToggleState (deck.erase, juce::dontSendNotification);
@@ -149,6 +150,7 @@ public:
         row = r.removeFromBottom (14); r.removeFromBottom (6);
         auto half = row.removeFromLeft (row.getWidth() / 2);
         meterIn = half.withTrimmedLeft (24).withTrimmedRight (6).toFloat(); meterOut = row.withTrimmedLeft (30).toFloat();
+        hear.setVisible (! studio.inPlugin);           // nothing howls in a host
         reels = r.toFloat();
     }
 

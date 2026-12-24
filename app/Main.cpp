@@ -141,7 +141,7 @@ private:
         explicit Window (StudioApp& a) : DocumentWindow (JUCE_APPLICATION_NAME_STRING, colours::room, allButtons)
         {
             setUsingNativeTitleBar (true);
-            view = new MainView (*a.studio, *a.midi, *a.rack);
+            view = new MainView (*a.studio, *a.midi, a.rack.get());
             view->deviceNote = a.devices->describe();
             view->onAudioSettings = [this, &a] { showAudio (a); };
             view->onTitle = [this, &a]

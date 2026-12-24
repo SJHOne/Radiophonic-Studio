@@ -2,17 +2,19 @@
 #include "DeckView.h"
 #include "EditBlock.h"
 #include "RackView.h"
+#include "HostPanel.h"
 
-/** The whole bench. Knows nothing of audio devices, so it can be drawn and tested without them. */
+/** The whole bench. Knows nothing of audio devices, so it can be drawn and tested without them.
+    In the app it has a plugin rack; in the plugin it has none, and shows how to keep time with the song. */
 class MainView : public juce::Component, public juce::FileDragAndDropTarget, private juce::ListBoxModel, private juce::Timer
 {
 public:
-    std::function<void()> onAudioSettings;
+    std::function<void()> onAudioSettings, onTapes;
     std::function<void()> onTitle;                       // project name or saved state changed
     juce::File project;
     juce::String deviceNote;                             // shown when no message is
 
-    MainView (Studio& s, MidiMap& m, Rack& r) : studio (s), midi (m), rack (r), block (s),
+    MainView (Studio& s, MidiMap& m, Rack* r) : studio (s), midi (m), rack (r), block (s),
         spacing (s, m, "spacing", "Spacing", 12, [] (double v) { return juce::String (v, 1) + " in"; }),
         hiss (s, m, "hiss", "Hiss", -62, [] (double v) { return v <= -90 ? juce::String ("off") : juce::String (v, 0) + " dB"; }),
         saturation (s, m, "saturation", "Saturation", 1, percent),
@@ -28,9 +30,10 @@ public:
             d->onMessage = [this] (juce::String t) { say (t); };
             addAndMakeVisible (d);
         }
-        for (int i = 0; i < Rack::slots; ++i)
+        if (rack == nullptr) { host = std::make_unique<HostPanel> (s, m); host->onMessage = [this] (juce::String t) { say (t); }; addAndMakeVisible (*host); }
+        for (int i = 0; rack != nullptr && i < Rack::slots; ++i)
         {
-            auto* v = plugins.add (new SlotView (s, m, r, i));
+            auto* v = plugins.add (new SlotView (s, m, *rack, i));
             v->onMessage = [this] (juce::String t) { say (t); };
             v->keysFree = [this] { return midi.keysDeck < 0; };
             addAndMakeVisible (v);
@@ -43,8 +46,10 @@ public:
         add (openProject, "Open", "Open a project folder", [this] { ifSaved ([this] { openAs(); }); });
         add (saveProject, "Save", "Save the project (Ctrl+S)", [this] { save ({}); });
         add (import, "Import", "Bring sound files in as tapes on the shelf. You can also drop files on the window.", [this] { importFiles(); });
-        add (audio, "Audio", "Choose the audio interface and MIDI inputs", [this] { if (onAudioSettings) onAudioSettings(); });
+        if (rack != nullptr) add (audio, "Audio", "Choose the audio interface and MIDI inputs", [this] { if (onAudioSettings) onAudioSettings(); });
+        else                 add (audio, "Tapes", "Where this song's tapes are kept", [this] { if (onTapes) onTapes(); });
         add (masterRec, "REC MASTER", "Record everything you hear to a WAV file", [this] { toggleMaster(); });
+        masterRec.setVisible (rack != nullptr);          // a host does this itself
         masterRec.setColour (juce::TextButton::buttonOnColourId, colours::red);
 
         toggle (lace, "One tape through all three", "Lace machine 1's tape past all three sets of heads, for echoes and long delays", [this]
@@ -57,10 +62,10 @@ public:
 
         keys.addItem ("Keyboard off", 1);
         for (int i = 0; i < 3; ++i) keys.addItem ("Keys play machine " + juce::String (i + 1), i + 2);
-        for (int i = 0; i < Rack::slots; ++i) keys.addItem ("Keys play plugin " + juce::String (i + 1), i + 5);
+        for (int i = 0; rack != nullptr && i < Rack::slots; ++i) keys.addItem ("Keys play plugin " + juce::String (i + 1), i + 5);
         keys.setTooltip ("What the MIDI keyboard plays. A tape machine changes speed in semitones and plays from mark A; middle C is the recorded pitch.");
         keys.setSelectedId (1, juce::dontSendNotification);
-        keys.onChange = [this] { const int k = keys.getSelectedId(); midi.keysDeck = k < 5 ? k - 2 : -1; rack.setKeys (k < 5 ? -1 : k - 5); };
+        keys.onChange = [this] { const int k = keys.getSelectedId(); midi.keysDeck = k < 5 ? k - 2 : -1; if (rack != nullptr) rack->setKeys (k < 5 ? -1 : k - 5); else studio.changedSinceSave = true; };
         keys.setWantsKeyboardFocus (false); addAndMakeVisible (keys);
 
         // Editing.
@@ -111,6 +116,8 @@ public:
         repaint();
     }
     void refreshNow() { timerCallback(); }
+    /** After the whole session has been replaced. */
+    void reload() { shelfCount = studio.shelf.size(); list.updateContent(); list.repaint(); choose (0); }
     bool working() const { return jobs.getNumJobs() > 0; }
 
     /** Runs next at once if there is nothing to lose, or after asking. */
@@ -149,7 +156,7 @@ public:
         g.setColour (colours::panel); g.fillRoundedRectangle (editArea.toFloat(), 6); g.fillRoundedRectangle (shelfArea.toFloat(), 6); g.fillRoundedRectangle (rackArea.toFloat(), 6);
         g.fillRoundedRectangle (knobArea.toFloat(), 6);
         g.setColour (colours::ink); g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        g.drawText ("PLUGINS", rackArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
+        g.drawText (rack != nullptr ? "PLUGINS" : "WITH THE SONG", rackArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
         g.drawText ("TAPE SHELF", shelfArea.reduced (10, 6).removeFromTop (16), juce::Justification::left);
 
         const auto& d = studio.decks[(size_t) deckNow()];
@@ -187,6 +194,7 @@ public:
         shelfArea = r.removeFromRight (250); r.removeFromRight (8);
         rackArea = shelfArea.removeFromBottom (244); shelfArea.removeFromBottom (8);
         auto q = rackArea.reduced (8); q.removeFromTop (20);
+        if (host != nullptr) host->setBounds (q);
         for (auto* v : plugins) { v->setBounds (q.removeFromTop (66)); q.removeFromTop (4); }
         auto s = shelfArea.reduced (8); s.removeFromTop (20);
         auto buttons = s.removeFromBottom (60); s.removeFromBottom (4);
@@ -219,6 +227,7 @@ public:
             return true;
         }
         auto* d = decks[selected];
+        if (rack == nullptr && (k == juce::KeyPress::spaceKey || k == juce::KeyPress::returnKey)) return false;      // the host's own transport keys
         if (k == juce::KeyPress::spaceKey)
         {
             if (studio.decks[(size_t) deckNow()].transport != 0) d->stopAll(); else d->press (Transport::play);
@@ -240,10 +249,11 @@ public:
 private:
     void timerCallback() override
     {
-        studio.tick(); rack.tick(); rack.setTempo (tempo());
+        if (rack != nullptr) { studio.tick(); rack->tick(); rack->setTempo (tempo()); }   // the plugin does this with its window shut
+        if (host != nullptr) host->refresh();
         for (auto* d : decks) d->refresh();
         for (auto* v : plugins) v->refresh();
-        keys.setSelectedId (rack.getKeys() >= 0 ? rack.getKeys() + 5 : midi.keysDeck + 2, juce::dontSendNotification);
+        keys.setSelectedId (rack != nullptr && rack->getKeys() >= 0 ? rack->getKeys() + 5 : midi.keysDeck + 2, juce::dontSendNotification);
         for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) k->refresh();
         block.refresh();
         lace.setToggleState (studio.laced, juce::dontSendNotification); sound.setToggleState (studio.tapeSound, juce::dontSendNotification);
@@ -317,8 +327,8 @@ private:
             const auto f = c.getResult(); juce::String error;
             if (f == juce::File()) return;
             if (! studio.open (f, error)) { say (error); return; }
-            if (rack.getKeys() >= 0) midi.keysDeck = -1;
-            project = f; choose (0); say (rack.problem.isNotEmpty() ? rack.problem : "Opened " + f.getFileName()); changed();
+            if (rack != nullptr && rack->getKeys() >= 0) midi.keysDeck = -1;
+            project = f; choose (0); say (rack != nullptr && rack->problem.isNotEmpty() ? rack->problem : "Opened " + f.getFileName()); if (rack == nullptr) studio.changedSinceSave = true; changed();
         });
     }
     void importFiles()
@@ -374,7 +384,7 @@ private:
         g.setColour (colours::tapeBrown); g.fillEllipse (6, 8, 22, 22); g.setColour (colours::cream); g.fillEllipse (14, 16, 6, 6);
         g.setColour (colours::ink); g.setFont (juce::FontOptions (13.0f, juce::Font::bold)); g.drawText (t.name, 34, 3, w - 38, 17, juce::Justification::left);
         g.setFont (juce::FontOptions (11.5f));
-        g.drawText (juce::String (t.strip.lengthInches(), 2) + " in, " + juce::String (t.strip.lengthInches() / 15, 2) + " s" + (t.strip.isLoop() ? ", loop" : ""), 34, 19, w - 38, 15, juce::Justification::left);
+        g.drawText (juce::String (t.strip.lengthInches(), 2) + " in, " + juce::String (t.strip.lengthInches() / 15, 2) + " s" + (t.strip.isLoop() ? ", loop" : "") + (t.lost.isNotEmpty() ? ", MISSING" : ""), 34, 19, w - 38, 15, juce::Justification::left);
     }
     juce::String getTooltipForRow (int row) override { return juce::isPositiveAndBelow (row, (int) studio.shelf.size()) ? studio.shelf[(size_t) row].notes : juce::String(); }
     void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override { lacePicked(); }
@@ -384,6 +394,7 @@ private:
         if (picked() < 0) { say ("Choose a tape on the shelf first"); return; }
         if (! studio.canEdit (deckNow())) { say ("Wait for the recording to finish"); return; }
         const auto t = studio.shelf[(size_t) picked()];
+        if (t.lost.isNotEmpty()) { say (t.name + " is missing. Press Tapes to look for it."); return; }
         if (studio.laced && t.strip.isLoop() && t.strip.lengthInches() < 2.0 * studio.spacing + Studio::shortestRecordableLoop) { say ("That loop is too short to reach round all three machines"); return; }
         studio.load (deckNow(), t.strip, t.name, "Lace up " + t.name);
         say (t.name + " is on machine " + juce::String (deckNow() + 1));
@@ -415,7 +426,8 @@ private:
     }
 
     Look look;
-    Studio& studio; MidiMap& midi; Rack& rack;
+    Studio& studio; MidiMap& midi; Rack* rack;
+    std::unique_ptr<HostPanel> host;
     juce::OwnedArray<SlotView> plugins;
     juce::OwnedArray<DeckView> decks;
     EditBlock block;

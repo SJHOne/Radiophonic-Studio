@@ -1,7 +1,7 @@
 #include "Studio.h"
 using namespace tape;
 
-Studio::Studio()
+Studio::Studio (bool plugin) : inPlugin (plugin)
 {
     for (int i = 0; i < 3; ++i)
     {
@@ -13,6 +13,7 @@ Studio::Studio()
         controls[id + "echo"]  = { &d.echo, 0, 1.3f, label + "echo feedback" };
     }
     for (int i = 0; i < 3; ++i) controls["plugin" + juce::String (i + 1) + ".level"] = { &rackLevel[(size_t) i], 0, 1, "Plugin " + juce::String (i + 1) + " monitor level" };
+    if (inPlugin) controls["direct"] = { &direct, 0, 1, "Direct sound" };
     controls["spacing"] = { &spacing, 6, 40, "Distance between machines" };
     controls["master"] = { &master, 0, 1, "Monitor level" };
     controls["hiss"] = { &hiss, -90, -30, "Hiss (fully down is off)" };
@@ -36,7 +37,8 @@ void Studio::reset()
         auto& d = decks[(size_t) i];
         d.record = false; d.transport = 0; d.semitones = 0; d.nominal = 15; d.inputGain = 1; d.level = 0.8f; d.echo = 0;
         d.erase = true; d.hearInput = false;
-        d.source = (int) (i == 0 ? Source::input1 : Source::machine1);
+        d.source = (int) (i == 0 ? (inPlugin ? Source::inputs : Source::input1) : Source::machine1);
+        d.follow = false; d.cueTime = d.cuePlace = 0; d.lost = {};
         d.undo.clear(); d.redo.clear();
         d.name = "Blank reel";
         d.markA = d.markB = 0;
@@ -58,7 +60,96 @@ void Studio::prepare (double sampleRate)
         d.bench->setPosition (at + headGap);
     }
     for (auto& h : heard) h.fill (0);
+    for (auto& p : passed) p.fill (0);
     masterNow = 0;
+}
+
+// Following a host --------------------------------------------------------------------------------
+
+void Studio::beginRender()
+{
+    if (isRendering) endRender();
+    for (auto& d : decks)
+    {
+        d.before = { d.place, d.transport, d.semitones, d.record };
+        d.renderBench = std::make_unique<Bench>();
+        d.renderBench->prepare (rate);
+        {
+            const juce::ScopedLock lock (stripLock);
+            d.renderBench->load (d.strip);
+        }
+        d.renderBench->setPosition (d.before.place + headGap);
+        d.followed = false; d.startIn = -1;
+    }
+    for (auto& h : heard) h.fill (0);
+    for (auto& p : passed) p.fill (0);
+    now = 0; snap = true; wasPlaying = false;
+    isRendering = true;
+}
+void Studio::endRender()
+{
+    if (! isRendering) return;
+    isRendering = false;
+    for (auto& d : decks)
+    {
+        d.renderBench.reset();
+        d.transport = d.before.transport; d.semitones = d.before.semitones; d.record = d.before.record;
+        d.place = d.before.place; d.busy = d.bench->recording();
+        d.bench->setPosition (d.before.place + headGap);
+        d.followed = false; d.startIn = -1;
+    }
+    wasPlaying = false; snap = true;
+}
+
+void Studio::hostTime (bool playing, double seconds, int numSamples, bool rendering)
+{
+    const bool jumped = playing && wasPlaying && std::abs (seconds - nextSeconds) > 0.0005;
+    // A second render may follow the first without a pause between them.
+    if (rendering && (! isRendering || (playing && (! wasPlaying || jumped)))) beginRender();
+    else if (! rendering) endRender();
+
+    nowSeconds = seconds; hostSeconds = seconds;
+    const bool started = playing && (! wasPlaying || jumped);
+    for (size_t i = 0; i < 3; ++i)
+    {
+        auto& d = decks[i];
+        const bool follow = d.follow && ! (laced && i > 0);
+        if (playing && follow && (started || ! d.followed))
+        {
+            const double past = seconds - d.cueTime;
+            d.startIn = -1;
+            if (past >= -0.5 / rate) startWithHost (d, juce::jmax (0.0, past));
+            else { d.transport = (int) Transport::stop; d.startIn = (int64_t) std::llround (-past * rate); }
+        }
+        else if (d.followed && ! (playing && follow)) { d.transport = (int) Transport::stop; d.startIn = -1; }
+        d.followed = playing && follow;
+    }
+    wasPlaying = playing;
+    nextSeconds = seconds + (playing ? numSamples / rate : 0.0);
+}
+
+void Studio::startWithHost (Deck& d, double past)
+{
+    double at = d.cuePlace + past * d.ips();
+    if (d.loop) at = std::fmod (at, juce::jmax (0.01, d.length.load()));
+    else if (at >= d.length) { d.transport = (int) Transport::stop; return; }
+    d.goTo.exchange (std::numeric_limits<double>::quiet_NaN());
+    engine (d).begin (at + headGap, d.ips(), nowSeconds);
+    d.transport = (int) Transport::play;
+    const auto first = (size_t) (&d - decks.data());
+    for (size_t m = first; m < (laced ? 3 : first + 1); ++m) { heard[m].fill (0); passed[m].fill (0); }
+    snap = true;
+}
+
+void Studio::key (int deck, int note, bool down)
+{
+    auto& d = decks[laced ? 0 : (size_t) deck];
+    if (d.record) return;
+    if (! down) { d.transport = (int) Transport::stop; return; }
+    const int n = note - 60;                             // middle C is the speed it was recorded at
+    if (n < -24 || n > 12) return;
+    d.semitones = (float) n;
+    playFrom (deck, d.keyPlace);
 }
 
 tape::BenchSettings Studio::soundSettings() const
@@ -93,7 +184,7 @@ void Studio::prepareSettings (int deck, BenchSettings& s, bool isLaced, int mach
 
 void Studio::moveDeck (Deck& d, BenchSettings& s, double sr, double pathEnd)
 {
-    auto& b = *d.bench;
+    auto& b = engine (d);
     const double jump = d.goTo.exchange (std::numeric_limits<double>::quiet_NaN());
     if (! std::isnan (jump)) b.setPosition (jump + headGap);
 
@@ -132,9 +223,20 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
     std::array<float, 3> inPeak {}, outPeak {}, rackPeak {};
     float masterPeak = 0;
 
-    for (int start = 0; start < numSamples; start += chunk)
+    for (int start = 0, n = 0; start < numSamples; start += n)
     {
-        const int n = juce::jmin (chunk, numSamples - start);
+        n = juce::jmin (chunk, numSamples - start);
+        for (auto& d : decks)                              // machines waiting for their moment in the song
+            if (d.startIn == 0) { d.startIn = -1; startWithHost (d, 0); }
+            else if (d.startIn > 0) n = (int) juce::jmin ((int64_t) n, d.startIn);
+        for (auto& d : decks) if (d.startIn > 0) d.startIn -= n;
+        nowSeconds += n / rate;
+
+        // The host may give the same memory for input and output, so keep what comes in.
+        std::array<std::array<float, chunk>, 2> dry {};
+        if (inPlugin)
+            for (int c = 0; c < 2; ++c)
+                if (const int from = juce::jmin (c, numIn - 1); from >= 0 && in[from] != nullptr) std::copy_n (in[from] + start, n, dry[(size_t) c].data());
 
         // What each record amplifier is plugged into. Other machines arrive one chunk late (about 1 ms).
         std::array<bool, 3> live {};
@@ -143,11 +245,22 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             const auto src = (Source) decks[m].source.load();
             const float gain = decks[m].inputGain;
             const float* from = nullptr;
+            std::array<float, chunk> both;
             if (src == Source::input1 && numIn > 0 && in[0] != nullptr) from = in[0] + start;
             else if (src == Source::input2 && numIn > 1 && in[1] != nullptr) from = in[1] + start;
+            else if (src == Source::inputs)
+            {
+                const float* a = numIn > 0 ? in[0] : nullptr; const float* b = numIn > 1 ? in[1] : a;
+                if (a != nullptr && b != nullptr) { for (int i = 0; i < n; ++i) both[(size_t) i] = 0.5f * (a[start + i] + b[start + i]); from = both.data(); }
+            }
             else if (src >= Source::plugin1) { if (const auto* p = rackAudio[(size_t) src - (size_t) Source::plugin1]) from = p + start; }
-            else if (src >= Source::machine1 && (size_t) src - (size_t) Source::machine1 != m) from = heard[(size_t) src - (size_t) Source::machine1].data();
-            live[m] = src == Source::input1 || src == Source::input2 || src >= Source::plugin1;
+            else if (src >= Source::machine1 && (size_t) src - (size_t) Source::machine1 != m) 
+            {
+                const auto& p = passed[(size_t) src - (size_t) Source::machine1];
+                for (int i = 0; i < n; ++i) both[(size_t) i] = p[(size_t) (now + i + 3 * chunk) % p.size()];
+                from = both.data();
+            }
+            live[m] = src == Source::input1 || src == Source::input2 || src >= Source::plugin1;                // includes both inputs together
             for (int i = 0; i < n; ++i)
             {
                 const float x = from != nullptr ? gain * from[i] : 0.0f;
@@ -169,16 +282,20 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
                 ip[m] = feeds[(size_t) (deck + m)].data();
                 op[m] = heard[(size_t) (deck + m)].data();
             }
-            d.bench->process (ip, op, n, s);
+            auto& b = engine (d);
+            b.process (ip, op, n, s);
+            if (isRendering) b.service();                // no other thread can keep up with a render
             for (int m = 0; m < machines; ++m)
             {
                 auto& x = decks[(size_t) (deck + m)];
-                x.place = d.bench->positionInches() - headGap - m * s.machineSpacing;
-                x.speed = d.bench->speedIps();
-                x.busy = d.bench->recording();
+                x.place = b.positionInches() - headGap - m * s.machineSpacing;
+                x.speed = b.speedIps();
+                x.busy = b.recording();
             }
         }
 
+        for (size_t m = 0; m < 3; ++m) for (int i = 0; i < n; ++i) passed[m][(size_t) (now + i) % passed[m].size()] = heard[m][(size_t) i];
+        now += n;
         for (size_t m = 0; m < 3; ++m) if (replayOut[m] != nullptr) std::copy_n (heard[m].data(), n, replayOut[m] + start);
 
         // Monitor. While recording from a microphone the replay is kept off the loudspeakers, to avoid howl;
@@ -188,9 +305,10 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
         {
             const auto t = (Transport) decks[isLaced ? 0 : m].transport.load();
             const bool winding = t == Transport::windBack || t == Transport::windOn;
-            const bool howl = decks[m].record && live[m] && ! decks[m].hearInput;
+            const bool howl = ! inPlugin && decks[m].record && live[m] && ! decks[m].hearInput;
             target[m] = howl ? 0.0f : decks[m].level * (winding ? 0.1f : 1.0f);
         }
+        if (snap) { hearing = target; masterNow = master; directNow = direct; snap = false; }
         std::array<float, chunk> mix {};
         for (int i = 0; i < n; ++i)
         {
@@ -200,7 +318,8 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
                 hearing[m] += fade * (target[m] - hearing[m]);
                 const float x = hearing[m] * heard[m][(size_t) i];
                 outPeak[m] = juce::jmax (outPeak[m], std::abs (x));
-                sum += x;
+                if (separateOut[m] != nullptr) separateOut[m][start + i] = overload (x * masterNow, 0.98f);
+                else sum += x;
             }
             for (size_t k = 0; k < 3; ++k)
             {
@@ -214,8 +333,14 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             mix[(size_t) i] = overload (sum * masterNow, 0.98f);
             masterPeak = juce::jmax (masterPeak, std::abs (mix[(size_t) i]));
         }
+        for (int i = 0; inPlugin && i < n; ++i)
+        {
+            directNow += fade * (direct - directNow);
+            for (auto& x : dry) x[(size_t) i] *= directNow;
+        }
         for (int c = 0; c < numOut; ++c)
-            if (out[c] != nullptr) std::copy_n (mix.data(), n, out[c] + start);
+            if (out[c] != nullptr)
+                for (int i = 0; i < n; ++i) out[c][start + i] = mix[(size_t) i] + (inPlugin && c < 2 ? dry[(size_t) c][(size_t) i] : 0.0f);
 
         const juce::SpinLock::ScopedTryLockType lock (masterLock);
         if (lock.isLocked() && activeWriter != nullptr)
@@ -235,7 +360,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
 
 void Studio::put (Deck& d, const Strip& s)
 {
-    d.strip = s;
+    { const juce::ScopedLock lock (stripLock); d.strip = s; }
     d.length = s.lengthInches();
     d.loop = s.isLoop();
     d.needsLoad = true;
@@ -250,13 +375,14 @@ void Studio::tick()
     for (size_t i = 0; i < 3; ++i)
     {
         auto& d = decks[i];
+        d.keyPlace = juce::jmin (d.markA, d.markB);
         d.bench->service();
         if (d.needsLoad && d.bench->load (d.strip)) d.needsLoad = false;
 
         // Fetch what has been recorded: a few times a second while running, then once at the end.
         if (auto s = d.bench->takeSnapshot())
         {
-            d.strip = *s;
+            { const juce::ScopedLock lock (stripLock); d.strip = *s; }
             ++d.generation;
             d.asked = false;
             if (d.askedFinal) d.recorded = d.askedFinal = false;
@@ -587,17 +713,17 @@ void Studio::stopMaster()
 
 // Projects: a folder holding project.xml and one 32-bit WAV per tape, at 96 kHz (= 15 ips).
 
-static bool writeStrip (const juce::File& folder, juce::XmlElement& xml, const juce::String& fileName, const Strip& s, juce::String& error)
+std::vector<float> Studio::soundOn (const Strip& s)
 {
     const auto used = s.usedLength();
-    xml.setAttribute ("length", juce::String (s.length()));
-    xml.setAttribute ("loop", s.isLoop());
-    if (used == 0) return true;
-    xml.setAttribute ("file", fileName);
-    const auto w = wavWriter (folder.getChildFile (fileName), 96000, 32, error);
-    return w != nullptr && writeAll (*w, (used == s.length() ? s : s.piece (0, used, 90, 90)).samples(), error);
+    return used == 0 ? std::vector<float>() : (used == s.length() ? s : s.piece (0, used, 90, 90)).samples();
 }
-static bool readStrip (const juce::File& folder, const juce::XmlElement& xml, Strip& s, juce::String& error)
+bool Studio::writeRaw (const juce::File& file, const std::vector<float>& x, juce::String& error)
+{
+    const auto w = wavWriter (file, 96000, 32, error);
+    return w != nullptr && writeAll (*w, x, error);
+}
+bool Studio::readStrip (const juce::File& folder, const juce::XmlElement& xml, Strip& s, juce::String& error)
 {
     const auto length = xml.getStringAttribute ("length").getLargeIntValue();
     if (length <= 0) { error = "The project file is damaged."; return false; }
@@ -625,34 +751,22 @@ bool Studio::save (const juce::File& folder, juce::String& error)
     for (auto& d : decks) if (d.record || d.recorded) { error = "Stop recording before saving."; return false; }
     if (! folder.createDirectory()) { error = "Could not create " + folder.getFullPathName(); return false; }
 
+    if (! lostTapes().isEmpty()) { error = "Some tapes are missing. Find them, or replace them, before saving."; return false; }
+
     // New names each time, so a failed save never damages the last good one.
     const auto stamp = juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S-") + juce::String (juce::Time::getMillisecondCounter() % 1000);
     juce::XmlElement xml ("radiophonicStudio");
-    xml.setAttribute ("version", 1);
-    xml.setAttribute ("laced", laced.load());
-    xml.setAttribute ("tapeSound", tapeSound.load());
-    for (auto& [id, c] : controls)
+    const auto write = [&] (juce::XmlElement& e, const juce::String& role, const Strip& s, juce::String& why)
     {
-        auto* e = xml.createNewChildElement ("control");
-        e->setAttribute ("id", id); e->setAttribute ("value", c.value->load());
-    }
-    for (int i = 0; i < 3; ++i)
-    {
-        auto& d = decks[(size_t) i];
-        auto* e = xml.createNewChildElement ("machine");
-        e->setAttribute ("name", d.name); e->setAttribute ("nominal", d.nominal.load()); e->setAttribute ("source", d.source.load());
-        e->setAttribute ("erase", d.erase.load()); e->setAttribute ("hearInput", d.hearInput.load());
-        e->setAttribute ("markA", d.markA); e->setAttribute ("markB", d.markB);
-        if (! writeStrip (folder, *e, "machine" + juce::String (i + 1) + "-" + stamp + ".wav", d.strip, error)) return false;
-    }
-    int n = 0;
-    for (auto& t : shelf)
-    {
-        auto* e = xml.createNewChildElement ("shelf");
-        e->setAttribute ("name", t.name); e->setAttribute ("notes", t.notes);
-        if (! writeStrip (folder, *e, "shelf" + juce::String (++n) + "-" + stamp + ".wav", t.strip, error)) return false;
-    }
-    if (onSave) onSave (xml);
+        const auto x = soundOn (s);
+        e.setAttribute ("length", juce::String (s.length()));
+        e.setAttribute ("loop", s.isLoop());
+        if (x.empty()) return true;
+        const auto name = role + "-" + stamp + ".wav";
+        e.setAttribute ("file", name);
+        return writeRaw (folder.getChildFile (name), x, why);
+    };
+    if (! toXml (xml, write, error)) return false;
     if (! xml.writeTo (folder.getChildFile ("project.xml"))) { error = "Could not write the project file."; return false; }
 
     // Only now remove tapes left by earlier saves of this project, recognised by our own naming.
@@ -670,40 +784,125 @@ bool Studio::save (const juce::File& folder, juce::String& error)
 bool Studio::open (const juce::File& folder, juce::String& error)
 {
     const auto xml = juce::parseXML (folder.getChildFile ("project.xml"));
-    if (xml == nullptr || ! xml->hasTagName ("radiophonicStudio")) { error = "There is no Radiophonic Studio project in that folder."; return false; }
+    if (xml == nullptr) { error = "There is no Radiophonic Studio project in that folder."; return false; }
 
-    // Read everything before touching the current session.
-    std::vector<Strip> machines;
-    std::deque<ShelfTape> newShelf;
-    for (auto* e : xml->getChildWithTagNameIterator ("machine")) { machines.emplace_back(); if (! readStrip (folder, *e, machines.back(), error)) return false; }
-    for (auto* e : xml->getChildWithTagNameIterator ("shelf"))
+    // Every tape must be there: check before touching the current session.
+    std::vector<Strip> tapes;
+    for (auto* e : xml->getChildIterator())
+        if (e->hasTagName ("machine") || e->hasTagName ("shelf")) { tapes.emplace_back(); if (! readStrip (folder, *e, tapes.back(), error)) return false; }
+    size_t n = 0;
+    return fromXml (*xml, [&] (const juce::XmlElement&, Strip& s) { s = tapes[n++]; return true; }, error);
+}
+
+bool Studio::toXml (juce::XmlElement& xml, const WriteTape& write, juce::String& error) const
+{
+    xml.setAttribute ("version", 1);
+    xml.setAttribute ("laced", laced.load());
+    xml.setAttribute ("tapeSound", tapeSound.load());
+    for (auto& [id, c] : controls)
     {
-        newShelf.push_back ({ e->getStringAttribute ("name"), e->getStringAttribute ("notes"), {} });
-        if (! readStrip (folder, *e, newShelf.back().strip, error)) return false;
+        auto* e = xml.createNewChildElement ("control");
+        e->setAttribute ("id", id); e->setAttribute ("value", c.value->load());
     }
-    if (machines.size() != 3) { error = "The project file is damaged."; return false; }
+    const auto add = [&] (juce::XmlElement& e, const juce::String& role, const Strip& s, const juce::String& lost)
+    {
+        if (lost.isEmpty()) return write (e, role, s, error);
+        e.setAttribute ("length", juce::String (s.length())); e.setAttribute ("loop", s.isLoop()); e.setAttribute ("file", lost);
+        return true;
+    };
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& d = decks[(size_t) i];
+        auto* e = xml.createNewChildElement ("machine");
+        e->setAttribute ("name", d.name); e->setAttribute ("nominal", d.nominal.load()); e->setAttribute ("source", d.source.load());
+        e->setAttribute ("erase", d.erase.load()); e->setAttribute ("hearInput", d.hearInput.load());
+        e->setAttribute ("markA", d.markA); e->setAttribute ("markB", d.markB);
+        e->setAttribute ("follow", d.follow.load()); e->setAttribute ("cueTime", d.cueTime.load()); e->setAttribute ("cuePlace", d.cuePlace.load());
+        if (! add (*e, "machine" + juce::String (i + 1), d.strip, d.generation == d.lostGeneration ? d.lost : juce::String())) return false;
+    }
+    int n = 0;
+    for (auto& s : shelf)
+    {
+        auto* e = xml.createNewChildElement ("shelf");
+        e->setAttribute ("name", s.name); e->setAttribute ("notes", s.notes);
+        if (! add (*e, "shelf" + juce::String (++n), s.strip, s.lost)) return false;
+    }
+    if (onSave) onSave (xml);
+    return true;
+}
+
+bool Studio::fromXml (const juce::XmlElement& xml, const ReadTape& read, juce::String& error)
+{
+    if (! xml.hasTagName ("radiophonicStudio")) { error = "This is not a Radiophonic Studio project."; return false; }
+    std::vector<std::pair<Strip, juce::String>> machines;
+    std::deque<ShelfTape> newShelf;
+    const auto fetch = [&] (const juce::XmlElement& e, Strip& s, juce::String& lost)
+    {
+        if (read (e, s)) return true;
+        const auto length = e.getStringAttribute ("length").getLargeIntValue();
+        lost = e.getStringAttribute ("file");
+        if (length <= 0 || length > (int64_t) (density * 200000) || lost.isEmpty()) { error = "The project is damaged."; return false; }
+        s = Strip::blank ((double) length / density);
+        if (e.getBoolAttribute ("loop")) s = s.looped();
+        return true;
+    };
+    for (auto* e : xml.getChildIterator())
+        if (e->hasTagName ("machine")) { machines.emplace_back(); if (! fetch (*e, machines.back().first, machines.back().second)) return false; }
+        else if (e->hasTagName ("shelf"))
+        {
+            newShelf.push_back ({ e->getStringAttribute ("name"), e->getStringAttribute ("notes"), {}, {} });
+            if (! fetch (*e, newShelf.back().strip, newShelf.back().lost)) return false;
+        }
+    if (machines.size() != 3) { error = "The project is damaged."; return false; }
 
     reset();
     shelf = std::move (newShelf);
     saturation = 1; flutter = 0.0004f;                   // for projects saved before these could be set
-    for (auto* e : xml->getChildWithTagNameIterator ("control"))
+    for (auto* e : xml.getChildWithTagNameIterator ("control"))
         if (const auto c = controls.find (e->getStringAttribute ("id")); c != controls.end())
             *c->second.value = juce::jlimit (c->second.low, c->second.high, (float) e->getDoubleAttribute ("value"));
     size_t i = 0;
-    for (auto* e : xml->getChildWithTagNameIterator ("machine"))
+    for (auto* e : xml.getChildWithTagNameIterator ("machine"))
     {
         auto& d = decks[i];
         d.name = e->getStringAttribute ("name"); d.nominal = e->getDoubleAttribute ("nominal", 15) < 11 ? 7.5f : 15.0f;
-        d.source = juce::jlimit (0, (int) Source::plugin3, e->getIntAttribute ("source"));
+        d.source = juce::jlimit (0, (int) Source::inputs, e->getIntAttribute ("source"));
         d.erase = e->getBoolAttribute ("erase", true); d.hearInput = e->getBoolAttribute ("hearInput");
-        put (d, machines[i]);
+        d.follow = e->getBoolAttribute ("follow"); d.cueTime = e->getDoubleAttribute ("cueTime"); d.cuePlace = juce::jmax (0.0, e->getDoubleAttribute ("cuePlace"));
+        put (d, machines[i].first);
+        d.lost = machines[i].second; d.lostGeneration = d.generation;
         d.markA = juce::jlimit (0.0, d.strip.lengthInches(), e->getDoubleAttribute ("markA"));
         d.markB = juce::jlimit (0.0, d.strip.lengthInches(), e->getDoubleAttribute ("markB"));
+        d.keyPlace = juce::jmin (d.markA, d.markB);
         ++i;
     }
-    tapeSound = xml->getBoolAttribute ("tapeSound", true);
-    laced = xml->getBoolAttribute ("laced");
-    if (onOpen) onOpen (*xml);
+    tapeSound = xml.getBoolAttribute ("tapeSound", true);
+    laced = xml.getBoolAttribute ("laced");
+    if (onOpen) onOpen (xml);
     changedSinceSave = false;
     return true;
+}
+
+juce::StringArray Studio::lostTapes() const
+{
+    juce::StringArray names;
+    for (auto& d : decks) if (d.lost.isNotEmpty() && d.generation == d.lostGeneration) names.add (d.name);
+    for (auto& s : shelf) if (s.lost.isNotEmpty()) names.add (s.name);
+    return names;
+}
+int Studio::findLost (const juce::File& folder)
+{
+    int found = 0;
+    const auto look = [&] (const Strip& blank, const juce::String& lost, Strip& s)
+    {
+        juce::XmlElement e ("tape"); juce::String why;
+        e.setAttribute ("length", juce::String (blank.length())); e.setAttribute ("loop", blank.isLoop()); e.setAttribute ("file", lost);
+        return readStrip (folder, e, s, why);
+    };
+    for (auto& d : decks)
+        if (Strip s; d.lost.isNotEmpty() && d.generation == d.lostGeneration && look (d.strip, d.lost, s)) { d.lost = {}; put (d, s); ++found; }
+    for (auto& t : shelf)
+        if (Strip s; t.lost.isNotEmpty() && look (t.strip, t.lost, s)) { t.lost = {}; t.strip = s; ++found; }
+    if (found > 0) changedSinceSave = true;
+    return found;
 }

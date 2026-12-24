@@ -7,7 +7,7 @@
 #include <map>
 
 enum class Transport { stop, play, reverse, windBack, windOn, hand };
-enum class Source { none, input1, input2, machine1, machine2, machine3, plugin1, plugin2, plugin3 };
+enum class Source { none, input1, input2, machine1, machine2, machine3, plugin1, plugin2, plugin3, inputs };   // inputs: 1 and 2 together
 
 /** One tape machine: controls, what the audio thread reports back, and the tape on it. */
 struct Deck
@@ -19,6 +19,10 @@ struct Deck
     std::atomic<int> source { 1 };
     std::atomic<double> handTarget { 0 };                  // inches at the replay head
     std::atomic<double> goTo { std::numeric_limits<double>::quiet_NaN() };
+
+    // Starting with the host's transport, in the plugin: tape at cuePlace inches meets the head at cueTime seconds.
+    std::atomic<bool> follow { false };
+    std::atomic<double> cueTime { 0 }, cuePlace { 0 };
 
     // Reported by the audio thread.
     std::atomic<double> place { 0 }, speed { 0 };          // inches at the replay head; ips
@@ -34,17 +38,23 @@ struct Deck
     std::vector<State> undo, redo;
     double markA = 0, markB = 0;
     int generation = 0;                                    // goes up when the tape changes
+    juce::String lost;                                     // file of a tape that could not be found
+    int lostGeneration = 0;                                // the blank standing in for it
 
 private:
     friend class Studio;
-    std::unique_ptr<tape::Bench> bench = std::make_unique<tape::Bench>();
+    std::unique_ptr<tape::Bench> bench = std::make_unique<tape::Bench>(), renderBench;
+    std::atomic<double> keyPlace { 0 };                    // the earlier mark, for the audio thread
+    bool followed = false;                                 // audio thread
+    int64_t startIn = -1;                                  // samples until it starts, or -1
+    struct Before { double place; int transport; float semitones; bool record; } before {};
     std::atomic<double> length { 0 };
     std::atomic<bool> loop { false };
     bool needsLoad = false, recorded = false, asked = false, askedFinal = false;
     int sinceAsked = 0;
 };
 
-struct ShelfTape { juce::String name, notes; tape::Strip strip; };
+struct ShelfTape { juce::String name, notes; tape::Strip strip; juce::String lost; };
 
 /** Everything behind the tape bench except its interface, so the app and the plugin can share it.
     process() belongs to the audio thread; everything else, unless noted, to the message thread. */
@@ -57,7 +67,9 @@ public:
     static constexpr double shortestLoop = 1;
     static constexpr int undoLimit = 50;
 
-    Studio();
+    /** inPlugin: sound comes from a host, so nothing can howl, and the host's sound can be passed through. */
+    explicit Studio (bool inPlugin = false);
+    const bool inPlugin;
 
     std::array<Deck, 3> decks;
     std::deque<ShelfTape> shelf;
@@ -66,6 +78,7 @@ public:
     std::atomic<bool> laced { false };                     // one tape, on machine 1, through all three
     std::atomic<float> spacing { 12 }, master { 0.8f }, hiss { -62 }, wow { 0.0008f }, flutter { 0.0004f };
     std::atomic<float> saturation { 1 };                 // 0 none, 1 the standard tape, more overloads sooner
+    std::atomic<float> direct { 1 };                       // plugin only: the incoming sound, passed through
     std::atomic<bool> tapeSound { true };
     std::atomic<float> masterMeter { 0 };
     std::array<std::atomic<float>, 3> rackLevel { 0.8f, 0.8f, 0.8f }, rackMeter {};   // plugins heard directly
@@ -77,6 +90,15 @@ public:
     /** Set before each process(): plugin sound to use as sources, and where to leave the machines' replay. */
     std::array<const float*, 3> rackAudio {};
     std::array<float*, 3> replayOut {};
+    /** Outputs of single machines, which are then left out of the mix; may be null. */
+    std::array<float*, 3> separateOut {};
+
+    /** In a plugin, before each process(): where the host is, and whether it is rendering faster than real time.
+        A render uses copies of the tapes, so it always starts the same way and changes nothing. */
+    void hostTime (bool playing, double seconds, int numSamples, bool rendering);
+    /** A key pressed or released on a machine, from any thread. */
+    void key (int deck, int note, bool down);
+    std::atomic<double> hostSeconds { 0 };
 
     // Message thread ------------------------------------------------------------------------------
     std::array<juce::String, 3> rackNames;                 // empty where there is no plugin
@@ -119,10 +141,27 @@ public:
     bool save (const juce::File& folder, juce::String& error);
     bool open (const juce::File& folder, juce::String& error);
     void reset();
+
+    /** The session as XML. The function writes one tape and describes it in the element. */
+    using WriteTape = std::function<bool (juce::XmlElement&, const juce::String& role, const tape::Strip&, juce::String& error)>;
+    bool toXml (juce::XmlElement&, const WriteTape&, juce::String& error) const;
+    /** Tapes that cannot be read become blank ones that remember which file they stand for. */
+    using ReadTape = std::function<bool (const juce::XmlElement&, tape::Strip&)>;
+    bool fromXml (const juce::XmlElement&, const ReadTape&, juce::String& error);
+    juce::StringArray lostTapes() const;
+    int findLost (const juce::File& folder);               // how many were found
+    static std::vector<float> soundOn (const tape::Strip&);                             // up to the last recording
+    static bool writeRaw (const juce::File&, const std::vector<float>&, juce::String& error);
+    static bool readStrip (const juce::File& folder, const juce::XmlElement&, tape::Strip&, juce::String& error);
     bool changedSinceSave = false;
 
     /** Named controls, for MIDI learn and project files. */
-    struct Control { std::atomic<float>* value; float low, high; juce::String label; };
+    struct Control
+    {
+        std::atomic<float>* value; float low, high; juce::String label;
+        std::function<void (float)> onTurn;                // told when a person turns the knob, or
+        std::function<void (bool)> onHold;                 // takes hold of it and lets go: for the host
+    };
     std::map<juce::String, Control> controls;
 
 private:
@@ -132,11 +171,20 @@ private:
     void prepareSettings (int deck, tape::BenchSettings&, bool isLaced, int machines) const;
     void moveDeck (Deck&, tape::BenchSettings&, double sr, double pathEnd);
 
+    tape::Bench& engine (Deck& d) { return isRendering ? *d.renderBench : *d.bench; }
+    void beginRender(), endRender();
+    void startWithHost (Deck&, double secondsPastCue);
+
     double rate = 48000;
+    bool isRendering = false, wasPlaying = false, snap = false;         // audio thread
+    double nextSeconds = 0, nowSeconds = 0;
+    juce::CriticalSection stripLock;                       // a render copies tapes that the message thread owns
     static constexpr int chunk = 64;
     std::array<std::array<float, chunk>, 3> heard {}, feeds {};
+    std::array<std::array<float, 4 * chunk>, 3> passed {}; // machine to machine: always one chunk late
+    int64_t now = 0;
     std::array<float, 3> hearing {}, rackHearing {};
-    float masterNow = 0;
+    float masterNow = 0, directNow = 0;
     std::unique_ptr<ShelfTape> lastRemoved;
 
     juce::TimeSliceThread writerThread { "Master recorder" };
