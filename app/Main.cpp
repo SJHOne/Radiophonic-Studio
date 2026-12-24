@@ -1,4 +1,5 @@
 #include "MainView.h"
+#include "Autosave.h"
 
 /** Connects the bench to an audio interface and MIDI. */
 class Devices : private juce::AudioIODeviceCallback, private juce::MidiInputCallback
@@ -124,16 +125,39 @@ public:
         midi->onLearned = [this] { properties.getUserSettings()->setValue ("midi", midi->toText()); window->view->say ("MIDI knob tied"); };
         devices = std::make_unique<Devices> (*studio, *midi, *rack, p);
         window = std::make_unique<Window> (*this);
+        autosave = std::make_unique<Autosave> (*studio);
+        autosave->project = [this] { return window->view->project; };
+        autosave->onProblem = [this] (juce::String t) { window->view->say (t); };
+        offerRecovery();
+        everySecond.startTimer (1000);
+    }
+    /** If the last session ended without saving or discarding its work, offer it back. */
+    void offerRecovery()
+    {
+        const auto found = autosave->leftovers();
+        if (found.empty()) return;
+        const auto x = found.front();
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon).withTitle ("Bring back unsaved work?")
+                                          .withMessage ("The studio closed before " + (x.project == juce::File() ? juce::String ("an untitled project") : x.project.getFileName()) + " was saved. There is a copy from "
+                                                        + x.when.formatted ("%H:%M on %d %B") + ".\n\nBringing it back does not change your saved project until you press Save.")
+                                          .withButton ("Bring back", 1).withButton ("Delete it", 2).withButton ("Later", 0).withAssociatedComponent (window->view),
+                                      [this, x] (int r)
+                                      {
+                                          if (window == nullptr) return;
+                                          if (r == 1) { if (window->view->recover (x.folder, x.project)) autosave->adopt (x); }
+                                          else if (r == 2) { autosave->remove (x); offerRecovery(); }
+                                      });
     }
     void shutdown() override
     {
         if (window == nullptr) { devices.reset(); rack.reset(); midi.reset(); studio.reset(); return; }
         properties.getUserSettings()->setValue ("window", window->getWindowStateAsString());
         properties.getUserSettings()->setValue ("midi", midi->toText());
+        everySecond.stopTimer(); autosave.reset();
         devices.reset(); window.reset(); rack.reset(); midi.reset(); studio.reset();
         properties.saveIfNeeded();
     }
-    void systemRequestedQuit() override { window->view->ifSaved ([] { quit(); }); }
+    void systemRequestedQuit() override { window->view->ifSaved ([this] { if (autosave != nullptr) autosave->clear(); quit(); }); }
 
 private:
     struct Window : juce::DocumentWindow
@@ -180,6 +204,8 @@ private:
     juce::ApplicationProperties properties;
     std::unique_ptr<juce::PropertiesFile> blank;
     std::unique_ptr<Studio> studio; std::unique_ptr<MidiMap> midi; std::unique_ptr<Rack> rack; std::unique_ptr<Devices> devices; std::unique_ptr<Window> window;
+    std::unique_ptr<Autosave> autosave;
+    juce::TimedCallback everySecond { [this] { autosave->check(); window->view->autosaveNote = autosave->note(); } };
 };
 
 START_JUCE_APPLICATION (StudioApp)

@@ -161,6 +161,15 @@ private:
             waiting = [&] { return s.shelf.size() == count + 1 && ! v->working(); };
         });
         step ([&] { check (s.shelf.size() == count + 1, "one file imported, one refused"); wav.deleteFile(); bad.deleteFile(); });
+
+        // Bringing back autosaved work.
+        step ([&]
+        {
+            const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-back", ""); juce::String error; const auto tapes = s.shelf.size(); s.shelf[0].name = "Rescued";
+            check (s.save (dir, error), "a copy " + error); s.reset(); check (v->recover (dir, dir.getChildFile ("gone")), "brought back"); check (s.shelf.size() == tapes && s.shelf[0].name == "Rescued", "with its shelf");
+            check (s.changedSinceSave && v->project == juce::File(), "still unsaved, and with no project folder, as the old one is gone"); check (v->recover (dir, dir) && v->project == dir, "otherwise Save goes to the project it came from");
+            check (! v->recover (dir.getChildFile ("none"), dir) && s.shelf.size() == tapes, "a bad copy changes nothing"); dir.deleteRecursively();
+        });
     }
 
     void timerCallback() override

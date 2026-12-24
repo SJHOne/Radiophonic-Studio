@@ -96,6 +96,15 @@ public:
     double lengthInches() const { return (double) length() / density; }
     size_t numSegments() const { return segments.size(); }
     bool isLoop() const { return loop; }
+    /** The very same tape: pieces of the same pages, joined in the same way. Quick, as no sound is compared. */
+    bool sharesAllWith (const Strip& o) const
+    {
+        return loop == o.loop && std::equal (segments.begin(), segments.end(), o.segments.begin(), o.segments.end(), [] (const Segment& a, const Segment& b)
+        {
+            return a.origin == b.origin && a.length == b.length && a.startHalf == b.startHalf && a.endHalf == b.endHalf && a.reversed == b.reversed
+                && std::equal (a.pages.begin(), a.pages.end(), b.pages.begin(), b.pages.end(), [] (const PageRef& x, const PageRef& y) { return x.page == y.page; });
+        });
+    }
 
     /** Length up to the last page that has ever been recorded on; the rest is blank tape. */
     int64_t usedLength() const

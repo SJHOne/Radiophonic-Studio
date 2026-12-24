@@ -105,13 +105,20 @@ and play from A; middle C is the original pitch, two octaves down to one octave 
 
 ## Projects in the app
 A project is a folder with `project.xml` and one WAV per tape. Undo history is not saved, and splices become
-part of the recording. There is no autosave.
+part of the recording.
+
+**Autosave:** while there is unsaved work, the app keeps a safety copy, renewed every minute, even during a take. It never
+changes your own project. If the app or the computer stops unexpectedly, the next start offers to bring the work back;
+press **Save** to keep it. Saving, or choosing **Discard**, removes the copy. The **REC MASTER** recording is a separate file
+and is not part of it. Copies are kept in `%LOCALAPPDATA%\Radiophonic Studio\Autosave`. In Cubase there is no autosave of our own:
+Cubase's auto save includes the plugin.
 
 ## Code
 - `dsp/` tape engine, plain C++17, no JUCE: `Pages.h`, `Strip.h` (tape and splicing), `Resample.h` (speed, head losses),
   `Sound.h` (equalisation, saturation, hiss), `Bench.h` (up to three machines on one tape)
 - `dsp/Treatments.h` the treatments, and the order to run them in; `dsp/crystal/` the Crystal Palace, copied unchanged from its own project
 - `studio/` three machines, shelf, edits, undo and files, with no interface; shared with the plugin later
+- `studio/Autosave.h` the app's safety copies; they reuse the plugin's tape files named after their contents
 - `host/` the plugin rack, app only
 - `ui/` the bench; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
 - `tests/` engine, workflow and interface tests, window snapshots, audio demo

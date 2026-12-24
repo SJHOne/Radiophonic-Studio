@@ -1,4 +1,4 @@
-#include "Studio.h"
+#include "Autosave.h"
 #include <functional>
 #include <iostream>
 using namespace tape;
@@ -424,9 +424,45 @@ static void treating()
     check (o.treat.plugged (intoPalace + 15) == (Source) ((int) Source::oscillator1 + 7) && o.treat.low[0] == 5 && o.treat.band[3] == 0.25f && o.treat.beats == 3 && o.decks[2].source == (int) Source::limiter, "cords and settings return"); dir.deleteRecursively();
 }
 
+/** Unsaved work must survive the app vanishing, at any moment, without touching the user's own project. */
+static void autosaving()
+{
+    const auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-auto", ""), base = temp.getChildFile ("Autosave"), own = temp.getChildFile ("My project");
+    const auto same = [] (const Strip& a, const Strip& b) { return a.length() == b.length() && a.isLoop() == b.isLoop() && Studio::soundOn (a) == Studio::soundOn (b); };
+    const auto sine = [] (double hz, double seconds) { Audio x ((size_t) (seconds * sr)); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.4f * (float) std::sin (2 * pi * hz * (double) i / sr); return x; };
+    const auto tapesIn = [] (const juce::File& f) { return f.findChildFiles (juce::File::findFiles, false, "*.wav"); };
+    Room r; auto& s = r.studio; juce::String error, problem; const auto first = fromAudio (sine (440, 1.0), sr, 15), second = fromAudio (sine (660, 0.5), sr, 15).looped();
+    {
+        Autosave a (s, base); a.seconds = 0; a.project = [&] { return own; };
+        s.changedSinceSave = false; a.check(); a.wait(); check (! base.exists(), "nothing to save, nothing written");
+        s.load (0, first, "One", "x"); check (s.save (own, error), "saved " + error); const auto before = own.getChildFile ("project.xml").loadFileAsString();
+        s.load (1, second, "Two", "x"); s.hiss = -50; s.changedSinceSave = true; a.check(); a.wait(); check (a.leftovers().empty(), "a session does not offer itself"); check (a.note().startsWith ("Autosaved "), "it says so: " + a.note());
+        check (own.getChildFile ("project.xml").loadFileAsString() == before && s.changedSinceSave, "the user's project is untouched, and still counts as unsaved");
+        const auto dir = base.findChildFiles (juce::File::findDirectories, false)[0]; const auto files = tapesIn (dir); check (files.size() == 2, "a file for each tape with sound", files.size()); std::vector<juce::int64> times; for (auto& f : files) { f.setLastModificationTime (juce::Time (2020, 1, 1, 0, 0)); times.push_back (f.getLastModificationTime().toMilliseconds()); }
+        s.hiss = -40; a.check(); a.wait(); bool kept = true; for (int i = 0; i < files.size(); ++i) kept = kept && files[i].getLastModificationTime().toMilliseconds() == times[(size_t) i]; check (kept, "tapes that have not changed are not written again");
+        s.load (0, fromAudio (sine (220, 0.7), sr, 15), "One", "x"); a.check(); a.wait(); check (tapesIn (dir).size() == 2, "tapes no longer needed go", tapesIn (dir).size());
+        // In the middle of a take.
+        r.microphone = [] (int64_t i) { return 0.4f * (float) std::sin (2 * pi * 500 * (double) i / sr); }; s.decks[2].source = (int) Source::input1; check (r.record (2, true), "recording"); r.press (2, Transport::play); r.run (3); a.check(); a.wait(); check (s.decks[2].record, "recording goes on");
+    }                                                      // the app vanishes here: nothing was tidied up
+    {
+        Room q; auto& o = q.studio; Autosave a (o, base); const auto found = a.leftovers(); check (found.size() == 1 && found[0].project == own, "the next session finds the work, and knows whose it is");
+        if (! found.empty()) { check (o.open (found[0].folder, error), "it opens " + error); check (same (o.decks[1].strip, second) && o.hiss == -40, "with its tapes and knobs"); const auto take = Studio::soundOn (o.decks[2].strip); check (take.size() > (size_t) (2 * 96000) && rms (take) > 0.05, "and the take that was in progress, seconds", (double) take.size() / 96000); o.changedSinceSave = true; a.adopt (found[0]); check (a.leftovers().empty() && found[0].folder.isDirectory(), "its copy is kept until it is saved"); }
+        a.seconds = 0; a.check(); a.wait(); check (o.save (own, error), "saved " + error); a.check(); a.wait(); check (base.findChildFiles (juce::File::findDirectories, false).isEmpty(), "then it goes"); check (a.note().isEmpty(), "and so does the note"); check (own.getChildFile ("project.xml").existsAsFile(), "the project stays");
+        o.changedSinceSave = true; a.check(); a.wait(); check (base.findChildFiles (juce::File::findDirectories, false).size() == 1, "later changes are copied again"); a.clear();
+    }                                                      // quitting straight after
+    check (base.findChildFiles (juce::File::findDirectories, false).isEmpty(), "discarding clears it, even when quitting at once");
+    {
+        // Nowhere to write.
+        const auto blocked = temp.getChildFile ("blocked"); blocked.replaceWithText ("a file, not a folder"); int told = 0; Autosave a (s, blocked); a.seconds = 0; a.onProblem = [&] (juce::String t) { ++told; problem = t; }; s.changedSinceSave = true; for (int i = 0; i < 3; ++i) { a.check(); a.wait(); } check (told == 1 && problem.startsWith ("Autosave failed"), "failure is reported once: " + problem, told); check (a.note().isEmpty(), "and is not called a success");
+        // The usual pause between copies.
+        Autosave b (s, temp.getChildFile ("slow")); b.check(); b.wait(); check (! temp.getChildFile ("slow").exists(), "not at every tick");
+    }
+    temp.deleteRecursively();
+}
+
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating } };
+    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;

@@ -13,7 +13,7 @@ public:
     std::function<void()> onAudioSettings, onTapes;
     std::function<void()> onTitle;                       // project name or saved state changed
     juce::File project;
-    juce::String deviceNote;                             // shown when no message is
+    juce::String deviceNote, autosaveNote;               // shown when no message is
 
     MainView (Studio& s, MidiMap& m, Rack* r) : studio (s), midi (m), rack (r), block (s),
         spacing (s, m, "spacing", "Spacing", 12, [] (double v) { return juce::String (v, 1) + " in"; }),
@@ -166,6 +166,14 @@ public:
                                       });
     }
 
+    /** Brings back an autosaved copy of the work in belongsTo, which may be none. Saving then goes there. */
+    bool recover (const juce::File& kept, const juce::File& belongsTo)
+    {
+        if (! openFrom (kept, belongsTo.isDirectory() ? belongsTo : juce::File(), "Your unsaved work is back. Press Save to keep it.")) return false;
+        studio.changedSinceSave = true; changed();
+        return true;
+    }
+
     void save (std::function<void()> then)
     {
         if (project != juce::File()) { saveTo (project, then); return; }
@@ -195,7 +203,7 @@ public:
 
         if (shown == tapePage) paintInfo (g);
         g.setColour (colours::cream); g.setFont (juce::FontOptions (13.0f));
-        g.drawText (jobs.getNumJobs() > 0 ? "Working..." : message.isNotEmpty() ? message : deviceNote, statusArea, juce::Justification::left);
+        g.drawText (jobs.getNumJobs() > 0 ? "Working..." : message.isNotEmpty() ? message : autosaveNote.isEmpty() ? deviceNote : deviceNote + "    " + autosaveNote, statusArea, juce::Justification::left);
         drawMeter (g, meterArea.toFloat(), studio.masterMeter, true);
         if (dropping) { g.setColour (colours::amber); g.drawRect (getLocalBounds(), 4); }
     }
@@ -360,16 +368,21 @@ private:
         project = f; say ("Saved to " + f.getFullPathName()); changed();
         if (then) then();
     }
+    bool openFrom (const juce::File& f, const juce::File& belongsTo, const juce::String& done)
+    {
+        juce::String error;
+        if (! studio.open (f, error)) { say (error); return false; }
+        if (rack != nullptr && rack->getKeys() >= 0) midi.keysDeck = -1;
+        project = belongsTo; choose (0); say (rack != nullptr && rack->problem.isNotEmpty() ? rack->problem : done); if (rack == nullptr) studio.changedSinceSave = true; changed();
+        return true;
+    }
     void openAs()
     {
         chooser = std::make_unique<juce::FileChooser> ("Open a project folder", startFolder());
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& c)
         {
-            const auto f = c.getResult(); juce::String error;
-            if (f == juce::File()) return;
-            if (! studio.open (f, error)) { say (error); return; }
-            if (rack != nullptr && rack->getKeys() >= 0) midi.keysDeck = -1;
-            project = f; choose (0); say (rack != nullptr && rack->problem.isNotEmpty() ? rack->problem : "Opened " + f.getFileName()); if (rack == nullptr) studio.changedSinceSave = true; changed();
+            const auto f = c.getResult();
+            if (f != juce::File()) openFrom (f, f, "Opened " + f.getFileName());
         });
     }
     void importFiles()
