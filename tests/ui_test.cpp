@@ -245,6 +245,23 @@ private:
         step ([&] { v->showPage (MainView::eightPage); }); key ('p'); step ([&] { run (0.1); check (s.auditioning() != 0, "P plays it, on the eight-track page too"); v->showPage (MainView::tapePage); });
         click ("Lace up"); step ([&] { run (0.1); check (s.auditioning() == 0 && s.decks[0].name == "Tone", "lacing it up ends the preview"); s.reset(); run (0.2); s.putOnShelf (tape::Strip::blank (9), "Piece", {}); });
 
+        // The app's window: opens at the size it was left, but never too small for the spools.
+        for (int i = 0; i < 4; ++i)
+        {
+            step ([&, i]
+            {
+                struct Plain : juce::DocumentWindow { Plain() : DocumentWindow ("Radiophonic Studio test", juce::Colours::black, allButtons) {} void closeButtonPressed() override {} };
+                auto w = std::make_unique<Plain>(); w->setUsingNativeTitleBar (true); auto* c = new juce::Component(); c->setSize (1320, 860); w->setContentOwned (c, true); w->setResizable (true, false);
+                const auto state = i == 0 ? juce::String ("100 60 1300 850") : i == 1 ? left : i == 2 ? juce::String ("100 60 1320 723") : juce::String ("100 60 400 300");
+                check (MainView::restoreWindow (*w, state), "window restored from " + state); w->setVisible (true); window = std::move (w); shownAt = juce::Time::getMillisecondCounter(); waiting = [&] { return juce::Time::getMillisecondCounter() - shownAt > 200; };
+            });
+            step ([&, i]
+            {
+                const auto* c = window->getContentComponent(); near (c->getHeight(), i < 2 ? 850 : MainView::smallestHigh, 2, "its height"); near (c->getWidth(), i < 2 ? 1300 : i == 2 ? 1320 : MainView::smallestWide, 2, "its width"); left = window->getWindowStateAsString();
+                window->setSize (500, 400); window->getConstrainer()->setBoundsForComponent (window.get(), window->getBounds(), false, false, true, true); check (c->getHeight() >= MainView::smallestHigh - 2 && c->getWidth() >= MainView::smallestWide - 2, "and it cannot be made smaller: " + juce::String (c->getWidth()) + " x " + juce::String (c->getHeight())); window.reset();
+            });
+        }
+
         // The About box: over everything, and nothing behind it can be worked.
         step ([&] { v->showAbout(); check (v->isAboutOpen() && v->getComponentAt (v->getLocalBounds().getCentre()) != v.get() && AboutView::version().isNotEmpty(), "about, version " + AboutView::version()); check (v->getComponentAt (10, 10) == v->getComponentAt (v->getWidth() - 10, v->getHeight() - 10), "it covers the whole window"); });
         key (juce::KeyPress::tabKey); step ([&] { check (v->isAboutOpen() && v->shownPage() == MainView::tapePage, "keys do nothing behind it"); });
@@ -298,6 +315,7 @@ private:
     Studio s; MidiMap m { s }; Rack r { s }; std::unique_ptr<MainView> v;
     std::vector<std::function<void()>> steps; std::function<bool()> waiting;
     size_t next = 0, count = 0; int failures = 0, patience = 0; int64_t clock = 0;
+    std::unique_ptr<juce::DocumentWindow> window; juce::String left; juce::uint32 shownAt = 0;
     juce::String log, reply; juce::File report, wav, bad; std::unique_ptr<Assistant> helper; std::thread caller; std::atomic<bool> answered { false };
 };
 START_JUCE_APPLICATION (UiTest)

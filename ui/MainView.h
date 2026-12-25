@@ -188,6 +188,18 @@ public:
         m.addItem ("About Radiophonic Studio", [safe] { if (safe != nullptr) safe->showAbout(); });
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&help));
     }
+    static constexpr int smallestWide = 1120, smallestHigh = 760;
+    /** Restores a window's size and place, never so small that the spools shrink away. JUCE counts the title bar in its limits, so it is added. */
+    static bool restoreWindow (juce::ResizableWindow& w, const juce::String& state)
+    {
+        const auto limit = [&w]
+        {
+            juce::BorderSize<int> frame; if (auto* p = w.getPeer()) if (const auto f = p->getFrameSizeIfPresent()) frame = *f;
+            w.setResizeLimits (smallestWide + frame.getLeftAndRight(), smallestHigh + frame.getTopAndBottom(), 6000, 4000);
+        };
+        limit(); const bool restored = state.isNotEmpty() && w.restoreWindowStateFromString (state); if (restored) limit();       // again, as another screen may have another frame
+        return restored;
+    }
     void showAbout() { aboutBox.setVisible (true); aboutBox.toFront (false); if (isShowing()) grabKeyboardFocus(); }
     bool isAboutOpen() const { return aboutBox.isVisible(); }
     void refreshNow() { timerCallback(); }

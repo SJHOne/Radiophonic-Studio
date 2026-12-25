@@ -197,9 +197,8 @@ private:
                 setName ((view->project == juce::File() ? juce::String ("Untitled") : view->project.getFileName()) + (a.studio->changedSinceSave ? " *" : "") + " - " + JUCE_APPLICATION_NAME_STRING);
             };
             setContentOwned (view, true);
-            setResizable (true, false); setResizeLimits (1120, 760, 6000, 4000);
-            const auto state = a.properties.getUserSettings()->getValue ("window");
-            if (state.isEmpty() || ! restoreWindowStateFromString (state)) centreWithSize (getWidth(), getHeight());
+            setResizable (true, false);
+            if (! MainView::restoreWindow (*this, a.properties.getUserSettings()->getValue ("window"))) centreWithSize (getWidth(), getHeight());
             setVisible (true); view->onTitle(); view->grabKeyboardFocus();
         }
         void showAudio (StudioApp& a)
