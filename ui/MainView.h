@@ -136,7 +136,7 @@ public:
         startTimerHz (30);
         if (studio.shelf.empty() && ! studio.changedSinceSave) { say ("Something to play with: press New and choose a starter piece"); messageAge = -30 * 20; }
     }
-    ~MainView() override { stopTimer(); jobs.removeAllJobs (true, 20000); setLookAndFeel (nullptr); }
+    ~MainView() override { stopTimer(); jobs.removeAllJobs (true, -1);       /* however long: a thread stopped by force half way through a tape would crash */ setLookAndFeel (nullptr); }
 
     /** Makes a starter piece, which takes a second or three, and then puts it in place of the present project. */
     void startPiece (int piece)

@@ -164,6 +164,10 @@ if(RS_BUILD_JUCE)
   target_link_libraries(ui_test PRIVATE rack assistant artwork juce::juce_recommended_config_flags)
   add_test(NAME ui COMMAND ui_test "${CMAKE_BINARY_DIR}/ui_test.txt")
 
+  # These have several threads that must keep up with one another, or are timed.
+  set_tests_properties(ui tape_threads tape_realtime assistant_connection assistant_protocols assistant_controls assistant_taping assistant_editing assistant_listening assistant_taking_back assistant_safety
+    starter_eight starter_krotons PROPERTIES RUN_SERIAL ON)
+
   # A tiny synth that can be told to misbehave, and the plugin rack's tests.
   juce_add_plugin(TestSynth PRODUCT_NAME "Test Synth" COMPANY_NAME "Radiophonic Studio Project"
     BUNDLE_ID "local.radiophonicstudio.testsynth" PLUGIN_MANUFACTURER_CODE Rsto PLUGIN_CODE Rtst

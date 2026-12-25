@@ -533,8 +533,9 @@ static void threads()
     });
     int edits = 0, loads = 0;
     std::vector<Strip> undo;
-    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds (6);
-    while (std::chrono::steady_clock::now() < end)
+    // Six seconds, or on a slow or busy machine as long as it takes to make enough edits.
+    const auto begin = std::chrono::steady_clock::now(); const auto after = [&] (int s) { return std::chrono::steady_clock::now() - begin >= std::chrono::seconds (s); };
+    while (! after (6) || ((edits <= 50 || loads <= 20) && ! after (120)))
     {
         b.service();
         b.requestSnapshot();

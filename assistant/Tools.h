@@ -43,8 +43,10 @@ public:
         if (name == "measure") return listen (a);
         if (name == "shelf" && a["action"].toString() == "export") return exportTape (a);
         if (name == "wait") return waitFor (juce::jlimit (0.0, longest, (double) a.getProperty ("seconds", longest)), a.getProperty ("until", "idle").toString() == "idle", {});
+        if (name == "undo") return takeBack (juce::jlimit (1, 50, (int) a.getProperty ("steps", 1)));
         Reply r; std::set<int> before;
         if (! onDesk ([&] { for (auto& t : s.shelf) before.insert (t.id); r = act (name, a); })) return away();
+        if (r.ok) laceUp();
         const double seconds = a.getProperty ("seconds", 0.0);
         if (! r.ok || seconds <= 0 || ! (bool) a.getProperty ("wait", true) || (name != "transport" && name != "press_keys" && name != "set_controls")) return r;
         if (name != "transport") return waitFor (juce::jmin (longest, seconds + 0.1), false, before, r.value);       // a recording may be running on behind it
@@ -92,11 +94,31 @@ private:
         const std::lock_guard<std::mutex> l (job->lock); job->dropped = true;
         return job->finished.wait (0);
     }
+    /** An edited tape takes a moment to reach its machine, and until then the next edit would be refused. Gives up after half a second, as nothing is taken up while the sound is off. */
+    void laceUp()
+    {
+        for (int i = 0; i < 50; ++i)
+        {
+            bool waiting = false;
+            if (! onDesk ([&] { waiting = s.isLacingUp(); }) || ! waiting) return;
+            juce::Thread::sleep (10);
+        }
+    }
+    Reply takeBack (int count)
+    {
+        juce::Array<juce::var> all;
+        for (int i = 0; i < count; ++i)
+        {
+            juce::String what; bool ok = false; if (! onDesk ([&] { ok = undoLast (what); })) return away();
+            all.add (what); if (! ok) { if (i == 0) return refuse (what); break; } laceUp();
+        }
+        return { true, object ({ { "undone", all } }) };
+    }
     static Reply away() { return refuse ("The studio did not answer. It may be closing, or a dialogue box may be open."); }
     bool isIdle() const
     {
         for (size_t i = 0; i < 3; ++i) if (s.decks[i].busy || s.decks[i].record) return false;
-        for (int t = 0; t < EightTrack::tracks; ++t) if (s.eight.track[(size_t) t].busy || s.eight.track[(size_t) t].record) return false;
+        for (int t = 0; t < EightTrack::tracks; ++t) if (! s.isTrackFree (t)) return false;
         return s.canEdit (0) && (s.laced || (s.canEdit (1) && s.canEdit (2))) && ! s.isMasterTapeRunning() && glides.empty() && ends.empty();
     }
     Reply waitFor (double seconds, bool untilIdle, std::set<int> before, juce::var also = {})
@@ -458,7 +480,6 @@ private:
         if (name == "set_up") return setUp (a);
         if (name == "shelf") return shelfWork (a);
         if (name == "show") return show (a);
-        if (name == "undo") { juce::Array<juce::var> all; for (int i = 0; i < juce::jlimit (1, 50, (int) a.getProperty ("steps", 1)); ++i) { juce::String what; const bool ok = undoLast (what); all.add (what); if (! ok) return i == 0 ? refuse (what) : Reply { true, object ({ { "undone", all } }) }; } return { true, object ({ { "undone", all } }) }; }
         return refuse ("There is no such tool.");
     }
 

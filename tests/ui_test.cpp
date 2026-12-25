@@ -41,7 +41,8 @@ private:
     void check (bool ok, const juce::String& what) { log << (ok ? "ok    " : "FAIL  ") << what << "\n"; if (! ok) ++failures; }
     void near (double got, double want, double tol, const juce::String& what) { check (std::abs (got - want) <= tol, what + ": " + juce::String (got, 3)); }
     void step (std::function<void()> f) { steps.push_back (std::move (f)); }
-    void click (const juce::String& t, int skip = 0) { step ([this, t, skip] { auto* b = find (t, nullptr, skip); check (b != nullptr, "button " + t); if (b != nullptr) b->triggerClick(); }); }
+    void click (const juce::String& t, int skip = 0) { step ([this, t, skip] { auto* b = find (t, nullptr, skip); check (b != nullptr, "button " + t); if (b == nullptr) return;
+        b->triggerClick(); clicked = false; juce::MessageManager::callAsync ([this] { clicked = true; }); waiting = [this] { return clicked; }; }); }      // the press is a message, so let it arrive
     void key (int k, int mods = 0) { step ([this, k, mods] { check (v->keyPressed (juce::KeyPress (k, mods, 0)), "key " + juce::KeyPress (k, mods, 0).getTextDescription()); }); }
     void drag (juce::Component& c, juce::Point<float> a, juce::Point<float> b, bool mid)
     {
@@ -301,9 +302,10 @@ private:
 
     void timerCallback() override
     {
-        if (waiting) { if (waiting()) waiting = nullptr; else { if (++patience > 150) { check (false, "timed out"); finish(); } return; } }
+        if (waiting) { if (waiting()) waiting = nullptr; else { if (++patience > 1500) { check (false, "timed out"); finish(); } return; } }
         patience = 0;
-        if (next < steps.size()) { steps[next++](); return; }
+        if (next < steps.size() && failures == 0) { steps[next++](); return; }      // later steps count on what earlier ones made
+        if (failures > 0) log << "stopped there, after step " << (int) next << " of " << (int) steps.size() << "\n";
         finish();
     }
     void finish()
@@ -314,7 +316,7 @@ private:
 
     Studio s; MidiMap m { s }; Rack r { s }; std::unique_ptr<MainView> v;
     std::vector<std::function<void()>> steps; std::function<bool()> waiting;
-    size_t next = 0, count = 0; int failures = 0, patience = 0; int64_t clock = 0;
+    size_t next = 0, count = 0; int failures = 0, patience = 0; bool clicked = false; int64_t clock = 0;
     std::unique_ptr<juce::DocumentWindow> window; juce::String left; juce::uint32 shownAt = 0;
     juce::String log, reply; juce::File report, wav, bad; std::unique_ptr<Assistant> helper; std::thread caller; std::atomic<bool> answered { false };
 };

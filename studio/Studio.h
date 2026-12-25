@@ -339,6 +339,8 @@ public:
     void tick();                                           // about 30 times a second
 
     bool canEdit (int deck) const;
+    /** An edited tape is on its way to its machine. When laced, only machine 1's tape counts. */
+    bool isLacingUp() const { for (size_t i = 0; i < (laced ? 1u : 3u); ++i) if (decks[i].needsLoad) return true; for (auto& t : eight.track) if (t.needsLoad) return true; return false; }
     bool canRecord (int deck, juce::String& why) const;
     bool setRecord (int deck, bool on, juce::String& why);
     bool setLaced (bool on, juce::String& why);
