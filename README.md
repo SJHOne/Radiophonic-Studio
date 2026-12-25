@@ -210,7 +210,7 @@ Cubase's auto save includes the plugin.
 - `manual/` the manual: `manual.html`, and `build.py`, which makes the PDF with Chrome or Edge. For new pictures, run `ui_snapshot --manual folder` and then `build.py folder`. Build again afterwards, so that the PDF goes with the programs
 - `installer/` the installer, for the current user only. It needs Inno Setup 6, installed or unpacked in `tools/inno` (not in git). It refuses to run while Cubase or the app is using a file. `/VST3DIR=folder` puts the plugins elsewhere, for tests
 - `assistant/` the MCP server, app only: `Tools.h` what an assistant may do, `Protocol.h` the messages (2026-07-28 and the older handshake), `Server.h` the connection (this computer only, port 47163, with a key), `Assistant.h` the switch, `Listen.h` measuring
-- `.github/workflows/build.yml` builds, tests and makes the installer on GitHub at each push to `main`, or by **Run workflow** in the Actions tab. The installer is under Artifacts on the run's page, for 30 days
+- `.github/workflows/build.yml` builds, tests and makes the installer on GitHub when you press **Run workflow** in the Actions tab, as a check on a clean machine. It takes most of an hour. The installer is under Artifacts on the run's page, for 30 days
 - `ui/` the five pages; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
 - `tests/` engine, workflow and interface tests, window snapshots, audio demo
 

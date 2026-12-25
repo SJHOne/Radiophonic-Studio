@@ -1,19 +1,15 @@
-# Builds the app, both plugins and the installer on GitHub's own Windows machine, and runs every test.
+# Builds the app, both plugins and the installer on GitHub's own Windows machine, and runs every test: a check that the code builds on a clean computer.
+# It takes most of an hour, so it runs only when asked: Actions, Build, "Run workflow". Releases are made on our own computer, by installer/Make release.bat.
 # The installer is at the foot of each run's page, under Artifacts.
 name: Build
 
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['**.md']
-  pull_request:
-    paths-ignore: ['**.md']
   workflow_dispatch:            # the "Run workflow" button
 
 permissions:
   contents: read
 
-# A newer push stops the build of an older one.
+# A newer run stops an older one.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
