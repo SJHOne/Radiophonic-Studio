@@ -21,8 +21,11 @@ Press **New** and choose one. It takes the place of the project you have open, a
 - **Keys through the plate:** slow attacks, long decays and pure fifths.
 - **Night wind** and **Chord round the Crystal Palace:** these sound all the time, with nothing to start. The **Main** fader opens by itself over four seconds.
 - **Sutekh's time tunnel:** an eleven-second effect in the manner of *Pyramids of Mars*, calculated afresh: a dense, wobbling chord with one note on each of seven tracks.
+- **TARDIS take-off:** 84 seconds after Brian Hodgson's effect of 1963, with a layer on each of seven tracks: power up, groans, falling, climbing, rush, murmur and whistle. Each layer is a session in a real `Studio`, worked by a script that touches only controls on the panels (`studio/TakeOff.cpp`); the manual gives the same steps. Its raw sounds are real public domain recordings (`sources/SOURCES.md`): bowed cymbal, scraped gong, guiro, sirens, ratchet, drums and piano. Only its low hum and climbing tone are oscillators.
+- **Dalek computer** and **the Krotons' ship:** two rooms after Brian Hodgson, played live on the panels from synthesized WAV files in `sources`: an electric buzzer chopped by the Crystal Palace into one tape's echo, and loops of a bowed steel rod taken round it (`studio/Ambiences.cpp`).
+  To use a real scrape, record one, press **WIPE** on **Groans** and lay your tape there with **Lay at A**.
 
-Each also puts eleven starter tapes on the shelf: five loops, and single sounds to dub, cut and turn over. To add only those to your own project,
+Each also puts fourteen starter tapes on the shelf: five loops, and single sounds to dub, cut and turn over. To add only those to your own project,
 use **More**, **Add the starter tapes**. All of it is made by the program when you ask for it, in the Workshop's way: one sound dubbed at a speed for each note, cut and joined.
 The struck lampshade, string and bottle are calculated, not recordings, and the tunes are our own.
 
@@ -200,7 +203,7 @@ Cubase's auto save includes the plugin.
 - `studio/Autosave.h` the app's safety copies; they reuse the plugin's tape files named after their contents
 - `host/` the plugin rack, app only
 - `art/` the artwork: `render.py` models and renders it in Blender, `pack.py` gathers it into `art/images`, which is built into the app (`ui/Art.h`). `ui/Look.h` uses it for every key, knob and fader.
-  Blender is needed only to change it: `blender -b --factory-startup -P art/render.py -- folder`, then `python art/pack.py folder` (needs Pillow)
+  Blender is needed only to change it: `blender -b --factory-startup -P art/render.py -- folder`, then `python art/pack.py folder` (needs Pillow). `cover.py` makes the manual's cover, a lampshade half enamel and half polygons
 - `art/icon.png` the lampshade icon: `render.py` makes it with `-- folder icon`, and `pack.py` crops it
 - `manual/` the manual: `manual.html`, and `build.py`, which makes the PDF with Chrome or Edge. For new pictures, run `ui_snapshot --manual folder` and then `build.py folder`. Build again afterwards, so that the PDF goes with the programs
 - `installer/` the installer, for the current user only. It needs Inno Setup 6, installed or unpacked in `tools/inno` (not in git). It refuses to run while Cubase or the app is using a file. `/VST3DIR=folder` puts the plugins elsewhere, for tests
@@ -213,7 +216,7 @@ Cubase's auto save includes the plugin.
     & "$bin\cmake.exe" --build build/full --config Release --parallel
     & "$bin\ctest.exe" --test-dir build/full -C Release -j8
 
-Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 58 test groups; add `-R console`, for example,
+Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 61 test groups; add `-R console`, for example,
 to run only those with that word in their name. Both plugins should also pass pluginval at strictness 10; there is a copy in
 `E:\Claude\CrystalPalace\tools\pluginval`.
 

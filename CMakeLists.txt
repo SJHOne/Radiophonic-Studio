@@ -58,11 +58,16 @@ if(RS_BUILD_JUCE)
 
   set(RS_COMMON_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 
+  # Raw sounds for the starter pieces: see sources/SOURCES.md.
+  file(GLOB RS_SOUNDS CONFIGURE_DEPENDS sources/*.wav)
+  juce_add_binary_data(sounds HEADER_NAME SoundData.h NAMESPACE sounddata SOURCES ${RS_SOUNDS})
+  set_target_properties(sounds PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
   # The tape bench without an interface, shared by the app, its tests and later the plugin.
   add_library(studio INTERFACE)
-  target_sources(studio INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/studio/Studio.cpp ${CMAKE_CURRENT_SOURCE_DIR}/studio/Starters.cpp)
+  target_sources(studio INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/studio/Studio.cpp ${CMAKE_CURRENT_SOURCE_DIR}/studio/Starters.cpp ${CMAKE_CURRENT_SOURCE_DIR}/studio/TakeOff.cpp ${CMAKE_CURRENT_SOURCE_DIR}/studio/Ambiences.cpp)
   target_include_directories(studio INTERFACE studio)
-  target_link_libraries(studio INTERFACE radiophonic_dsp juce::juce_audio_formats juce::juce_events)
+  target_link_libraries(studio INTERFACE radiophonic_dsp sounds juce::juce_audio_formats juce::juce_events)
 
   # VST3 plugin slots beside the tape machines. App only.
   add_library(rack INTERFACE)
@@ -87,9 +92,10 @@ if(RS_BUILD_JUCE)
   target_sources(starter_tests PRIVATE tests/starter_tests.cpp)
   target_compile_definitions(starter_tests PRIVATE ${RS_COMMON_DEFS})
   target_link_libraries(starter_tests PRIVATE studio juce::juce_recommended_config_flags)
-  foreach(group tapes loops eight echo keys wind palace tunnel)
+  foreach(group tapes loops eight echo keys wind palace tunnel takeoff computer krotons)
     add_test(NAME starter_${group} COMMAND starter_tests ${group})
   endforeach()
+  set_tests_properties(starter_takeoff PROPERTIES RUN_SERIAL ON)          # it works seven studios at once, and is timed
 
   # How much processor each piece needs. Not a test: the answer depends on the PC and what else it is doing.
   juce_add_console_app(profile PRODUCT_NAME "profile")

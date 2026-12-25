@@ -8,7 +8,7 @@ namespace starters
 {
 struct Tape { juce::String name, notes; tape::Strip strip; };
 
-enum Piece { loops, multitrack, tapeEcho, platedKeys, nightWind, palaceChord, timeTunnel, pieces };
+enum Piece { loops, multitrack, tapeEcho, platedKeys, nightWind, palaceChord, timeTunnel, takeOff, dalekComputer, krotons, pieces };
 struct About { const char* name; const char* help; int page; bool keys; };      // page: as MainView's; keys: the MIDI keyboard plays the keying unit
 const About& about (int piece);
 
@@ -18,6 +18,14 @@ constexpr double beat = 7.5;                               // inches: 120 a minu
 
 /** Slow: a second or so. Any thread. like: how the tape machines used for dubbing sound. */
 std::vector<Tape> makeTapes (const tape::BenchSettings& like);
+/** A sound from the sources folder, built into the program. */
+tape::Strip fromFile (const char* name);
+/** The real recordings among them. Only the TARDIS take-off uses these. */
+std::vector<Tape> realTapes();
+/** The layers of the TARDIS take-off, made from the tapes on the shelf with the studio's own equipment. */
+std::vector<Tape> takeOffLayers (const std::vector<Tape>& shelf);
+std::vector<Tape> computerTracks (const std::vector<Tape>& shelf);
+std::vector<Tape> krotonReels (const std::vector<Tape>& shelf);
 Kit make (int piece, const tape::BenchSettings& like);
 /** Message thread. Clears the studio and sets everything up. */
 void lay (Studio&, const Kit&);

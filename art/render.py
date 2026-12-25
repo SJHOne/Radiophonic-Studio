@@ -132,8 +132,10 @@ def knob(step, steps):
               lathe("top", [(.54, .78, 0), (.54, .81, 0), (.52, .82, 0)], material("disc", (.75, .76, .76), .3, 1, aniso=.7))): o.parent = e
     e.rotation_euler.z = -TAU / 24 * step / steps                     # clockwise
 
-def lampshade():
-    """The app's icon: our own model of a green enamelled lampshade like the one the Workshop struck."""
+def lampshade(style="enamel"):
+    """The app's icon: our own model of a green enamelled lampshade like the one the Workshop struck.
+    For the manual's cover also as bare polygons (facets), and a mask of which of those to show (which): see cover.py."""
+    poly = style != "enamel"
     reset(2, 2, 1024, 256); s = C.scene
     for o in list(bpy.data.objects):
         if o.type == "LIGHT": bpy.data.objects.remove(o, do_unlink=True)
@@ -158,12 +160,12 @@ def lampshade():
     def turned(name, corners, rounds):
         """A sheet of steel spun to a profile, smoothed through its corners."""
         p = [Vector(c) for c in corners]
-        for _ in range(rounds): p = [p[0]] + [q for a, b in zip(p, p[1:]) for q in (a.lerp(b, .25), a.lerp(b, .75))] + [p[-1]]
-        k = 256
+        for _ in range(0 if poly else rounds): p = [p[0]] + [q for a, b in zip(p, p[1:]) for q in (a.lerp(b, .25), a.lerp(b, .75))] + [p[-1]]
+        k = 36 if poly else 256
         v = [(r * math.cos(TAU * i / k), r * math.sin(TAU * i / k), z) for r, z in p for i in range(k)]
         f = [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(len(p) - 1) for i in range(k)]
         m = bpy.data.meshes.new(name); m.from_pydata(v, [], f); m.update(); m.materials.append(green); m.materials.append(white); o = bpy.data.objects.new(name, m); C.collection.objects.link(o)
-        for q in m.polygons: q.use_smooth = True
+        for q in m.polygons: q.use_smooth = not poly
         s = o.modifiers.new("thick", "SOLIDIFY"); s.thickness = .022; s.offset = -1; s.material_offset = 1; s.material_offset_rim = 0; return o
     turned("shade", [(1.045, .0), (1.06, .035), (1.03, .065), (.985, .05), (.965, .10), (.92, .27), (.78, .43), (.58, .52), (.455, .555), (.435, .60), (.425, .68), (.33, .725), (.25, .74)], 3)
     neck = turned("neck", [(.285, .725), (.268, .75), (.27, .95), (.262, 1.10), (.20, 1.40), (.188, 1.445), (.165, 1.45), (.115, 1.45)], 3)
@@ -175,10 +177,29 @@ def lampshade():
     bm = bmesh.new(); bm.from_mesh(m); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(m); bm.free()
     b = neck.modifiers.new("cut", "BOOLEAN"); b.object = cut; b.operation = "DIFFERENCE"; b.solver = "EXACT"
     v = neck.modifiers.new("edge", "BEVEL"); v.width = .005; v.segments = 2; v.limit_method = "ANGLE"
+    if poly:
+        def glow(name, colour):
+            m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; b = next(x for x in t.nodes if x.type == "BSDF_PRINCIPLED"); b.inputs["Base Color"].default_value = (0, 0, 0, 1); b.inputs["Roughness"].default_value = 1
+            b.inputs["Specular IOR Level"].default_value = 0; b.inputs["Emission Color"].default_value = (*colour, 1); b.inputs["Emission Strength"].default_value = 1; return m
+        import random; chance = random.Random(1963)
+        for o in [o for o in bpy.data.objects if o.name in ("shade", "neck")]:
+            bpy.context.view_layer.objects.active = o
+            for x in [x for x in o.modifiers if x.type == "BEVEL"]: o.modifiers.remove(x)
+            for x in list(o.modifiers): bpy.ops.object.modifier_apply(modifier=x.name)
+            if style == "which":
+                o.data.materials.clear(); o.data.materials.append(glow("hide", (0, 0, 0))); o.data.materials.append(glow("show", (1, 1, 1)))
+                for q in o.data.polygons: q.material_index = 1 if q.center.x + .10 * q.center.z > .02 + chance.uniform(-.13, .13) else 0      # the seam frays into single polygons
+            else:
+                w = o.copy(); w.data = o.data.copy(); C.collection.objects.link(w); w.data.materials.clear(); w.data.materials.append(glow("line", (.95, .62, .16)))
+                x = w.modifiers.new("lines", "WIREFRAME"); x.thickness = .009; x.use_even_offset = False
+                o.data.materials.clear(); o.data.materials.append(material("facet", (.03, .075, .03), .55))
+                for q in o.data.polygons: q.material_index = 0
     cam = s.camera; cam.data.type = "PERSP"; cam.data.lens = 85; a = math.radians(30); at = Vector((0, 0, .60)); cam.location = at + Vector((0, -math.cos(a), math.sin(a))) * 5.6; cam.rotation_euler = (at - cam.location).to_track_quat("-Z", "Y").to_euler()
 
 def make(name):
     if name == "icon": lampshade()
+    elif name == "facets": lampshade("facets")
+    elif name == "which": lampshade("which")
     elif name.startswith("spool"): spool(int(name[5:]), 20)
     elif name == "pack":
         reset(2, 2, 288); m = material("tape", (.12, .055, .03), .38, .15, aniso=.75); t = m.node_tree
@@ -221,8 +242,8 @@ def make(name):
         pin(.1, .06, material("brass", (.72, .53, .25), .28, 1, aniso=.5), (0, -.75, .53), .3); o = block((.17, .025, .02), (0, -.75, .592), material("slot", (.02, .02, .02), .8), .003); o.rotation_euler.z = .5
     elif name == "screw":
         reset(2.4, 2.4, 72); floor(); steel = material("steel", (.75, .75, .74), .28, 1, aniso=.5); pin(1, .3, steel, (0, 0, 0), .3); o = block((1.7, .2, .1), (0, 0, .29), material("slot", (.02, .02, .02), .8), .01); o.rotation_euler.z = .6
-    shoot(name, name in ("plate", "pack", "icon"))
+    shoot(name, name in ("plate", "pack", "icon", "facets", "which"))
 
-names = ["pack", "key_up", "key_down", "fader", "jack", "heads", "plate", "screw", "meter", "icon"] + ["spool%02d" % i for i in range(20)] + ["knob%d" % i for i in range(10)]
+names = ["pack", "key_up", "key_down", "fader", "jack", "heads", "plate", "screw", "meter", "icon", "facets", "which"] + ["spool%02d" % i for i in range(20)] + ["knob%d" % i for i in range(10)]
 for n in names:
     if not only or n in only: make(n)

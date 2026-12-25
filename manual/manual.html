@@ -20,9 +20,10 @@ table { border-collapse: collapse; width: 100%; margin: 1mm 0 4mm; font-size: 9.
 .note { background: #f3eedd; border-left: 1.2mm solid #d9992b; padding: 2.2mm 4mm; margin: 3mm 0 4mm; break-inside: avoid; } .note p:last-child { margin: 0; }
 h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: nowrap; } td.w { white-space: normal; }
 .toc { list-style: none; padding: 0; } .toc li { display: flex; margin: 0 0 1.6mm; } .toc a { color: inherit; text-decoration: none; } .toc .dots { flex: 1; border-bottom: .3mm dotted #999; margin: 0 2mm 1.4mm; } .toc .sub { padding-left: 7mm; font-size: 9.6pt; margin-bottom: .7mm; }
+.tight td, .tight th { padding-top: .5mm; padding-bottom: .5mm; }
 </style></head><body>
 
-<section class="cover"><img src="../art/icon.png" alt=""><h1>Radiophonic Studio</h1><p>Manual</p><p style="margin-top:12mm;font-size:10.5pt">Tape, scissors, oscillators and echo,<br>after the BBC Radiophonic Workshop’s rooms of 1963 to 1968</p></section>
+<section class="cover"><img src="../art/cover.png" alt=""><h1>Radiophonic Studio</h1><p>Manual</p><p style="margin-top:12mm;font-size:10.5pt">Tape, scissors, oscillators and echo,<br>after the BBC Radiophonic Workshop’s rooms of 1963 to 1968</p></section>
 
 <h1 class="plain">Contents</h1>
 <contents></contents>
@@ -32,24 +33,27 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 
 <h2>Hear something first</h2>
 <ol>
-<li>Press <b class="k">Audio</b> and check that your audio interface is chosen. ASIO drivers respond fastest. The line at the bottom of the window shows what is in use.</li>
-<li>Press <b class="k">New</b> and choose <b>Three loops</b>. After a second or two, the machines are laced up.</li>
+<li>Press <b class="k">Audio</b> and check that your audio interface is chosen. ASIO drivers respond fastest. The bottom line shows what is in use.</li>
+<li>Press <b class="k">New</b> and choose <b>Three loops</b>.</li>
 <li>Press <b class="k">PLAY</b> on machines 1, 2 and 3, one after another.</li>
 <li>Turn <b>Varispeed</b> on machine 2 while it plays. Then press <b class="k">REV</b>, and <b class="k">PLAY</b> again.</li>
 <li>Double-click another loop on the tape shelf. It goes on the machine with the amber border.</li>
 </ol>
 
 <h2>The starter pieces</h2>
-<p><b class="k">New</b> offers seven. Each takes the place of the project you have open, after offering to save it. The line at the bottom of the window says what to do.</p>
-<table><tr><th>Piece</th><th>What to do</th><th>What it shows</th></tr>
-<tr><td>Three loops</td><td>Press PLAY on each machine</td><td>Loops of 8, 16 and 12 beats that drift round one another</td></tr>
-<tr><td>Eight-track piece</td><td>Press PLAY, then move faders on the CONSOLE page</td><td>36 seconds in eight parts, with plate and drum echo</td></tr>
-<tr><td>Echo on one tape</td><td>Press REC on machine 1, then click some keys</td><td>One tape running through three machines</td></tr>
-<tr><td>Keys through the plate</td><td>Click the keys, or play a MIDI keyboard</td><td>Twelve oscillators, slow attack, long decay, pure fifths</td></tr>
-<tr><td>Night wind</td><td>Listen: it fades up by itself</td><td>White noise in moving bands. START 1 adds a lower wind</td></tr>
-<tr><td>Chord round the Crystal Palace</td><td>Listen: it fades up by itself</td><td>Oscillators scanned by a rotating pickup, with no tape</td></tr>
-<tr><td>Sutekh’s time tunnel</td><td>Press PLAY</td><td>A wobbling chord of 1975, a note to a track</td></tr></table>
-<p>Each also puts eleven tapes on the shelf: five loops, and single sounds to cut and dub. To add only those to your own project, press <b class="k">More</b> beside the shelf and choose <b>Add the starter tapes</b>.</p>
+<p><b class="k">New</b> offers ten. Each takes the place of the project you have open, after offering to save it. The line at the bottom of the window says what to do.</p>
+<table class="tight"><tr><th>Piece</th><th>What to do</th><th>What it shows</th></tr>
+<tr><td>Three loops</td><td>Press PLAY on each machine</td><td>Loops that drift round one another</td></tr>
+<tr><td>Eight-track piece</td><td>Press PLAY on the 8-TRACK page</td><td>Eight parts, with plate and drum echo</td></tr>
+<tr><td>Echo on one tape</td><td>REC on machine 1, then click keys</td><td>One tape through three machines</td></tr>
+<tr><td>Keys through the plate</td><td>Click keys, or play by MIDI</td><td>Slow attack, long decay, pure fifths</td></tr>
+<tr><td>Night wind</td><td>Listen: it fades up by itself</td><td>White noise in moving bands</td></tr>
+<tr><td>Chord round the Crystal Palace</td><td>Listen: it fades up by itself</td><td>Oscillators only, with no tape</td></tr>
+<tr><td>Sutekh’s time tunnel</td><td>Press PLAY</td><td>A wobbling chord, a note to a track</td></tr>
+<tr><td>TARDIS take-off</td><td>Press PLAY</td><td>Seven layers, after the 1963 effect</td></tr>
+<tr><td>Dalek computer</td><td>REC on machine 1, 8-track PLAY</td><td>A chopped buzzer and tape echo</td></tr>
+<tr><td>The Krotons’ ship</td><td>Press START ALL</td><td>Three loops and the Crystal Palace</td></tr></table>
+<p>Most also put fourteen tapes on the shelf: five loops, and single sounds to cut and dub. The TARDIS puts up twelve real recordings. To add only those to your own project, press <b class="k">More</b> beside the shelf and choose <b>Add the starter tapes</b>.</p>
 
 <h2>Things that work everywhere</h2>
 <ul>
@@ -246,7 +250,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 </ul>
 
 <h1>Workshop methods</h1>
-<p>Seven short exercises. Only the Dalek needs a microphone. If your shelf is empty, press <b class="k">More</b> and choose <b>Add the starter tapes</b>.</p>
+<p>Eleven short exercises. Only the Dalek needs a microphone. If your shelf is empty, press <b class="k">More</b> and choose <b>Add the starter tapes</b>.</p>
 
 <h2>1. A tune from one sound</h2>
 <p>Before synthesizers, a melody could be made from one recorded note, copied at a different speed for each pitch and joined up with a blade.</p>
@@ -304,13 +308,49 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <li>Use <b>Normal plugging</b> on the console, and mix to the master tape.</li>
 </ol>
 
-<h2>7. Round the Crystal Palace</h2>
+<h2>7. When you run out of machines</h2>
+<p>If every machine and track is in use, mix them all to one tape and carry on from there. Both recorders below are separate from the three machines and the eight-track.</p>
+<ol>
+<li><b>Save</b> the project first. Once mixed, the parts cannot be separated again.</li>
+<li>On the CONSOLE page, press <b class="k">REC</b> under MASTER TAPE, and perform. Press it again to stop. The mix is now a tape on the shelf.</li>
+<li>Double-click it to put it on a machine, or choose a track and press <b class="k">Lay at A</b>. Everything else is free to use again.</li>
+</ol>
+<p>The master tape hears only what goes through the console. To catch everything you hear, use <b class="k">REC MASTER</b> instead, which makes a WAV file, and bring that back with <b class="k">Import</b>. Leave <b>Monitor</b> alone meanwhile, as it changes the level of the file. Import takes files of up to 30 minutes. Both recordings are mono.</p>
+
+<h2>8. Round the Crystal Palace</h2>
 <ol>
 <li>On the TREAT page, press <b class="k">SET-UPS</b> and choose <b>Oscillators round the Crystal Palace</b>.</li>
 <li>Tune the oscillators to a chord on the SOUNDS page.</li>
 <li>Turn <b>Speed</b> up until the steps run together. Narrow the <b>Vane</b> and widen the <b>Gap</b> for a hard, stepping rhythm.</li>
 <li>Take some cords out. An empty input carries on the sound before it, so the rhythm becomes uneven.</li>
 <li>Set <b>Locked to</b> to 4 beats, and it keeps time with the tempo on the TAPE page.</li>
+</ol>
+
+<h2>9. The TARDIS takes off</h2>
+<p>The starter piece was made this way, from real recordings, by a script working these same controls. Its tapes are on the shelf when you open it. Record each layer, then lay it on its own track.</p>
+<ol>
+<li><b>Power up.</b> Lay <b>Bass drum</b>, <b>Piano, lowest C</b>, <b>Brake drum, hammered</b> at −24, <b>Gong, struck</b> at −12 and <b>Siren, slow turn</b> at −24, all starting together. Play a loop of low oscillators on a <b>Motosacoche</b>, which takes 15 seconds to reach its speed.</li>
+<li><b>Groans.</b> Put <b>Cymbal, bowed</b> and <b>Gong, scraped</b> at −10 to −14, <b>Guiro</b> at −15 and <b>Siren, quick turn</b> at −16 to −19 on four tracks. Cut six pieces of each, one every 1.75 seconds. Swell each groan with the faders. Add drum echo at 430 ms.</li>
+<li><b>Falling.</b> Cut the siren where it runs down. Dub it up by 18 and by 30 semitones, in several passes. Join copies by turns, and play them through the drum with <b>Repeats</b> up.</li>
+<li><b>Climbing.</b> Turn the Wobbulator’s dial by hand from 95 c/s until you cannot hear it. Take 70 seconds, and go slowly at first.</li>
+<li><b>Rush.</b> Loop <b>Ratchet</b> at −5 through the octave filter, mostly 2000 c/s, and on to the plate. Swell it with the fader.</li>
+<li><b>Murmur and whistle.</b> Loop the groans at −5 through the plate. Add <b>Brake drum, bowed</b> at −3, very quietly.</li>
+</ol>
+
+<h2>10. The Daleks’ computer</h2>
+<p>Five steps of loudness, over and over, come from a single short burst and its echoes.</p>
+<ol>
+<li>Dub <b>Buzzer, electric</b> at −12. Play it on machine 2 through both filters at 1000 c/s low-pass, then the octave filter.</li>
+<li>Plug that into <b>Crystal Palace</b> input 1, and <b>Gunfire</b>, which is silent, into input 4. At one turn a second you hear three inputs in sixteen: a burst of a fifth of a second. Record it on machine 1.</li>
+<li>Cut out five turns and join them into a loop. Let the join bite a little off the start of one burst, for the limp in the rhythm. Use a slanted cut there, or it clicks. Lay copies end to end on track 1.</li>
+<li>Tick <b>One tape through all three</b> and set <b>Spacing</b> to 7.5 inches. Machine 1 records track 1. Set machine 2’s <b>Echo</b> to 38%, and turn down <b>Replay</b> on machines 2 and 3. Each echo comes three steps later, so it falls in a gap.</li>
+</ol>
+
+<h2>11. The Krotons’ ship</h2>
+<ol>
+<li>Dub <b>Steel rod, bowed</b> at −9.2 and −8.8, and play the two together. They beat like one great engine. Record them on a third machine with the <b>Record</b> level high, and make a loop.</li>
+<li>Make a second loop at +9.7 and −5, and a third at −6.9 and −7.2, faded up and down. Give the loops different lengths.</li>
+<li>Take the loops round the <b>Crystal Palace</b> at 1.2 turns a second, on three groups of inputs with silent ones between them. Add plate and drum echo.</li>
 </ol>
 
 <h1 id="cubase">Using it in Cubase</h1>
@@ -373,5 +413,5 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <tr><td class="w" width="50%">A drum with seven unevenly spaced heads, and a plate of one to five seconds</td><td>The head positions, and the tone of the plate, drum and room</td></tr>
 <tr><td class="w" width="50%">Gunfire made from shaped noise through a low-pass filter</td><td>The timing of the ricochets</td></tr></table>
 <p>Some things are easier here than they were: Varispeed on every machine, undo, a waveform on the tape, and keys in every octave.</p>
-<p>The starter sounds are calculated, not recordings, and the starter tunes are original. The artwork was modelled for this program. This is an independent project, not made or endorsed by the BBC.</p>
+<p>The starter sounds are calculated, except the TARDIS’s, which are public domain recordings from the Versilian Community Sample Library, and the starter tunes are original. The artwork was modelled for this program. This is an independent project, not made or endorsed by the BBC.</p>
 </body></html>

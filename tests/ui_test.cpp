@@ -211,10 +211,10 @@ private:
         // Starter pieces, on a saved project so that nothing is asked.
         for (int p = 0; p < starters::pieces; ++p)
         {
-            step ([this, p] { s.changedSinceSave = false; count = 0; v->startPiece (p); v->startPiece (0); waiting = [this] { return ! v->working() && s.shelf.size() == 11 && ! s.changedSinceSave && ++count > 3; }; });
+            step ([this, p] { s.changedSinceSave = false; count = 0; v->startPiece (p); v->startPiece (0); waiting = [this, p] { return ! v->working() && s.shelf.size() == (p == starters::takeOff ? 12u : 14u) && ! s.changedSinceSave && ++count > 3; }; });
             step ([this, p]
             {
-                run (0.3); const auto& a = starters::about (p); check (v->shownPage() == a.page && s.shelf.size() == 11, juce::String (a.name) + " is laid out on its page"); check ((m.keysDeck == 3) == a.keys, "   and the keyboard plays the right thing");
+                run (0.3); const auto& a = starters::about (p); check (v->shownPage() == a.page && s.shelf.size() == (p == starters::takeOff ? 12u : 14u), juce::String (a.name) + " is laid out on its page"); check ((m.keysDeck == 3) == a.keys, "   and the keyboard plays the right thing");
                 check (p != starters::multitrack || s.eight.track[3].name == "Tune", "   with its tracks"); check (p != starters::tapeEcho || s.laced, "   with one tape through all three"); s.shelf.clear();
                 if (p == starters::nightWind || p == starters::palaceChord)
                 {
@@ -226,7 +226,7 @@ private:
             });
             if (p == starters::palaceChord)
             {
-                step ([this] { s.changedSinceSave = false; count = 0; v->startPiece (starters::palaceChord); waiting = [this] { return ! v->working() && s.shelf.size() == 11 && ++count > 3; }; });
+                step ([this] { s.changedSinceSave = false; count = 0; v->startPiece (starters::palaceChord); waiting = [this] { return ! v->working() && s.shelf.size() == 14 && ++count > 3; }; });
                 step ([this] { v->refreshNow(); s.desk.main = 0.2f; for (int i = 0; i < 20; ++i) v->refreshNow(); check (s.desk.main == 0.2f, "moving the Main fader yourself stops it opening"); s.shelf.clear(); });
             }
         }

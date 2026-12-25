@@ -32,8 +32,8 @@ int main (int argc, char** argv)
     {
         starters::lay (s, kits[(size_t) p]); s.desk.main = ConsoleControls::unity;
         for (auto& d : s.decks) d.transport = (int) Transport::play;
-        if (p == starters::multitrack) s.moveEight (Transport::play);
-        if (p == starters::tapeEcho) { juce::String why; s.setRecord (0, true, why); }
+        if (p == starters::multitrack || p == starters::timeTunnel || p == starters::takeOff || p == starters::dalekComputer) s.moveEight (Transport::play);
+        if (p == starters::tapeEcho || p == starters::dalekComputer) { juce::String why; s.setRecord (0, true, why); }
         if (p == starters::platedKeys || p == starters::tapeEcho) for (int k = 60; k < 72; ++k) s.playKey (k, true);
     }; };
     const auto everything = [&] (Studio& s)

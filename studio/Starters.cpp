@@ -1,4 +1,6 @@
+#include "SoundData.h"
 #include "Starters.h"
+#include <future>
 #include <map>
 using namespace tape;
 
@@ -173,6 +175,35 @@ Audio tunnel (const TunnelNote& note, int which)
     return out;
 }
 
+/** A key drawn once along the longest wound string of a piano. It catches on every winding, so its speed gives a pitch; the string sounds on either
+    side of it, one part growing shorter as the other grows longer; and the frame and the other strings answer. */
+Audio scrape()
+{
+    auto x = blank (2.4); Hiss n { 0x1963 }; constexpr double stroke = 0.82, f0 = 43;
+    Resonator frame[34]; double loud[34]; for (int k = 0; k < 34; ++k) { const double hz = 330 * std::pow (24.0, (k + 0.45 * n.next()) / 34); frame[k].set (hz, 5 + 0.005 * hz); loud[k] = std::sin (2 * pi * hz / sr) * std::sqrt ((5 + 0.005 * hz) / sr) * (0.6 + 0.4 * n.next()) * std::pow (hz / 330, -0.45); }
+    std::vector<double> line[2] { std::vector<double> (4096), std::vector<double> (4096) }; double last[2] {}; size_t at = 0;
+    double phase = 0, hit = 0, strength = 0, unsteady = 0, grip = 0, low = 0, before = 0;
+    for (size_t i = 0; i < x.size(); ++i, ++at)
+    {
+        const double t = (double) i / sr, part = std::min (1.0, t / stroke), moving = part < 1 ? std::sin (pi * std::pow (part, 0.85)) : 0;
+        if (i % 24 == 0) { unsteady += 0.12 * (n.next() - unsteady); grip += 0.05 * (n.next() - grip); }
+        phase += (780 + 560 * moving) * (1 + 0.4 * unsteady) / sr;
+        if (part < 1 && phase >= 1) { phase -= 1; hit = 1; strength = std::max (0.0, 0.55 + 0.6 * n.next() + 1.8 * grip); }        // some windings catch, some are skated over
+        const double w = n.next(), touch = (hit * strength * (0.4 + w) + 0.10 * w) * std::pow (moving, 1.2); hit *= 0.90;
+        low += 0.45 * (touch - low); const double click = low - before; before += 0.05 * (low - before);
+        const double where = 0.10 + 0.32 * (part - std::sin (2 * pi * part) / (2 * pi)); double y = 0;
+        for (int k = 0; k < 2; ++k)
+        {
+            const double ago = sr / f0 * (k == 0 ? where : 1 - where), f = ago - std::floor (ago); auto& l = line[k];
+            const double back = (1 - f) * l[(at - (size_t) ago) & 4095] + f * l[(at - (size_t) ago - 1) & 4095], turned = 0.985 * (0.72 * back + 0.28 * last[k]); last[k] = back;
+            l[at & 4095] = click - turned; y += turned;                     // both ends are fixed
+        }
+        double v = 0.32 * y + 0.5 * click; for (int k = 0; k < 34; ++k) v += 26 * loud[k] * frame[k].run (click) * 0.05;
+        x[i] = (float) (v * std::min (1.0, t / 0.01) * std::min (1.0, (2.4 - t) / 0.8));
+    }
+    return level (x, 0.5f);
+}
+
 Strip onTape (const Audio& x) { return fromAudio (x, sr, 15); }
 
 struct Note { double at, semitones, beats; };              // when, how far from the sound's own pitch, how long until it is cut off
@@ -237,18 +268,46 @@ const About& about (int piece)
         { "Keys through the plate", "Click the keys, or play a MIDI keyboard. Slow attacks and long decays, tuned in pure fifths, through the echo plate on the CONSOLE page.", 1, true },
         { "Night wind", "Sounding already: the Main fader opens by itself. Change the octave filter on TREAT, or press START 1 for a lower wind underneath.", 3, false },
         { "Chord round the Crystal Palace", "Sounding already, with no tape: the Main fader opens by itself. Turn Speed, Vane and Gap on the TREAT page.", 3, false },
-        { "Sutekh's time tunnel", "Press PLAY: eleven seconds. Each track is one note of the chord. Try the Speed knob, or more echo on the CONSOLE page.", 4, false } };
+        { "Sutekh's time tunnel", "Press PLAY: eleven seconds. Each track is one note of the chord. Try the Speed knob, or more echo on the CONSOLE page.", 4, false },
+        { "TARDIS take-off", "Press PLAY: 84 seconds, a layer to a track. The manual tells how to make each one yourself, with the machines here.", 4, false },
+        { "Dalek computer", "Press REC on machine 1, then PLAY on the 8-TRACK page. Try Spacing, machine 2's Echo, or the eight-track's Speed.", 0, false },
+        { "The Krotons' ship", "Press START ALL. Then try the Crystal Palace's Speed, Vane and cords on the TREAT page, or slow a machine with Varispeed.", 3, false } };
     return all[juce::jlimit (0, (int) pieces - 1, piece)];
+}
+
+Strip fromFile (const char* name)
+{
+    int size = 0; const char* data = sounddata::getNamedResource (name, size); jassert (data != nullptr);
+    juce::WavAudioFormat wav; const std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (new juce::MemoryInputStream (data, (size_t) size, false), true));
+    if (reader == nullptr) return Strip::blank (1);
+    juce::AudioBuffer<float> x (1, (int) reader->lengthInSamples); reader->read (&x, 0, x.getNumSamples(), 0, true, false);
+    return fromAudio (std::vector<float> (x.getReadPointer (0), x.getReadPointer (0) + x.getNumSamples()), reader->sampleRate, 15);
+}
+
+std::vector<Tape> realTapes()
+{
+    const char* from = "A real recording, from the Versilian Community Sample Library, public domain"; std::vector<Tape> all;
+    for (auto [name, file] : { std::pair ("Bass drum, struck", "bass_drum_wav"), { "Brake drum, hammered", "brake_drum_hammer_wav" }, { "Piano, lowest C", "piano_low_c_wav" }, { "Gong, struck", "gong_wav" }, { "Gong, scraped", "gong_scraped_wav" },
+                               { "Siren, slow turn", "siren_long_wav" }, { "Siren, quick turn", "siren_short_wav" }, { "Cymbal, bowed", "cymbal_bowed_1_wav" }, { "Cymbal, bowed twice", "cymbal_bowed_2_wav" }, { "Guiro, scraped", "guiro_wav" },
+                               { "Ratchet", "ratchet_wav" }, { "Brake drum, bowed", "brake_drum_bowed_wav" } }) all.push_back ({ name, from, fromFile (file) });
+    return all;
 }
 
 std::vector<Tape> makeTapes (const BenchSettings& like)
 {
     const char* one = "One sound, to dub, cut and turn over. Calculated, not recorded from a real one. Its pitch is D";
-    return { { "Rhythm loop", spliced, rhythmLoop (like) }, { "Bass loop, plucked string", spliced, bassLoop (like) }, { "Tune loop, lampshade", spliced, tuneLoop (like) }, { "Bubbles loop, oscillator", spliced, bubbleLoop (like) },
-             { "Wind loop", "Noise through three moving filters", windLoop() },
-             { "Lampshade, struck", one, onTape (lampshade()) }, { "String, plucked", one, onTape (pluckedString()) }, { "Bottle, blown", one, onTape (bottle()) },
-             { "Lampshade, backwards", "The struck lampshade turned over", backwards (lampshade()) }, { "Cloud, four oscillators", "D, A, C and F, each a pair slightly apart, faded up and down", onTape (cloud()) },
-             { "Swoop", "An oscillator swept up and down with a deepening wobble", onTape (swoop()) } };
+    // The slower ones at the same time.
+    const auto go = [] (auto f) { return std::async (std::launch::async, f); };
+    auto rhythm = go ([&] { return rhythmLoop (like); }), bass = go ([&] { return bassLoop (like); }), tunes = go ([&] { return tuneLoop (like); }), bubble = go ([&] { return bubbleLoop (like); }), wind = go ([] { return windLoop(); });
+    auto shade = go ([] { return onTape (lampshade()); }), string = go ([] { return onTape (pluckedString()); }), clouds = go ([] { return onTape (cloud()); }), scraped = go ([] { return onTape (scrape()); }), buzz = go ([] { return fromFile ("buzzer_wav"); }), rod = go ([] { return fromFile ("steel_rod_wav"); });
+    return { { "Rhythm loop", spliced, rhythm.get() }, { "Bass loop, plucked string", spliced, bass.get() }, { "Tune loop, lampshade", spliced, tunes.get() }, { "Bubbles loop, oscillator", spliced, bubble.get() },
+             { "Wind loop", "Noise through three moving filters", wind.get() },
+             { "Lampshade, struck", one, shade.get() }, { "String, plucked", one, string.get() }, { "Bottle, blown", one, onTape (bottle()) },
+             { "Lampshade, backwards", "The struck lampshade turned over", backwards (lampshade()) }, { "Cloud, four oscillators", "D, A, C and F, each a pair slightly apart, faded up and down", clouds.get() },
+             { "Swoop", "An oscillator swept up and down with a deepening wobble", onTape (swoop()) },
+             { "Key scrape, wound string", "One stroke along a bass string. Slow it by an octave or so. Calculated: record a real one if you can", scraped.get() },
+             { "Buzzer, electric", "A door buzzer, 135 times a second. Calculated, not recorded from a real one", buzz.get() },
+             { "Steel rod, bowed", "Harsh and a little uneven. Its pitch is D. Calculated, not recorded from a real one", rod.get() } };
 }
 
 Kit make (int piece, const BenchSettings& like)
@@ -285,6 +344,9 @@ Kit make (int piece, const BenchSettings& like)
             k.tracks.push_back ({ tunnelChord[i].name, {}, Strip::join (Strip::blank (7.5), onTape (notes[i])) });          // leader, for the machine to get up to speed
         }
     }
+    else if (k.piece == takeOff) { k.shelf = realTapes(); k.tracks = takeOffLayers (k.shelf); }
+    else if (k.piece == dalekComputer) k.tracks = computerTracks (k.shelf);
+    else if (k.piece == krotons) k.reels = krotonReels (k.shelf);
     return k;
 }
 
@@ -308,6 +370,27 @@ void lay (Studio& s, const Kit& k)
     {
         s.normalPlugging(); c.plateTime = 3;
         for (size_t i = 0; i < k.tracks.size(); ++i) { c.fader[i] = down (-3); c.echo[i] = 3; }
+    }
+    else if (k.piece == takeOff)
+    {
+        s.normalPlugging(); for (size_t i = 0; i < k.tracks.size(); ++i) c.fader[i] = down (0);
+    }
+    else if (k.piece == dalekComputer)
+    {
+        // Echo from machine 2 comes three fifths of a second later, and again, and again. Only machine 1 is heard.
+        s.spacing = 7.5f; s.setLaced (true, why); s.decks[0].source = (int) EightTrack::jack (0); s.decks[1].echo = 0.375f; s.decks[1].level = 0; s.decks[2].level = 0; c.source[0] = (float) (int) EightTrack::jack (0); c.fader[0] = 0;
+        c.source[8] = (float) (int) Source::machine1; c.fader[8] = down (0);
+    }
+    else if (k.piece == krotons)
+    {
+        const auto cord = [&] (int socket, Source x) { t.cord[(size_t) socket] = (float) (int) x; };
+        cord (intoMixer, Source::machine1); cord (intoMixer + 1, Source::machine2); t.mix[0] = 1; t.mix[1] = 0.45f; cord (intoFilter2, Source::machine3); t.high[1] = 1;
+        // Three beats in a turn, with the swelling loop between them.
+        cord (intoPalace, Source::mixer); cord (intoPalace + 2, Source::filter2); cord (intoPalace + 3, Source::gunfire); cord (intoPalace + 5, Source::mixer); cord (intoPalace + 7, Source::filter2); cord (intoPalace + 8, Source::gunfire);
+        cord (intoPalace + 10, Source::mixer); cord (intoPalace + 12, Source::filter2); cord (intoPalace + 13, Source::gunfire);
+        t.speed = (float) (std::log (1.205 / 0.02) / std::log (1000.0)); t.gap = 0.1f; t.vane = 1;
+        cord (intoFilter1, Source::palace); t.high[0] = 3; t.low[0] = 5; cord (intoResponse, Source::filter1); t.responsePitch = (float) (std::log (1300.0 / 60) / std::log (200.0)); t.responseGain = 6;
+        c.source[8] = (float) (int) Source::response; c.fader[8] = down (-3); c.echo[8] = 3; c.source[9] = (float) (int) Source::response; c.fader[9] = down (-9); c.echo[9] = 5; c.chain[9] = 1; c.drumTime = 0.28f; c.plateTime = 2;
     }
     else if (k.piece == tapeEcho)
     {

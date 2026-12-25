@@ -40,7 +40,7 @@ struct Room
     {
         s.prepare (sr); run (0.05); const auto t = juce::Time::getMillisecondCounterHiRes(); const auto kit = starters::make (piece, s.soundSettings()); const double took = juce::Time::getMillisecondCounterHiRes() - t;
         check (took < 8000, "made in good time, ms", took); starters::lay (s, kit); run (0.3);
-        check (peak (heard) < 0.01f, "silent until something is pressed", peak (heard)); check (s.shelf.size() == 11 && ! s.changedSinceSave, "starter tapes on the shelf, and nothing to save yet", (double) s.shelf.size()); heard.clear();
+        check (peak (heard) < 0.01f, "silent until something is pressed", peak (heard)); check (s.shelf.size() == (piece == starters::takeOff ? 12u : 14u) && ! s.changedSinceSave, "starter tapes on the shelf, and nothing to save yet", (double) s.shelf.size()); heard.clear();
     }
     void run (double seconds)
     {
@@ -55,7 +55,7 @@ struct Room
 
 static void tapes()
 {
-    Studio s; const auto all = starters::makeTapes (s.soundSettings()); check (all.size() == 11, "eleven tapes", (double) all.size());
+    Studio s; const auto all = starters::makeTapes (s.soundSettings()); check (all.size() == 14, "fourteen tapes", (double) all.size());
     for (auto& t : all)
     {
         const auto x = toAudio (t.strip, sr, 15); auto y = x; if (t.strip.isLoop()) y.insert (y.end(), x.begin(), x.end());
@@ -108,10 +108,49 @@ static void tunnel()
     check (band (650, 690) > 4 * band (700, 740), "the E stands out", band (650, 690) / band (700, 740)); const double low = band (100, 400), mid = band (400, 1200), high = band (2000, 5000); check (mid > 0.3 * low && high < 0.2 * mid, "dark, but not only deep", high / mid);
 }
 
+static void takingOff()
+{
+    Room r (starters::takeOff); check (r.s.eight.track[1].name == "Groans" && r.s.eight.track[6].name == "Whistle", "seven layers");
+    r.s.moveEight (Transport::play); r.run (87); r.finish ("8 TARDIS take-off"); auto& x = r.heard; constexpr double lead = 0.5;
+    // Six groans, with quieter gaps between them.
+    const double groan[] = { 7.5, 9.2, 11.0, 12.8, 14.6, 16.5 }, gap[] = { 8.35, 10.1, 11.9, 13.7, 15.5 }; double least = 1, most = 0;
+    Audio thin (x.size()); for (size_t i = 1; i < x.size(); ++i) thin[i] = x[i] - x[i - 1];             // without the hum
+    for (double t : groan) least = std::min (least, rms (thin, t + lead - 0.15, t + lead + 0.15)); for (double t : gap) most = std::max (most, rms (thin, t + lead - 0.06, t + lead + 0.06));
+    check (peak (Audio (x.begin() + (ptrdiff_t) (0.5 * sr), x.begin() + (ptrdiff_t) (0.7 * sr))) > 1.6f * peak (Audio (x.begin() + (ptrdiff_t) (1.2 * sr), x.begin() + (ptrdiff_t) (2 * sr))), "it starts with a kick");
+    check (least > 1.25 * most, "six groans", least / most);
+    const auto loudest = [&] (double from, double to, double at) { double l = 0; for (double f = from; f < to; f += 2) l = std::max (l, levelAt (x, f, at + lead, 0.4)); return l; };
+    check (loudest (285, 312, 42.3) > 2 * loudest (330, 360, 42.3) && loudest (590, 640, 52.3) > 2 * loudest (670, 720, 52.3), "the note is climbing at 42 and 52 s"); check (rms (x, 85.5, 86.5) < 0.002, "gone at the end", rms (x, 85.5, 86.5));
+}
+
+static void computer()
+{
+    Room r (starters::dalekComputer); juce::String why; check (r.s.laced && r.s.setRecord (0, true, why), "one tape through all three, recording"); r.s.decks[0].transport = (int) Transport::play; r.s.moveEight (Transport::play); r.run (20); r.finish ("9 Dalek computer"); auto& x = r.heard;
+    // One loud step in five, and each echo of it three steps later and about 8 dB down.
+    constexpr double turn = 1 / 1.0025; const auto step = [&] (double t) { return rms (x, t, t + 0.1); }; double at = 8, most = 0; for (double t = 8; t < 9; t += 0.02) if (const double v = step (t); v > most) { most = v; at = t; }
+    const double second = step (at + 0.6), third = step (at + 1.2), fourth = step (at + 1.8 - turn); check (second < 0.5 * most && second > 0.3 * most, "the first echo", second / most); check (third < 0.6 * second && third > 0.05 * most, "the second", third / most); check (fourth < 0.7 * third, "the third", fourth / most);
+    check (std::abs (step (at + 5 * turn) / most - 1) < 0.15, "it goes round once a second", step (at + 5 * turn) / most); // Where bursts begin and end: the echo waits for three fifths of a second, and one burst in five begins late.
+    std::vector<double> on, off; bool loud = false; for (double t = 3; t < 19; t += 0.002) { const bool now = rms (x, t, t + 0.015) > (loud ? 0.45 : 0.55) * most; if (now != loud) (now ? on : off).push_back (t); loud = now; }
+    int late = 0; for (size_t i = 0; i + 1 < on.size() && i < off.size(); ++i) if (off[i] - on[i] < 0.18) ++late; check (on.size() >= 15 && late >= 2 && late <= 4, "one burst in five begins late", late);
+    if (off.size() > 5) for (int i = 1; i < 3; ++i) { check (rms (x, off[(size_t) i] + 0.27, off[(size_t) i] + 0.36) < 0.06 * most, "nothing comes before the echo is due", rms (x, off[(size_t) i] + 0.27, off[(size_t) i] + 0.36) / most); }
+    // A click is sudden, so it shows in how sharply the sound bends from one sample to the next.
+    const auto sharpest = [&] (double from, double to) { double m = 0; for (auto i = (size_t) (from * sr); i < (size_t) (to * sr); ++i) m = std::max (m, (double) std::abs (x[i + 1] - 2 * x[i] + x[i - 1])); return m; };
+    double calm = 1, worst = 0; for (double t : on) { const double v = sharpest (t - 0.05, t + 0.05); calm = std::min (calm, v); worst = std::max (worst, v); } check (worst < 1.5 * calm, "every burst begins smoothly", worst / calm);
+    check (sings (x, 202.05, at - 0.02, 0.18) || levelAt (x, 202.05, at, 0.15) > 4 * levelAt (x, 168, at, 0.15), "a low buzz");
+}
+static void krotons()
+{
+    Room r (starters::krotons); for (auto& d : r.s.decks) d.transport = (int) Transport::play;
+    r.run (45); r.finish ("10 the Krotons' ship"); auto& x = r.heard;
+    // The beat, from how loud it is every hundredth of a second.
+    Audio loud; for (double t = 14; t < 26; t += 0.01) loud.push_back ((float) rms (x, t, t + 0.01)); float mean = 0; for (float v : loud) mean += v / (float) loud.size();
+    const auto beats = [&] (double hz) { double c = 0, s = 0; for (size_t i = 0; i < loud.size(); ++i) { const double w = 2 * pi * hz * 0.01 * (double) i; c += (loud[i] - mean) * std::cos (w); s += (loud[i] - mean) * std::sin (w); } return std::sqrt (c * c + s * s) / (mean * (float) loud.size()); };
+    check (beats (3.615) > 0.08 && beats (3.615) > 3 * beats (3.1), "three beats in a turn", beats (3.615)); check (rms (x, 27, 33) > 1.2 * rms (x, 19, 25), "it swells", rms (x, 27, 33) / rms (x, 19, 25)); check (rms (x, 40, 44) > 0.02, "and goes on");
+}
+
 int main (int argc, char** argv)
 {
     if (argc > 2) folder = juce::File (juce::String (argv[2]));
-    const std::pair<std::string, void (*)()> groups[] = { { "tapes", tapes }, { "loops", loops }, { "eight", eight }, { "echo", tapeEcho }, { "keys", keys }, { "wind", wind }, { "palace", palace }, { "tunnel", tunnel } };
+    const std::pair<std::string, void (*)()> groups[] = { { "tapes", tapes }, { "loops", loops }, { "eight", eight }, { "echo", tapeEcho }, { "keys", keys }, { "wind", wind }, { "palace", palace }, { "tunnel", tunnel }, { "takeoff", takingOff }, { "computer", computer }, { "krotons", krotons } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n"; return failures != 0;
 }
