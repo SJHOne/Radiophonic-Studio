@@ -20,6 +20,7 @@ Press **New** and choose one. It takes the place of the project you have open, a
 - **Echo on one tape:** one tape through all three machines, ready to record the keying unit.
 - **Keys through the plate:** slow attacks, long decays and pure fifths.
 - **Night wind** and **Chord round the Crystal Palace:** these sound all the time, with nothing to start. The **Main** fader opens by itself over four seconds.
+- **Sutekh's time tunnel:** an eleven-second effect in the manner of *Pyramids of Mars*, calculated afresh: a dense, wobbling chord with one note on each of seven tracks.
 
 Each also puts eleven starter tapes on the shelf: five loops, and single sounds to dub, cut and turn over. To add only those to your own project,
 use **More**, **Add the starter tapes**. All of it is made by the program when you ask for it, in the Workshop's way: one sound dubbed at a speed for each note, cut and joined.
@@ -212,7 +213,7 @@ Cubase's auto save includes the plugin.
     & "$bin\cmake.exe" --build build/full --config Release --parallel
     & "$bin\ctest.exe" --test-dir build/full -C Release -j8
 
-Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 57 test groups; add `-R console`, for example,
+Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 58 test groups; add `-R console`, for example,
 to run only those with that word in their name. Both plugins should also pass pluginval at strictness 10; there is a copy in
 `E:\Claude\CrystalPalace\tools\pluginval`.
 

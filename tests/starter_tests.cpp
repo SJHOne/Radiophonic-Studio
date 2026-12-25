@@ -97,10 +97,21 @@ static void slow (int piece, const juce::String& name, bool tape)
 static void wind() { slow (starters::nightWind, "5 night wind", true); }
 static void palace() { slow (starters::palaceChord, "6 chord round the Crystal Palace", false); }
 
+static void tunnel()
+{
+    Room r (starters::timeTunnel); check (r.s.eight.track[0].name == "E" && r.s.eight.track[5].name == "B above" && ! r.s.eight.track[7].strip.usedLength(), "seven notes on seven tracks");
+    r.s.moveEight (Transport::play); r.run (15); r.finish ("7 time tunnel"); auto& x = r.heard;
+    for (int i = 0; i < 14; ++i) std::cout << "   " << i << " s: " << juce::Decibels::gainToDecibels (rms (x, i, i + 1)) << " dB\n";
+    check (rms (x, 0.5, 1) < 0.35 * rms (x, 3, 10), "it fades up"); check (rms (x, 10.5, 11) > 0.4 * rms (x, 3, 10), "holds for eleven seconds"); check (rms (x, 14, 15) < 0.03 * rms (x, 3, 10), "and is gone", rms (x, 14, 15));
+    // The wobble moves sound out of a partial into the gaps beside it, so listen to bands.
+    const auto band = [&] (double from, double to) { double s = 0; for (double f = from; f < to; f += 2) { const double l = levelAt (x, f, 3, 1); s += l * l; } return s; };
+    check (band (650, 690) > 4 * band (700, 740), "the E stands out", band (650, 690) / band (700, 740)); const double low = band (100, 400), mid = band (400, 1200), high = band (2000, 5000); check (mid > 0.3 * low && high < 0.2 * mid, "dark, but not only deep", high / mid);
+}
+
 int main (int argc, char** argv)
 {
     if (argc > 2) folder = juce::File (juce::String (argv[2]));
-    const std::pair<std::string, void (*)()> groups[] = { { "tapes", tapes }, { "loops", loops }, { "eight", eight }, { "echo", tapeEcho }, { "keys", keys }, { "wind", wind }, { "palace", palace } };
+    const std::pair<std::string, void (*)()> groups[] = { { "tapes", tapes }, { "loops", loops }, { "eight", eight }, { "echo", tapeEcho }, { "keys", keys }, { "wind", wind }, { "palace", palace }, { "tunnel", tunnel } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n"; return failures != 0;
 }

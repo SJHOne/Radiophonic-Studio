@@ -216,7 +216,7 @@ private:
             {
                 run (0.3); const auto& a = starters::about (p); check (v->shownPage() == a.page && s.shelf.size() == 11, juce::String (a.name) + " is laid out on its page"); check ((m.keysDeck == 3) == a.keys, "   and the keyboard plays the right thing");
                 check (p != starters::multitrack || s.eight.track[3].name == "Tune", "   with its tracks"); check (p != starters::tapeEcho || s.laced, "   with one tape through all three"); s.shelf.clear();
-                if (p >= starters::nightWind)
+                if (p == starters::nightWind || p == starters::palaceChord)
                 {
                     const float early = s.desk.main; check (early < 0.4f, "   and its Main fader starts low"); for (int i = 0; i < 130; ++i) { v->refreshNow(); if (i % 10 == 0) run (0.05); }
                     run (1); check (std::abs (s.desk.main - ConsoleControls::unity) < 0.001f && s.deskMeter > 0.02f && ! s.changedSinceSave, "   then opens by itself, and it is heard");

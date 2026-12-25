@@ -126,6 +126,53 @@ Audio tick()
     return level (x, 0.4f);
 }
 
+/** The time tunnel: one note of a dense chord for each track, in the manner of the effect in Pyramids of Mars. Begun by measuring that
+    effect's spectrum, throb and length, then made darker and less regular by ear; nothing of the recording is here. Each note is an
+    organ-like tone, once steady and twice from a machine whose speed wobbles. No two wobble quite alike, and the depth, loudness and
+    tone of each wander slowly. */
+struct TunnelNote { const char* name; double semitones, loud, slope; };
+const TunnelNote tunnelChord[] = { { "E", 0, 1, 0.6 }, { "D below", -2, 0.7, 0.6 }, { "G sharp", 4, 0.4, 0.75 }, { "B below", -5, 0.4, 0.8 }, { "A", 5, 0.33, 0.85 }, { "B above", 7, 0.28, 0.75 }, { "Low E", -12, 0.5, 0.9 } };
+constexpr double tunnelSeconds = 11;
+Audio tunnel (const TunnelNote& note, int which)
+{
+    auto out = blank (tunnelSeconds); const double hz = 335.2 * std::pow (2.0, note.semitones / 12);        // E, a third of a semitone sharp, as measured
+    constexpr size_t size = 4096; constexpr double most = 2.2;
+    for (int layer = 0; layer < 3; ++layer)
+    {
+        Hiss n { 0x1975u + 977u * (uint32_t) (which * 3 + layer) }; for (int i = 0; i < 20; ++i) n.next();
+        const auto chance = [&n] { return 0.5 + 0.5 * n.next(); };
+        // Slow noise with a size of 1, never far beyond: how an unsteady hand or motor wanders.
+        const auto wander = [&] (double speed)
+        {
+            Audio w (out.size()); double a = 0, b = 0, sum = 0; const double k = 1 - std::exp (-2 * pi * speed / sr);
+            for (int i = 0; i < (int) (sr / speed); ++i) { a += k * (n.next() - a); b += k * (a - b); }
+            for (auto& v : w) { a += k * (n.next() - a); b += k * (a - b); v = (float) b; sum += b * b; }
+            const double scale = 1 / std::sqrt (sum / (double) w.size()); for (auto& v : w) v = (float) std::clamp (v * scale, -most, most);
+            return w;
+        };
+        // One cycle of the tone, muffled and more open.
+        std::vector<double> dark (size + 1), open (size + 1);
+        for (int h = 1; h < 41 && hz * h < 6000; ++h)
+        {
+            const double f = hz * h, loud = (h == 1 ? 0.7 : std::pow (h, -note.slope)) / std::sqrt (1 + std::pow (110 / f, 2)), at = 2 * pi * chance();
+            const double d = loud / std::sqrt (1 + std::pow (f / 750, 4)), o = loud / std::sqrt (1 + std::pow (f / 2000, 5));
+            for (size_t i = 0; i <= size; ++i) { const double s = std::sin (2 * pi * h * (double) i / size + at); dark[i] += d * s; open[i] += o * s; }
+        }
+        const bool steady = layer == 2; const double wobble = steady ? 0.05 : 1, rate = (layer == 1 ? 12.25 : 8.47) * (1 + 0.05 * n.next());
+        const auto shake = wander (14), drift = wander (0.35), depth = wander (0.5), swell = wander (0.45), tone = wander (0.3); double turn = 2 * pi * chance(), slip = 0;
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            turn += 2 * pi * rate * (1 + 0.06 * depth[i]) / sr; slip += 0.0018 * drift[i] / sr;
+            const double t = (double) i / sr, deep = 1 + 0.3 * depth[i], late = wobble * deep * (0.018 / (2 * pi * rate) * std::sin (turn) + 0.0002 * shake[i]) + slip;
+            double p = hz * (t + late); p = (p - std::floor (p)) * size; const auto j = std::min (size - 1, (size_t) p); const double part = p - (double) j;
+            const double low = dark[j] + part * (dark[j + 1] - dark[j]), high = open[j] + part * (open[j + 1] - open[j]), mix = std::clamp (0.5 + 0.3 * tone[i], 0.0, 1.0);
+            out[i] += (float) ((layer == 0 ? 1.0 : 0.7) * note.loud * (low + mix * (high - low)) * (1 + 0.35 * deep * std::sin (turn + 0.8)) * (1 + 0.42 * swell[i]));
+        }
+    }
+    for (size_t i = 0; i < out.size(); ++i) { const double t = (double) i / sr; out[i] *= (float) (std::pow (std::min (1.0, t / 2), 1.3) * std::min (1.0, (tunnelSeconds - t) / 0.7)); }
+    return out;
+}
+
 Strip onTape (const Audio& x) { return fromAudio (x, sr, 15); }
 
 struct Note { double at, semitones, beats; };              // when, how far from the sound's own pitch, how long until it is cut off
@@ -189,7 +236,8 @@ const About& about (int piece)
         { "Echo on one tape", "Press REC on machine 1 below, then click a few keys. The Echo knobs on the TAPE page set how much comes round; above 100% it runs away.", 1, true },
         { "Keys through the plate", "Click the keys, or play a MIDI keyboard. Slow attacks and long decays, tuned in pure fifths, through the echo plate on the CONSOLE page.", 1, true },
         { "Night wind", "Sounding already: the Main fader opens by itself. Change the octave filter on TREAT, or press START 1 for a lower wind underneath.", 3, false },
-        { "Chord round the Crystal Palace", "Sounding already, with no tape: the Main fader opens by itself. Turn Speed, Vane and Gap on the TREAT page.", 3, false } };
+        { "Chord round the Crystal Palace", "Sounding already, with no tape: the Main fader opens by itself. Turn Speed, Vane and Gap on the TREAT page.", 3, false },
+        { "Sutekh's time tunnel", "Press PLAY: eleven seconds. Each track is one note of the chord. Try the Speed knob, or more echo on the CONSOLE page.", 4, false } };
     return all[juce::jlimit (0, (int) pieces - 1, piece)];
 }
 
@@ -227,6 +275,16 @@ Kit make (int piece, const BenchSettings& like)
         const auto back = backwards (lampshade()); const double run = back.lengthInches() / beat;
         add ("Swoops", place (back, { 16 - run, 32 - run, 48 - run, 64 - run }));
     }
+    else if (k.piece == timeTunnel)
+    {
+        std::vector<Audio> notes; float hi = 1e-9f; int which = 0;
+        for (auto& n : tunnelChord) { notes.push_back (tunnel (n, which++)); for (float v : notes.back()) hi = std::max (hi, std::abs (v)); }
+        for (size_t i = 0; i < notes.size(); ++i)
+        {
+            for (auto& v : notes[i]) v *= 0.6f / hi;       // all alike, to keep the balance between them
+            k.tracks.push_back ({ tunnelChord[i].name, {}, Strip::join (Strip::blank (7.5), onTape (notes[i])) });          // leader, for the machine to get up to speed
+        }
+    }
     return k;
 }
 
@@ -245,6 +303,11 @@ void lay (Studio& s, const Kit& k)
         const float fader[] = { 0, -9, -3, -4, -14, -10, -9, -11 }, echo[] = { 0, 1, 0, 3, 4, 4, 3, 4 };
         for (size_t i = 0; i < 8; ++i) { c.fader[i] = down (fader[i]); c.echo[i] = echo[i]; c.chain[i] = i == 4 ? 1.0f : 0.0f; }
         c.drumTime = 0.25f; c.main = down (-4);
+    }
+    else if (k.piece == timeTunnel)
+    {
+        s.normalPlugging(); c.plateTime = 3;
+        for (size_t i = 0; i < k.tracks.size(); ++i) { c.fader[i] = down (-3); c.echo[i] = 3; }
     }
     else if (k.piece == tapeEcho)
     {

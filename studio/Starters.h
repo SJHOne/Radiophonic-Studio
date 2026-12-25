@@ -8,7 +8,7 @@ namespace starters
 {
 struct Tape { juce::String name, notes; tape::Strip strip; };
 
-enum Piece { loops, multitrack, tapeEcho, platedKeys, nightWind, palaceChord, pieces };
+enum Piece { loops, multitrack, tapeEcho, platedKeys, nightWind, palaceChord, timeTunnel, pieces };
 struct About { const char* name; const char* help; int page; bool keys; };      // page: as MainView's; keys: the MIDI keyboard plays the keying unit
 const About& about (int piece);
 

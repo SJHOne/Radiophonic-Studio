@@ -87,7 +87,7 @@ if(RS_BUILD_JUCE)
   target_sources(starter_tests PRIVATE tests/starter_tests.cpp)
   target_compile_definitions(starter_tests PRIVATE ${RS_COMMON_DEFS})
   target_link_libraries(starter_tests PRIVATE studio juce::juce_recommended_config_flags)
-  foreach(group tapes loops eight echo keys wind palace)
+  foreach(group tapes loops eight echo keys wind palace tunnel)
     add_test(NAME starter_${group} COMMAND starter_tests ${group})
   endforeach()
 
