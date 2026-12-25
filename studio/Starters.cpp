@@ -1,0 +1,278 @@
+#include "Starters.h"
+#include <map>
+using namespace tape;
+
+namespace starters
+{
+namespace
+{
+constexpr double sr = 48000;
+using Audio = std::vector<float>;
+
+Audio blank (double seconds) { return Audio ((size_t) (seconds * sr), 0.0f); }
+Audio level (Audio x, float peak)
+{
+    float hi = 1e-9f; for (float v : x) hi = std::max (hi, std::abs (v));
+    for (auto& v : x) v *= peak / hi;
+    const size_t end = std::min<size_t> (x.size(), 480); for (size_t i = 0; i < end; ++i) x[x.size() - 1 - i] *= (float) i / (float) end;      // never ends with a click
+    return x;
+}
+struct Hiss { uint32_t s; float next() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (float) ((double) s / 2147483648.0 - 1.0); } };
+/** Two-pole resonator: noise through it has a pitch. */
+struct Resonator
+{
+    double a = 0, b = 0, y1 = 0, y2 = 0;
+    void set (double hz, double width) { const double r = std::exp (-pi * width / sr); a = 2 * r * std::cos (2 * pi * hz / sr); b = -r * r; }
+    double run (double x) { const double y = x + a * y1 + b * y2; y2 = y1; y1 = y; return y; }
+};
+
+// The sounds. Those with a pitch are D: 293.7 c/s, or an octave or two away.
+constexpr double d4 = 293.665;
+
+Audio lampshade()
+{
+    auto x = blank (3.5); Hiss n { 0x1963 };
+    const double ratio[] = { 1, 1.004, 2.756, 2.768, 5.404, 8.933, 13.34 }, loud[] = { 0.5, 0.28, 0.3, 0.14, 0.16, 0.08, 0.04 }, fade[] = { 1.1, 1.3, 2.0, 2.3, 3.6, 5.5, 9 };
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = (double) i / sr; double v = 0.25 * n.next() * std::exp (-t * 500);
+        for (int p = 0; p < 7; ++p) v += loud[p] * std::exp (-t * fade[p]) * std::sin (2 * pi * d4 * ratio[p] * t);
+        x[i] = (float) (v * std::min (1.0, t / 0.0008));
+    }
+    return level (x, 0.5f);
+}
+Audio pluckedString()
+{
+    auto x = blank (3.5); Hiss n { 0x1957 };
+    const double period = sr / (d4 / 2) - 0.5; const auto whole = (size_t) period; const double part = period - (double) whole;
+    std::vector<double> line (whole + 2); for (size_t i = 0; i < line.size(); ++i) line[i] = n.next();
+    for (int pass = 0; pass < 3; ++pass) for (size_t i = 1; i < line.size(); ++i) line[i] = 0.5 * (line[i] + line[i - 1]);         // plucked with a finger
+    size_t at = 0; double last = 0;
+    const auto read = [&] (size_t back) { return line[(at + line.size() - back) % line.size()]; };
+    for (auto& v : x)
+    {
+        const double y = (1 - part) * read (whole) + part * read (whole + 1), next = 0.9975 * 0.5 * (y + last);
+        last = y; line[at] = next; at = (at + 1) % line.size(); v = (float) next;
+    }
+    double low = 0; for (auto& v : x) { low += 0.002 * (v - low); v -= (float) low; }
+    return level (x, 0.5f);
+}
+Audio bottle()
+{
+    auto x = blank (3); Hiss n { 0x1960 }; Resonator narrow, wide; narrow.set (d4, 7); wide.set (d4 * 2.9, 500); double phase = 0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = (double) i / sr, breath = std::min (1.0, t / 0.12) * std::clamp ((2.95 - t) / 0.5, 0.0, 1.0), w = n.next();
+        phase += d4 * (1 + 0.004 * std::sin (2 * pi * 4.6 * t) * std::min (1.0, t)) / sr;
+        x[i] = (float) (breath * (std::sin (2 * pi * phase) + 0.12 * std::sin (4 * pi * phase) + 0.004 * narrow.run (w) + 0.006 * wide.run (w)));
+    }
+    return level (x, 0.45f);
+}
+/** An oscillator through the keying unit. */
+Audio pip()
+{
+    auto x = blank (1); sources::Keyer k; k.set (sr, { 0, 0.32, 0 }); k.press(); const auto step = (uint64_t) (2 * d4 / sr * 18446744073709551616.0); uint64_t phase = 0;
+    for (size_t i = 0; i < x.size(); ++i) { if (i == (size_t) (0.06 * sr)) k.release(); phase += step; x[i] = k.process (sources::Wave::sine (phase)); }
+    return level (x, 0.45f);
+}
+/** Four pairs of oscillators, brought up and down slowly by hand. */
+Audio cloud()
+{
+    auto x = blank (6); const double semis[] = { -12, -5, -2, 3 }; uint64_t phase[8] {};
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = (double) i / sr / 6, s = std::sin (pi * t); double v = 0;
+        for (int p = 0; p < 8; ++p)
+        {
+            phase[p] += (uint64_t) (d4 * std::pow (2.0, semis[p / 2] / 12) * (p % 2 ? 1.0035 : 0.9975) / sr * 18446744073709551616.0);
+            v += sources::Wave::sine (phase[p]) * (p < 4 ? 1.0 : 0.6);
+        }
+        x[i] = (float) (v * s * s);
+    }
+    return level (x, 0.45f);
+}
+Audio swoop()
+{
+    auto x = blank (4); double phase = 0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = (double) i / sr, rise = 0.5 - 0.5 * std::cos (2 * pi * t / 4), hz = 180 * std::pow (9.0, rise) + 40 * rise * std::sin (2 * pi * 6.3 * t);
+        phase += hz / sr; x[i] = (float) (std::sin (2 * pi * phase) * std::min (1.0, t / 0.3) * std::min (1.0, (4 - t) / 0.6));
+    }
+    return level (x, 0.4f);
+}
+Audio wind()
+{
+    auto x = blank (12); Hiss n { 0x1966 }; Resonator r[3];
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = (double) i / sr;                  // everything comes round again after 12 seconds, for a loop
+        if (i % 32 == 0) for (int k = 0; k < 3; ++k) r[k].set ((260 + 230 * k) * std::pow (2.0, 0.6 * std::sin (2 * pi * (k + 1) * t / 12 + k)), 45 + 30 * k);
+        const double w = n.next(); double v = 0; for (int k = 0; k < 3; ++k) v += r[k].run (w) * (0.6 + 0.4 * std::sin (2 * pi * (k + 1) * t / 12 + 2 * k)) / (1 + k);
+        x[i] = (float) v;
+    }
+    return level (x, 0.4f);
+}
+Audio thump()
+{
+    auto x = blank (0.6); double phase = 0;
+    for (size_t i = 0; i < x.size(); ++i) { const double t = (double) i / sr; phase += (52 + 95 * std::exp (-t * 38)) / sr; x[i] = (float) (std::sin (2 * pi * phase) * std::exp (-t * 11) * std::min (1.0, t / 0.001)); }
+    return level (x, 0.55f);
+}
+Audio tick()
+{
+    auto x = blank (0.3); Hiss n { 0x1968 }; double last = 0;
+    for (size_t i = 0; i < x.size(); ++i) { const double t = (double) i / sr, w = n.next(); x[i] = (float) ((w - last) * std::exp (-t * 55) * std::min (1.0, t / 0.0005)); last = w; }
+    return level (x, 0.4f);
+}
+
+Strip onTape (const Audio& x) { return fromAudio (x, sr, 15); }
+
+struct Note { double at, semitones, beats; };              // when, how far from the sound's own pitch, how long until it is cut off
+
+/** A tune from one sound: a dub at a speed for each pitch, then a piece of it for each note, with leader between. */
+Strip splice (const Audio& sound, const std::vector<Note>& notes, double beats, const BenchSettings& like)
+{
+    constexpr double lead = 3, early = 0.16;               // the cut falls just before the sound, so that the slanted join has finished
+    const auto played = Strip::join (Strip::join (Strip::blank (lead), onTape (sound)), Strip::blank (4));
+    std::map<double, double> longest; for (auto& n : notes) longest[n.semitones] = std::max (longest[n.semitones], n.beats);
+    std::map<double, Strip> dubs;
+    for (auto [semitones, length] : longest)
+    {
+        const double ratio = std::pow (2.0, semitones / 12), wanted = lead + (length * beat + 1) * ratio;
+        dubs[semitones] = edits::dub (played.piece (0, std::min (played.length(), inches (wanted)), 90, 90), 15 * ratio, 15, like);
+    }
+    Strip all; const auto fill = [&all] (int64_t to) { if (const auto gap = to - all.length(); gap > 0) all = Strip::join (all, Strip::blank ((double) gap / density).piece (0, gap)); };
+    for (auto& n : notes)
+    {
+        fill (inches (n.at * beat));
+        const auto& d = dubs[n.semitones]; const auto from = inches (lead / std::pow (2.0, n.semitones / 12) - early), length = inches ((n.at + n.beats) * beat) - all.length(), there = std::min (length, d.length() - from);
+        all = Strip::join (all, d.piece (from, from + there));
+        fill (all.length() + length - there);
+    }
+    fill (inches (beats * beat));
+    return all.piece (0, inches (beats * beat));
+}
+std::vector<Note> repeated (const std::vector<Note>& once, double every, std::initializer_list<double> starts)
+{
+    std::vector<Note> all; for (double s : starts) for (auto n : once) { n.at += s * every; all.push_back (n); }
+    return all;
+}
+
+const std::vector<Note> bassLine { { 0, -12, 1.5 }, { 1.5, -12, 0.5 }, { 2, -5, 1 }, { 3, -7, 1 }, { 4, -14, 1.5 }, { 5.5, -14, 0.5 }, { 6, -9, 1 }, { 7, -7, 1 } };
+const std::vector<Note> tune { { 0, 0, 1.5 }, { 1.5, 7, 0.5 }, { 2, 5, 1 }, { 3, 3, 1 }, { 4, 10, 2 }, { 6, 9, 1 }, { 7, 5, 1 }, { 8, 3, 1.5 }, { 9.5, 5, 0.5 }, { 10, 7, 1 }, { 11, 12, 1 }, { 12, 7, 2 }, { 14, 5, 2 } };
+const std::vector<Note> bubbles { { 0, 0, 0.5 }, { 0.5, 7, 0.5 }, { 1.5, 12, 0.5 }, { 2, 10, 0.5 }, { 3, 15, 0.5 }, { 3.5, 7, 0.5 }, { 4.5, 5, 0.5 }, { 5, 12, 0.5 }, { 6, 0, 0.5 }, { 7, 10, 0.5 }, { 7.5, 7, 0.5 }, { 8.5, 15, 0.5 }, { 9.5, 5, 0.5 }, { 10, 7, 0.5 }, { 11, 12, 0.5 } };
+const std::vector<Note> thumps { { 0, 0, 1 }, { 1.5, 0, 0.5 }, { 4, 0, 1 }, { 5.5, 3, 0.5 }, { 6, 0, 1 } };
+const std::vector<Note> ticks { { 1, 0, 0.5 }, { 2.5, 5, 0.5 }, { 3, 0, 0.5 }, { 5, 0, 0.5 }, { 6.5, 5, 0.5 }, { 7, 0, 0.25 }, { 7.25, 7, 0.25 }, { 7.5, 5, 0.5 } };
+
+Strip bassLoop (const BenchSettings& like)   { return splice (pluckedString(), bassLine, 8, like).looped(); }
+Strip tuneLoop (const BenchSettings& like)   { return splice (lampshade(), tune, 16, like).looped(); }
+Strip bubbleLoop (const BenchSettings& like) { return splice (pip(), bubbles, 12, like).looped(); }
+Strip rhythmLoop (const BenchSettings& like)
+{
+    // Two tapes played together and recorded on a third.
+    const auto a = splice (thump(), thumps, 8, like), b = splice (tick(), ticks, 8, like); auto x = toAudio (a, 96000, 15), y = toAudio (b, 96000, 15);
+    for (size_t i = 0; i < x.size() && i < y.size(); ++i) x[i] += 0.6f * y[i];
+    return Strip::fromSamples (x).piece (0, a.length(), 90, 90).looped();
+}
+Strip windLoop() { const auto s = onTape (wind()); return s.piece (inches (1), s.length() - inches (1)).looped(); }
+Strip backwards (const Audio& x) { return onTape (x).turnedOver(); }
+
+const char* const spliced = "Dubbed at a speed for each note, cut and joined. 120 beats a minute at 15 ips";
+}
+
+const About& about (int piece)
+{
+    static const About all[] = {
+        { "Three loops", "Press PLAY on machines 1, 2 and 3. Machine 3's loop is twelve beats long, against eight and sixteen, so the pattern keeps changing. Try Varispeed, REV, or another loop from the shelf.", 0, false },
+        { "Eight-track piece", "Press PLAY. Then try the tracks' Replay knobs here, or the faders and echo on the CONSOLE page.", 4, false },
+        { "Echo on one tape", "Press REC on machine 1 below, then click a few keys. The Echo knobs on the TAPE page set how much comes round; above 100% it runs away.", 1, true },
+        { "Keys through the plate", "Click the keys, or play a MIDI keyboard. Slow attacks and long decays, tuned in pure fifths, through the echo plate on the CONSOLE page.", 1, true },
+        { "Night wind", "Sounding already: the Main fader opens by itself. Change the octave filter on TREAT, or press START 1 for a lower wind underneath.", 3, false },
+        { "Chord round the Crystal Palace", "Sounding already, with no tape: the Main fader opens by itself. Turn Speed, Vane and Gap on the TREAT page.", 3, false } };
+    return all[juce::jlimit (0, (int) pieces - 1, piece)];
+}
+
+std::vector<Tape> makeTapes (const BenchSettings& like)
+{
+    const char* one = "One sound, to dub, cut and turn over. Calculated, not recorded from a real one. Its pitch is D";
+    return { { "Rhythm loop", spliced, rhythmLoop (like) }, { "Bass loop, plucked string", spliced, bassLoop (like) }, { "Tune loop, lampshade", spliced, tuneLoop (like) }, { "Bubbles loop, oscillator", spliced, bubbleLoop (like) },
+             { "Wind loop", "Noise through three moving filters", windLoop() },
+             { "Lampshade, struck", one, onTape (lampshade()) }, { "String, plucked", one, onTape (pluckedString()) }, { "Bottle, blown", one, onTape (bottle()) },
+             { "Lampshade, backwards", "The struck lampshade turned over", backwards (lampshade()) }, { "Cloud, four oscillators", "D, A, C and F, each a pair slightly apart, faded up and down", onTape (cloud()) },
+             { "Swoop", "An oscillator swept up and down with a deepening wobble", onTape (swoop()) } };
+}
+
+Kit make (int piece, const BenchSettings& like)
+{
+    Kit k; k.piece = juce::jlimit (0, (int) pieces - 1, piece); k.shelf = makeTapes (like);
+    if (k.piece == loops) k.reels = { k.shelf[1], k.shelf[2], k.shelf[3] };
+    else if (k.piece == nightWind) k.reels = { k.shelf[4] };
+    else if (k.piece == multitrack)
+    {
+        constexpr double whole = 72; const auto add = [&] (const char* name, const Strip& s) { k.tracks.push_back ({ name, {}, s }); };
+        // Eight beats each of rhythm, then bass; the tune from beat 16 to 48; a thinner end.
+        add ("Thumps", splice (thump(), repeated (thumps, 8, { 0, 1, 2, 3, 4, 5, 6 }), whole, like));
+        add ("Ticks", splice (tick(), repeated (ticks, 8, { 1, 2, 3, 4, 5, 6, 7 }), whole, like));
+        add ("Bass", splice (pluckedString(), repeated (bassLine, 8, { 1, 2, 3, 4, 5, 6, 7 }), whole, like));
+        auto melody = repeated (tune, 16, { 1, 2 }); melody.push_back ({ 64, 0, 7 }); add ("Tune", splice (lampshade(), melody, whole, like));
+        add ("Bubbles", splice (pip(), repeated (bubbles, 12, { 2, 3, 4 }), whole, like));
+        add ("Answer", splice (bottle(), { { 32, 0, 3 }, { 35, 3, 1 }, { 36, -2, 4 }, { 40, 7, 3 }, { 43, 5, 1 }, { 44, 2, 4 }, { 48, 0, 4 }, { 52, -2, 4 }, { 56, 0, 6 } }, whole, like));
+        const auto c = onTape (cloud()); const auto place = [&] (const Strip& s, std::initializer_list<double> beats)
+        {
+            Strip all; for (double b : beats) { const auto gap = inches (b * beat) - all.length(); if (gap > 0) all = Strip::join (all, Strip::blank ((double) gap / density).piece (0, gap)); all = Strip::join (all, s); }
+            return all;
+        };
+        add ("Clouds", place (c, { 14, 30, 46, 60 }));
+        const auto back = backwards (lampshade()); const double run = back.lengthInches() / beat;
+        add ("Swoops", place (back, { 16 - run, 32 - run, 48 - run, 64 - run }));
+    }
+    return k;
+}
+
+void lay (Studio& s, const Kit& k)
+{
+    s.reset(); s.spacing = 12;
+    for (auto& t : k.shelf) s.putOnShelf (t.strip, t.name, t.notes);
+    for (size_t i = 0; i < k.reels.size(); ++i) s.lace (s.decks[i], k.reels[i].strip, k.reels[i].name);
+    for (size_t i = 0; i < k.tracks.size(); ++i) s.lace (s.eight.track[i], k.tracks[i].strip, k.tracks[i].name);
+    auto& c = s.desk; auto& b = s.bench; auto& t = s.treat; juce::String why;
+    const auto down = [] (float db) { return ConsoleControls::unity + db / 60; };
+    if (k.piece == loops) { s.decks[0].level = 0.6f; s.decks[1].level = 0.5f; s.decks[2].level = 0.3f; }
+    else if (k.piece == multitrack)
+    {
+        s.normalPlugging();
+        const float fader[] = { 0, -9, -3, -4, -14, -10, -9, -11 }, echo[] = { 0, 1, 0, 3, 4, 4, 3, 4 };
+        for (size_t i = 0; i < 8; ++i) { c.fader[i] = down (fader[i]); c.echo[i] = echo[i]; c.chain[i] = i == 4 ? 1.0f : 0.0f; }
+        c.drumTime = 0.25f; c.main = down (-4);
+    }
+    else if (k.piece == tapeEcho)
+    {
+        s.setLaced (true, why); s.decks[0].source = (int) Source::keying;
+        s.decks[0].echo = 0.2f; s.decks[1].echo = 0.3f; s.decks[2].echo = 0.35f;
+        for (auto& d : b.decay) d = 1; b.keyLevel = 0.7f;
+    }
+    else if (k.piece == platedKeys)
+    {
+        s.normalPlugging(); s.tune (Studio::pythagorean); for (auto& a : b.attack) a = 2; for (auto& d : b.decay) d = 8;
+        c.echo[13] = 4; c.plateTime = 4; b.keyLevel = 0.45f;
+    }
+    else if (k.piece == nightWind)
+    {
+        s.normalPlugging(); c.main = 0;
+        t.cord[intoBands] = (float) (int) Source::noise; t.narrow = 1; const float band[] = { 0, 0.3f, 0.9f, 0.5f, 0.7f, 0.2f, 0.1f, 0 }; for (size_t i = 0; i < 8; ++i) t.band[i] = band[i];
+        b.noiseLevel = 1; c.source[16] = (float) (int) Source::bands; c.echo[16] = 5;
+        b.wobDial = (float) (std::log (146.8 / 20) / std::log (1000.0)); b.wobRate = 1; b.wobDepth = 1; b.wobLevel = 0.3f; c.fader[15] = down (-19); c.echo[15] = 5; c.chain[15] = 1;
+        s.decks[0].semitones = -12; c.fader[8] = down (-6); c.echo[8] = 4; c.drumTime = 0.4f;
+        s.settle(); b.noiseOn = 1; b.wobOn = 1;            // only when the faders are down
+    }
+    else
+    {
+        s.normalPlugging(); c.main = 0;
+        const int semis[] = { -24, -17, -12, -9, -5, -2, 0, 3, 7, 10, 12, 15 }; for (size_t i = 0; i < 12; ++i) { b.oscillator[i].tune (d4 * std::pow (2.0, semis[i] / 12.0)); b.oscillator[i].level = i < 6 ? 0.7f : 0.45f; }
+        c.source[14] = (float) (int) Source::palace; c.echo[14] = 4; c.fader[14] = down (-3);
+        s.settle(); for (int i = 0; i < 16; ++i) t.cord[(size_t) (intoPalace + i)] = (float) ((int) Source::oscillator1 + (i < 12 ? i : 22 - i));
+    }
+    s.settle(); s.changedSinceSave = false;
+}
+}

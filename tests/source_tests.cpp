@@ -100,6 +100,14 @@ static void keying()
     const auto held = envelope (1, -1); near (held.back() / held[2000], 1, 0.02, "infinity holds the note after the key is up");
     const auto sharp = envelope (-1, 0.2); check (sharp[21] > 0.9f * sharp[2000], "the first unit simply switches on", sharp[21] / sharp[2000], 1);
 
+    // The octave above on a circuit that is still ringing.
+    {
+        Sources s; s.prepare (sr); auto set = quiet(); set.oscillator[0].hz = 200; for (auto& c : set.circuit) c = { 0, 5, 0 };
+        Sound o; s.press (0, 0, 60); run (s, set, o, 24000); s.release (60); run (s, set, o, 4801); s.press (0, 1, 72); run (s, set, o, 24000);
+        double worst = 0; for (size_t i = 28000; i < 32000; ++i) worst = std::max (worst, std::abs ((double) o.keyed[i + 1] - 2 * o.keyed[i] + o.keyed[i - 1]));
+        check (worst < 0.01, "changing octave on one circuit does not click", worst);
+    }
+
     // Any key any pitch, chords, octaves, and any oscillator to any circuit.
     Sources s; s.prepare (sr); auto set = quiet(); const double tune[] = { 100, 173.21, 311.7, 505.05 };
     for (size_t i = 0; i < 4; ++i) { set.oscillator[i].hz = tune[i]; set.circuit[i].feed = (int) i; set.circuit[i].decay = 0.3; }

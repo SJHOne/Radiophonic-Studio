@@ -160,7 +160,7 @@ public:
         sr = sampleRate;
         SmoothStep::get();                                                     // built here, not on the audio thread
         for (auto& o : osc) o.wave.prepare (sr);
-        for (auto& c : key) c.wave.prepare (sr);
+        for (auto& c : key) { c.wave.prepare (sr); c.before.prepare (sr); }
         ricochet.prepare (sr);
         edge = edgeSet = 13000;
         begin (0);
@@ -171,7 +171,7 @@ public:
     {
         start = seconds; clock = 0; snap = true; edgeSet = 0;
         for (size_t i = 0; i < osc.size(); ++i) { osc[i].phase = ((uint64_t) i * 0x9E3779B97F4A7C15ull) >> 8; osc[i].wave.clear(); osc[i].on = false; }
-        for (auto& c : key) { c.keyer.silence(); c.wave.clear(); c.on = false; c.note = -1; }
+        for (auto& c : key) { c.keyer.silence(); c.wave.clear(); c.on = false; c.note = -1; c.over = 1; }
         hiss.seed = 0x1958u + (uint32_t) (int64_t) std::llround (seconds * 1000) * 2654435761u; if (hiss.seed == 0) hiss.seed = 1;
         powder.seed = hiss.seed ^ 0x5bd1e995u; if (powder.seed == 0) powder.seed = 1;
         carrier = wobble = scan = 0;
@@ -182,6 +182,8 @@ public:
     {
         auto& c = key[(size_t) circuit];
         if (! c.on) { c.wave.clear(); c.on = true; }
+        // The same circuit still ringing in another octave: a quick change-over, as a sudden one would click.
+        else if (c.octave != octave && c.keyer.sounding()) { c.before = c.wave; c.octaveBefore = c.octave; c.over = 0; c.wave.clear(); }
         c.octave = octave; c.note = note; c.keyer.press();
     }
     void release (int note) { for (auto& c : key) if (c.note == note) c.keyer.release(); }
@@ -216,7 +218,9 @@ public:
                 if (! k.on) continue;
                 const auto feed = (size_t) s.circuit[c].feed;
                 const auto& o = osc[feed];
-                keyed += k.keyer.process (o.level * tone (o, k.wave, k.octave, s.oscillator[feed]));
+                float x = tone (o, k.wave, k.octave, s.oscillator[feed]);
+                if (k.over < 1) { x = k.over * x + (1 - k.over) * tone (o, k.before, k.octaveBefore, s.oscillator[feed]); k.over += (float) (1 / (0.005 * sr)); }
+                keyed += k.keyer.process (o.level * x);
             }
             out.steady[i] = 0.5f * steady; out.keyed[i] = 0.5f * keyLevel * keyed;
 
@@ -242,7 +246,7 @@ public:
 private:
     static constexpr int tick = 32;
     struct Osc { uint64_t phase = 0, step = 0; double pitch = 0; float level = 0, gate = 0, wanted = 0; bool on = false, tapped = false; Wave wave; };
-    struct Key { Keyer keyer; Wave wave; int octave = 0, note = -1; bool on = false, hurry = false; };
+    struct Key { Keyer keyer; Wave wave, before; int octave = 0, octaveBefore = 0, note = -1; float over = 1; bool on = false, hurry = false; };
 
     static float towards (float want, float most) { return std::clamp (want, -most, most); }      // move by at most this much
 

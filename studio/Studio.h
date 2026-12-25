@@ -341,6 +341,8 @@ public:
 
     void load (int deck, const tape::Strip&, const juce::String& name, const juce::String& what);
     void change (int deck, const tape::Strip&, const juce::String& what);
+    /** Puts a tape on a machine or track that was reset, as if it had always been there: nothing to undo. */
+    void lace (Deck&, const tape::Strip&, const juce::String& name);
     bool undo (int deck), redo (int deck);
 
     int putOnShelf (const tape::Strip&, const juce::String& name, const juce::String& notes);
@@ -369,6 +371,8 @@ public:
     bool save (const juce::File& folder, juce::String& error);
     bool open (const juce::File& folder, juce::String& error);
     void reset();
+    /** After setting many controls at once: go straight to them, instead of gliding there from the old ones. */
+    void settle() { atOnce = true; }
 
     /** The session as XML. The function writes one tape and describes it in the element. */
     using WriteTape = std::function<bool (juce::XmlElement&, const juce::String& role, const tape::Strip&, juce::String& error)>;
@@ -441,6 +445,7 @@ private:
     float mainGain = 0, deskHearing = 0, dimNow = 1; double tonePhase = 0; bool deskSnap = true;
     std::vector<float> consoleBefore;
     std::atomic<int> starting { 0 };
+    std::atomic<bool> atOnce { false };
     enum MasterState { idle, wanted, running, stopping, stopped, taken };
     std::atomic<int> masterState { idle };
     std::unique_ptr<tape::Bench> masterBench = std::make_unique<tape::Bench>(); bool masterUnwanted = false;

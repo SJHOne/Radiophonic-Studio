@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><title>Radiophonic Studio Manual</title>
+<style>
+@page { size: A4; margin: 17mm 17mm 18mm; @bottom-center { content: counter(page); font: 9pt "Segoe UI"; color: #6b6f68; } }
+@page cover { margin: 0; @bottom-center { content: none; } }
+* { box-sizing: border-box; } html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font: 10pt/1.44 "Segoe UI", sans-serif; color: #23261f; margin: 0; }
+.cover { page: cover; height: 296mm; background: #2b302b; color: #efe8d6; text-align: center; padding-top: 48mm; break-after: page; }
+.cover img { width: 92mm; } .cover h1 { font: 700 35pt Georgia, serif; margin: 16mm 0 2mm; color: #efe8d6; border: 0; break-before: auto; } .cover p { font-size: 13pt; margin: 2mm; color: #c9c5b3; }
+h1 { font: 700 22pt Georgia, serif; color: #35551d; break-before: page; margin: 0 0 4mm; padding-bottom: 2mm; border-bottom: 1.2mm solid #d9992b; }
+h2 { font: 700 14pt Georgia, serif; color: #35551d; margin: 7mm 0 2mm; break-after: avoid; } h3 { font-size: 10.8pt; margin: 4.5mm 0 1mm; break-after: avoid; }
+p { margin: 0 0 2.4mm; orphans: 3; widows: 3; } li { margin-bottom: 1.1mm; } ul, ol { margin: 0 0 3mm; padding-left: 6mm; } li { break-inside: avoid; }
+b.k { background: #ebe4cf; border: .25mm solid #b5ad94; border-radius: 1mm; padding: 0 1.3mm; font-weight: 600; font-size: 9.3pt; white-space: nowrap; }
+figure { margin: 3mm 0 3mm; break-inside: avoid; } .pic { position: relative; line-height: 0; } .pic img { width: 100%; border-radius: 1.2mm; }
+.pic i { position: absolute; transform: translate(-50%,-50%); width: 4.7mm; height: 4.7mm; border-radius: 50%; background: #c8322b; border: .35mm solid #fff; color: #fff; font: 700 7.6pt/4mm "Segoe UI"; text-align: center; }
+figcaption { font-size: 9pt; color: #5d6158; margin-top: 1.5mm; line-height: 1.35; }
+.keys { display: flex; gap: 8mm; } .keys ol { flex: 1; font-size: 9.4pt; line-height: 1.38; list-style: none; padding: 0; margin: 0 0 2mm; } .keys li { padding-left: 7mm; position: relative; }
+.keys li::before { content: attr(data-n); position: absolute; left: 0; top: .3mm; width: 4.8mm; height: 4.8mm; border-radius: 50%; background: #c8322b; color: #fff; font: 700 8pt/4.8mm "Segoe UI"; text-align: center; }
+table { border-collapse: collapse; width: 100%; margin: 1mm 0 4mm; font-size: 9.6pt; } td, th { text-align: left; vertical-align: top; padding: 1.3mm 2.5mm; border-bottom: .2mm solid #d3cfbf; } th { background: #35551d; color: #fff; } tr { break-inside: avoid; }
+.note { background: #f3eedd; border-left: 1.2mm solid #d9992b; padding: 2.2mm 4mm; margin: 3mm 0 4mm; break-inside: avoid; } .note p:last-child { margin: 0; }
+h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: nowrap; } td.w { white-space: normal; }
+.toc { list-style: none; padding: 0; } .toc li { display: flex; margin: 0 0 1.6mm; } .toc a { color: inherit; text-decoration: none; } .toc .dots { flex: 1; border-bottom: .3mm dotted #999; margin: 0 2mm 1.4mm; } .toc .sub { padding-left: 7mm; font-size: 9.6pt; margin-bottom: .7mm; }
+</style></head><body>
+
+<section class="cover"><img src="../art/icon.png" alt=""><h1>Radiophonic Studio</h1><p>Manual</p><p style="margin-top:12mm;font-size:10.5pt">Tape, scissors, oscillators and echo,<br>after the BBC Radiophonic Workshop’s rooms of 1963 to 1968</p></section>
+
+<h1 class="plain">Contents</h1>
+<contents></contents>
+
+<h1>Start here</h1>
+<p>Radiophonic Studio is a tape studio of the 1960s in software. It has no patterns or piano roll. You record a sound on tape, change its speed, cut it with a blade, join the pieces, make loops, and build up layers from one machine to another.</p>
+<p>It comes as an app that runs by itself, and as two VST3 plugins for Cubase. This manual describes the app first. <a href="#cubase">Using it in Cubase</a> says what is different there.</p>
+
+<h2>Hear something first</h2>
+<ol>
+<li>Press <b class="k">Audio</b> and check that your audio interface is chosen. ASIO drivers respond fastest. The line at the bottom of the window shows what is in use.</li>
+<li>Press <b class="k">New</b> and choose <b>Three loops</b>. After a second or two, the machines are laced up.</li>
+<li>Press <b class="k">PLAY</b> on machines 1, 2 and 3, one after another.</li>
+<li>Turn <b>Varispeed</b> on machine 2 while it plays. Then press <b class="k">REV</b>, and <b class="k">PLAY</b> again.</li>
+<li>Double-click another loop on the tape shelf. It goes on the machine with the amber border.</li>
+</ol>
+
+<h2>The starter pieces</h2>
+<p><b class="k">New</b> offers six. Each takes the place of the project you have open, after offering to save it. The line at the bottom of the window says what to do.</p>
+<table><tr><th>Piece</th><th>What to do</th><th>What it shows</th></tr>
+<tr><td>Three loops</td><td>Press PLAY on each machine</td><td>Loops of 8, 16 and 12 beats that drift round one another</td></tr>
+<tr><td>Eight-track piece</td><td>Press PLAY, then move faders on the CONSOLE page</td><td>36 seconds in eight parts, with plate and drum echo</td></tr>
+<tr><td>Echo on one tape</td><td>Press REC on machine 1, then click some keys</td><td>One tape running through three machines</td></tr>
+<tr><td>Keys through the plate</td><td>Click the keys, or play a MIDI keyboard</td><td>Twelve oscillators, slow attack, long decay, pure fifths</td></tr>
+<tr><td>Night wind</td><td>Listen: it fades up by itself</td><td>White noise in moving bands. START 1 adds a lower wind</td></tr>
+<tr><td>Chord round the Crystal Palace</td><td>Listen: it fades up by itself</td><td>Oscillators scanned by a rotating pickup. There is no tape in this one</td></tr></table>
+<p>Each also puts eleven tapes on the shelf: five loops, and single sounds to cut and dub. To add only those to your own project, press <b class="k">More</b> beside the shelf and choose <b>Add the starter tapes</b>.</p>
+
+<h2>Things that work everywhere</h2>
+<ul>
+<li><b>Knobs:</b> drag up or down. Double-click for the standard setting.</li>
+<li><b>MIDI knobs:</b> right-click any knob or fader, choose <b>Tie to a MIDI knob</b>, and turn the knob on your controller.</li>
+<li><b>Pages:</b> five buttons at the top right, or the Tab key. Tapes keep running when you change page.</li>
+<li><b>Help:</b> rest the pointer on a control to see what it does. <b class="k">Help</b> or F1 opens this manual.</li>
+</ul>
+
+<h1>The tape page</h1>
+<p>Three tape machines stand above an editing block. Finished pieces of tape hang on the shelf at the right.</p>
+<fig src="tape" marks="365,22 952,22 905,40 1016,68 105,187 185,340 22,364 22,409 350,409 185,470 1290,300 1187,538 1187,598 480,640 14,775 14,805">The TAPE page: machines 2 and 3 are playing loops, and one note is marked on machine 1.</fig>
+<ol class="key">
+<li><b>Project:</b> new, open, save, import sound files, audio and MIDI settings, help. You can also drop sound files on the window.</li>
+<li><b>REC MASTER</b> records everything you hear to a WAV file. The menu beside it chooses what the MIDI keyboard plays.</li>
+<li><b>Tape sound</b> for all machines, and the loudness of your loudspeakers (<b>Monitor</b>).</li>
+<li><b>The five pages.</b> The small meter shows the level going out.</li>
+<li><b>Reels.</b> Drag one to rock the tape past the replay head by hand.</li>
+<li><b>Heads:</b> erase, record and replay. They light when in use.</li>
+<li><b>Transport:</b> to the start, wind back, play backwards, stop, play, wind on, record.</li>
+<li><b>Kind of machine</b> and its speed in inches a second.</li>
+<li><b>Source:</b> what this machine records.</li>
+<li><b>Varispeed</b> in semitones, <b>Record</b> level, <b>Replay</b> level, and <b>Echo</b>.</li>
+<li><b>Tape shelf.</b> Double-click a tape to put it on the chosen machine.</li>
+<li><b>Shelf buttons:</b> lace up, splice in at A, or splice on at the end. <b>More</b> renames, exports as WAV and removes.</li>
+<li><b>Plugins:</b> three slots for VST3 instruments and effects.</li>
+<li><b>Editing block:</b> the tape on the chosen machine, with marks A and B. The mouse wheel zooms.</li>
+<li><b>Marking.</b> The number is the tempo. With a note length, it sets how far <b>B = A + note</b> goes.</li>
+<li><b>Cutting and joining.</b> The menu sets the angle of the blade.</li>
+</ol>
+
+<h2>Recording</h2>
+<ol>
+<li>Click a machine to choose it. Its border turns amber.</li>
+<li>Choose what to record in its source menu: an input, another machine, a plugin, a sound source, a treatment or the console.</li>
+<li>Press <b class="k">REC</b>. The tape starts. Set <b>Record</b> so that the <b>in</b> meter moves well but seldom reaches the end.</li>
+<li>Press <b class="k">STOP</b>, then <b class="k">|&lt;</b> and <b class="k">PLAY</b>.</li>
+</ol>
+<ul>
+<li>A machine is silent while it records an input, so that a loudspeaker near a microphone does not howl. With headphones on, tick <b>Hear rec</b>.</li>
+<li>Untick <b>Erase</b> to record on top of what is already there.</li>
+<li>A blank reel lasts five minutes at 15 inches a second.</li>
+</ul>
+
+<h2>Marking and cutting</h2>
+<p>Tape is measured in inches. At 15 inches a second, one inch lasts a fifteenth of a second, and a beat at 120 a minute is 7.5 inches. The line under the tape shows the marks in inches and seconds.</p>
+<ol>
+<li>Drag the tape until the sound you want is just past the replay head, <b>P</b>. Press <b class="k">Mark A</b>.</li>
+<li>Press <b class="k">A to silence</b>. It moves A back to the quiet just before the sound, for a clean cut.</li>
+<li>Move past the end of the sound and press <b class="k">Mark B</b>. Or press <b class="k">B = A + note</b> for an exact note length. The flags can be dragged too.</li>
+</ol>
+<table><tr><th>Button</th><th>What it does with A to B</th></tr>
+<tr><td>Cut out</td><td>Takes it out, puts it on the shelf and joins the ends</td></tr><tr><td>Copy</td><td>Puts a copy on the shelf and leaves the tape alone</td></tr><tr><td>Keep only</td><td>Throws away everything else</td></tr><tr><td>Make loop</td><td>Joins its ends and laces it up as a loop</td></tr><tr><td>Dub at speed</td><td>Records it to a new tape on the shelf at the present Varispeed. The new tape has that pitch at normal speed</td></tr></table>
+<p><b class="k">Turn over</b> turns the whole tape round, so that it plays backwards. <b class="k">Leader</b> inserts silence at A, as long as the note chosen. Every change can be undone.</p>
+<div class="note"><p><b>The blade.</b> A 45 degree cut spreads the join over a quarter of an inch, which is smooth. A 90 degree cut is almost instant: use it for a hard attack, but it may click.</p></div>
+
+<h2>Kinds of tape machine</h2>
+<table><tr><th>Machine</th><th>Speed</th><th>Character here</th></tr>
+<tr><td>Philips</td><td>7.5&nbsp;or&nbsp;15</td><td>The standard. Quick to start</td></tr>
+<tr><td>Motosacoche</td><td>15</td><td>Takes fifteen seconds to reach its speed, so everything meanwhile swoops. Varispeed glides as slowly</td></tr>
+<tr><td>Reflectograph</td><td>3 to 8</td><td>Any speed between, set with Varispeed</td></tr>
+<tr><td>Ferrograph</td><td>7.5&nbsp;or&nbsp;15</td><td>Smaller, with more hiss and wobble</td></tr>
+<tr><td>BTR/2</td><td>7.5&nbsp;or&nbsp;15</td><td>Large, quiet and steady, slower to start</td></tr></table>
+
+<h2>Tape sound</h2>
+<ul>
+<li><b>Hiss</b> is laid on the tape as you record, so it builds up with each copy. Fully down is off.</li>
+<li><b>Saturation</b> squashes loud sounds. 100% is the standard tape, and 0% is none.</li>
+<li><b>Wow</b> is slow drift in speed, and <b>Flutter</b> is a fast shake.</li>
+<li>Untick <b>Tape sound</b> to turn all of these off, and the tape’s dullness with them.</li>
+<li><b>Spacing</b> is the distance between machines when one tape runs through all three.</li>
+</ul>
+
+<h2>Plugins on the bench</h2>
+<ol>
+<li>Press <b>Load a plugin</b> in one of the three slots and choose a VST3. The first time, it is tested in a separate process, so a faulty one cannot take the studio down.</li>
+<li>Press <b class="k">Open</b> to see its own window. If the keyboard was off, it now plays this instrument.</li>
+<li>To record it, choose it as a machine’s source and press <b class="k">REC</b>.</li>
+</ol>
+<p>For an effect, choose what goes into it in the menu beside <b class="k">Open</b>. Then record the effect on a different machine. Plugins are heard and recorded in mono, and are saved with the project.</p>
+
+<h1>The sounds page</h1>
+<p>Twelve oscillators, a keying unit to play them, and three special sources.</p>
+<fig src="sounds" marks="84,95 226,141 84,187 226,163 690,225 713,410 1040,526 270,571 530,630 190,745 280,808 1048,808">The SOUNDS page: oscillator 3 is a square wave, and oscillator 5 sounds all the time.</fig>
+<ol class="key">
+<li><b>Pitch.</b> Turn the dial, or click this reading and type <b>440</b> or <b>C#4+20</b>. Hold Ctrl for fine tuning. The dial runs backwards, as on the original.</li>
+<li><b>Range</b> of the dial. Above it, the shape: sine or square.</li>
+<li><b>Label.</b> Double-click to write on it.</li>
+<li><b>KEYED</b> is heard only through the keying unit. <b>STEADY</b> sounds all the time.</li>
+<li><b>Wobbulator:</b> one oscillator that covers 20 to 20,000 cycles in one turn, with its own wobble. <b>Scan</b> sweeps it.</li>
+<li><b>White noise.</b></li>
+<li><b>Gunfire.</b> Hold FIRE with <b>Rapid</b> turned up for a machine gun. A low <b>Distance</b> sounds far off.</li>
+<li><b>Which keying unit,</b> and its tuning: piano, Pythagorean or just.</li>
+<li><b>One circuit for each key.</b> The lever is attack, the knob is decay, and the menu is the oscillator it plays.</li>
+<li><b>Keys.</b> Click them, slide along them, or play a MIDI keyboard.</li>
+<li><b>The tape machines,</b> to record from here.</li>
+<li><b>Edge</b> softens square waves, <b>Drift</b> lets the pitch wander, and <b>Monitor</b> sets how loudly you hear the sources.</li>
+</ol>
+<ul>
+<li>Decay runs from 0.2 to 5 seconds, then <b>hold</b>. <b class="k">Let go</b> ends held notes. <b class="k">All like 1</b> copies the first circuit’s settings to the rest.</li>
+<li><b>Every octave</b> lets keys in other octaves play the same oscillators. The real unit had one octave.</li>
+<li>The first keying unit had decay only, with a click at the start of each note. As built, the second had only eight circuits, on the white keys. Both are in the menu.</li>
+</ul>
+
+<h1>The treatments page</h1>
+<p>The upper half is the jackfield, where everything can be connected to everything else. The lower half holds the treatments.</p>
+<fig src="treat" marks="20,94 202,94 946,94 14,137 14,196 1042,196 14,255 14,350 1042,350 14,409 1042,409 186,508 14,620 236,735 945,808">The TREAT page: input 1 goes through ring modulator 1 and the limiter to machine 1.</fig>
+<ol class="key">
+<li><b>SET-UPS:</b> ready-made patches.</li>
+<li><b>CORDS BACK</b> undoes the last change of cords.</li>
+<li><b>MICS MUTED.</b> Treated inputs stay silent until you press this, because a microphone may howl.</li>
+<li><b>Sounds out:</b> inputs, machines, plugins and sound sources.</li>
+<li><b>Treatments out.</b></li>
+<li><b>Console out:</b> groups, echoes and the main output.</li>
+<li><b>Oscillators,</b> one by one, and the eight tracks.</li>
+<li><b>Into the treatments.</b></li>
+<li><b>Back into the console’s groups,</b> and into the tape machines.</li>
+<li><b>Into the Crystal Palace,</b> sixteen inputs.</li>
+<li><b>Into the eight-track.</b></li>
+<li><b>Filters, response control and ring modulators.</b></li>
+<li><b>Octave filter,</b> shaper, limiter and mixer.</li>
+<li><b>Crystal Palace,</b> with its rotor.</li>
+<li><b>Monitor,</b> and <b>Untreated</b>, which brings back the original beside the treated sound.</li>
+</ol>
+<h2>Plugging</h2>
+<ul>
+<li>The three upper rows are outputs, and the two lower rows are inputs. Drag from one jack to another, or click one and then the other.</li>
+<li>Click a plugged input to take its cord out. Right-click a jack for a list. Point at a jack to pick out its cords.</li>
+<li>An output can feed any number of inputs. An input takes one cord, so use the <b>Mixer</b> to join sounds.</li>
+<li>Cords may go round in a circle. Above full level such a loop howls, but it cannot grow without limit.</li>
+<li>To record a treatment, plug it into <b>Rec 1</b>, <b>2</b> or <b>3</b> and press <b class="k">REC</b> at the foot of the page.</li>
+</ul>
+<h2>The units</h2>
+<table><tr><th>Unit</th><th>What it does</th></tr>
+<tr><td>Filter 1 and 2</td><td>Remove everything below, or above, one of nine frequencies</td></tr>
+<tr><td>Response</td><td>Lifts or cuts a region around one frequency</td></tr>
+<tr><td>Ring mod 1 and 2</td><td>Multiply a sound by an oscillator, or by whatever is plugged into <b>Carrier</b>. 30 cycles makes a Dalek; higher settings make bells and clangs. <b>Diodes</b> adds the grit of a real one</td></tr>
+<tr><td>Octave filter</td><td>Eight bands, each with its own level. The switch makes them narrower: a third of an octave</td></tr>
+<tr><td>Shaper</td><td>Turns any sound towards a square wave</td></tr>
+<tr><td>Limiter</td><td>Holds loud sounds down, so that quiet ones come up</td></tr>
+<tr><td>Mixer</td><td>Joins four sounds into one</td></tr>
+<tr><td>Crystal Palace</td><td>A pickup rotates past sixteen inputs and hears each in turn. <b>Vane</b> is its width, <b>Gap</b> the silence between inputs, and <b>Inertia</b> how slowly it changes speed. An empty input carries on the sound before it. <b>Locked to</b> times a turn in beats</td></tr></table>
+
+<h1>The console page</h1>
+<p>Nothing is plugged into the console at first, and everything is heard directly. Once a sound is plugged in, you hear it only through the console.</p>
+<fig src="console" wide="90" marks="100,156 418,150 880,150 22,247 22,300 536,253 760,265 108,334 327,367 327,402 327,436 327,464 542,680 862,680 963,680 1026,680">The CONSOLE page, mixing the eight-track starter piece.</fig>
+<ol class="key">
+<li><b>Echo 1 and 2:</b> which device each one uses. They cannot share one.</li>
+<li><b>Plate, drum and room.</b> The drum has seven unevenly spaced heads.</li>
+<li><b>VU meter.</b> Click it for the peak meter the Workshop used, and aim for peaks of 6 on that.</li>
+<li><b>Remote start</b> for each machine and the eight-track. <b>WITH ALL</b> puts it under the three buttons below.</li>
+<li><b>CUE</b> winds the machines to their mark A. <b>START ALL</b> starts them at the same instant.</li>
+<li><b>Master tape:</b> records the main output, for up to ten minutes. Stopped, it goes on the shelf.</li>
+<li><b>Tone</b> for lining up levels, <b>Dim</b> to quieten the loudspeaker, and microphones.</li>
+<li><b>PLUGGING:</b> normal plugging, unplug, or back to the one before.</li>
+<li><b>Name strip.</b> Press it to choose what comes in on this channel.</li>
+<li><b>Echo mixture:</b> from all direct (0) to all echo (9).</li>
+<li><b>Which echo</b> the channel uses.</li>
+<li><b>Which group</b> it goes to.</li>
+<li><b>Channel faders.</b> The white line means no change in level.</li>
+<li><b>Groups.</b> Groups 2 and 3 normally pass through Filters 1 and 2.</li>
+<li><b>Echo returns.</b></li>
+<li><b>Main fader.</b> Nothing plugged into the console is heard with this closed.</li>
+</ol>
+<ul>
+<li>Start with <b>PLUGGING</b>, <b>Normal plugging</b>. The eight-track comes up on channels 1 to 8, the machines on 9 to 11, inputs on 12 and 13, and sound sources after them.</li>
+<li><b>START ALL</b> starts tape machines only. Oscillators, noise and treatments sound without it.</li>
+<li>Opening a microphone’s fader mutes the loudspeaker. With headphones on, press <b class="k">MICS MUTED</b> to hear yourself.</li>
+<li>To send a group through some other treatment, use its two jacks on the jackfield: <b>Group 2</b> out, and <b>Group 2</b> back in. If a group is silent, look there first.</li>
+</ul>
+
+<h1>The eight-track page</h1>
+<p>Eight tracks lie side by side on one tape. What you record while listening to one track stays in step with it, which is how to build up a long piece.</p>
+<fig src="eight" marks="284,139 456,198 958,99 180,263 180,302 215,268 283,268 360,268 505,214 720,460 1068,523">The 8-TRACK page: the starter piece, with four beats marked.</fig>
+<ol class="key">
+<li><b>Transport and marks</b> for all eight tracks. <b>FROM A</b> plays from the mark.</li>
+<li><b>Erase head on every track.</b> See below.</li>
+<li><b>Speed,</b> from 0 to 40 inches a second.</li>
+<li><b>Name.</b> Double-click to write on it.</li>
+<li><b>Source:</b> what this track records. It can be another track.</li>
+<li><b>REC</b> gets the track ready. It records while the tape plays.</li>
+<li><b>Record and Replay levels,</b> with meters.</li>
+<li><b>WIPE</b> clears the whole track.</li>
+<li><b>Marks A and B.</b> Drag the flags.</li>
+<li><b>The tape.</b> Drag it to move it past the heads. The mouse wheel zooms.</li>
+<li><b>Lay at A</b> puts a tape from the shelf on the chosen track.</li>
+</ol>
+<ul>
+<li>A track is silent while it records. Stopping the tape takes every track out of record.</li>
+<li>Press <b class="k">REC</b> on a track while the tape plays to drop in, and again to drop out.</li>
+<li>Only track 8 had an erase head. Recording again on tracks 1 to 7 leaves a ghost of the old sound, so <b class="k">WIPE</b> first, or tick <b>Erase head on every track</b>.</li>
+<li>What you play by hand is moved back by the delay your audio interface reports, so it lies where you played it.</li>
+<li>The tape holds ten minutes at 15 inches a second.</li>
+</ul>
+
+<h1>Workshop methods</h1>
+<p>Seven short exercises. Only the Dalek needs a microphone. If your shelf is empty, press <b class="k">More</b> and choose <b>Add the starter tapes</b>.</p>
+
+<h2>1. A tune from one sound</h2>
+<p>Before synthesizers, a melody could be made from one recorded note, copied at a different speed for each pitch and joined up with a blade.</p>
+<ol>
+<li>Double-click <b>Lampshade, struck</b> on the shelf, so that it goes on machine 1. Press <b class="k">PLAY</b> to hear it. It is a D.</li>
+<li>Mark A at the strike, and press <b class="k">A to silence</b>. Mark B near the end of the sound.</li>
+<li>Set <b>Varispeed</b> to 0 and press <b class="k">Dub at speed</b>. Set it to 3 semitones and dub again. Do the same at 5 and 7. You now have D, F, G and A on the shelf.</li>
+<li>Cut each note to length. Lace up a dub, press <b class="k">Mark A</b> at its start and <b class="k">A to silence</b>. Set the note length to Quarter, then press <b class="k">B = A + note</b> and <b class="k">Copy</b>.</li>
+<li>Click machine 2. Choose each quarter note on the shelf, in the order of your tune, and press <b class="k">Join to end</b>. Use a note as often as you like.</li>
+<li>Mark the whole tune from A to B, and press <b class="k">Make loop</b>.</li>
+</ol>
+<p>A dub at a higher speed is shorter as well as higher, as it was then. That is why the notes are cut to length afterwards.</p>
+
+<h2>2. The lampshade without its strike</h2>
+<p>Delia Derbyshire’s <i>Blue Veils and Golden Sands</i> used the ring of a green metal lampshade. Without the strike at its start, a bell-like sound seems to come from nowhere.</p>
+<ol>
+<li>Put <b>Lampshade, struck</b> on a machine. Move the tape a few inches past the strike, and mark A there. Mark B at the end.</li>
+<li>Choose the <b>45 deg cut</b> and press <b class="k">Copy</b>. Play the copy: the attack has gone.</li>
+<li>Lace up the original again and press <b class="k">Turn over</b>. It now swells up to the strike. Mark just before the strike, and keep only the swell.</li>
+<li>Join the copy on after the swell. The sound rises and dies away with no strike at all.</li>
+<li>Dub it at −12 and −17 semitones, and play all three together. On the console, choose <b>Normal plugging</b> and turn up the machines’ echo switches.</li>
+</ol>
+
+<h2>3. Loops that never line up</h2>
+<ol>
+<li>Lace up loops of different lengths on machines 1, 2 and 3.</li>
+<li>Press <b class="k">CUE</b> and <b class="k">START ALL</b> on the CONSOLE page, so that they begin together.</li>
+<li>Slow one by an octave with <b>Varispeed</b> at −12, or play one in reverse.</li>
+<li>Choose <b>Normal plugging</b>, press <b class="k">REC</b> under MASTER TAPE, and perform the mix with the faders.</li>
+</ol>
+
+<h2>4. Echo with one tape through three machines</h2>
+<ol>
+<li>Tick <b>One tape through all three</b>. The tape runs from machine 1 past the heads of machines 2 and 3.</li>
+<li>Choose machine 1’s source, such as the keying unit, and press <b class="k">REC</b>.</li>
+<li>Turn up <b>Echo</b> on one or more machines. Each sends what it replays back to machine 1.</li>
+<li>Change <b>Spacing</b> to move the machines apart. 12 inches at 15 inches a second is 0.8 of a second.</li>
+</ol>
+<div class="note"><p><b>Above 100%</b> the echo grows by itself until the tape saturates. The sound cannot run away without limit, but turn <b>Monitor</b> down first.</p></div>
+
+<h2>5. A Dalek</h2>
+<ol>
+<li>Put on headphones. On the TREAT page, press <b class="k">SET-UPS</b> and choose <b>Dalek voice</b>.</li>
+<li>Press <b class="k">MICS MUTED</b> so that it reads MICS HEARD, and speak into input 1 in a flat, halting voice.</li>
+<li>To record it, plug <b>Limiter</b> (treatments out) into <b>Rec 1</b>. Press <b class="k">REC</b> for machine 1.</li>
+</ol>
+
+<h2>6. Building up on the eight-track</h2>
+<ol>
+<li>Put a rhythm loop on machine 1. On the 8-TRACK page, press <b class="k">REC</b> on track 1, whose source is machine 1.</li>
+<li>On the CONSOLE page, switch off <b>WITH ALL</b> for machines 2 and 3. Press <b class="k">START ALL</b>, and <b class="k">STOP</b> when you have enough. Turn machine 1’s <b>Replay</b> down.</li>
+<li>Choose the source for track 8, such as the keying unit. Press its <b class="k">REC</b>, then <b class="k">|&lt;</b> and <b class="k">PLAY</b>. Play along with track 1.</li>
+<li>When it is right, copy it. Press <b class="k">REC</b> on track 2, whose source is track 8, then <b class="k">|&lt;</b> and <b class="k">PLAY</b>.</li>
+<li><b class="k">WIPE</b> track 8 and record the next part. Copy that to track 3, and so on.</li>
+<li>Use <b>Normal plugging</b> on the console, and mix to the master tape.</li>
+</ol>
+
+<h2>7. Round the Crystal Palace</h2>
+<ol>
+<li>On the TREAT page, press <b class="k">SET-UPS</b> and choose <b>Oscillators round the Crystal Palace</b>.</li>
+<li>Tune the oscillators to a chord on the SOUNDS page.</li>
+<li>Turn <b>Speed</b> up until the steps run together. Narrow the <b>Vane</b> and widen the <b>Gap</b> for a hard, stepping rhythm.</li>
+<li>Take some cords out. An empty input carries on the sound before it, so the rhythm becomes uneven.</li>
+<li>Set <b>Locked to</b> to 4 beats, and it keeps time with the tempo on the TAPE page.</li>
+</ol>
+
+<h1 id="cubase">Using it in Cubase</h1>
+<table><tr><th>Plugin</th><th>Where to load it</th><th>What it does</th></tr>
+<tr><td>Radiophonic Studio</td><td>As an insert effect on a track</td><td>Records and treats the track’s sound, and makes tape echo</td></tr>
+<tr><td>Radiophonic Studio Instrument</td><td>As an instrument track</td><td>Plays tapes and sound sources from MIDI, with a separate output for each machine. It has no audio input</td></tr></table>
+<p>All five pages work as in the app. The song saves the settings, and Cubase makes the final file, so there is no <b>REC MASTER</b>. Your audio interface belongs to Cubase, so <b>Audio</b> is replaced by <b>Tapes</b>. In place of plugin slots there is a panel for starting with the song.</p>
+<fig src="cubase" crop="1062,584,250,246" marks="1078,621 1105,640 1277,790" wide="46">The panel for starting with the song.</fig>
+<ol class="key">
+<li>This machine starts, stops and finds its place with the song.</li>
+<li>Lines up mark A with Cubase’s cursor.</li>
+<li><b>Direct</b> is the track’s own sound. Turn it down to hear only tape. Only the effect needs it.</li>
+</ol>
+<h2>In time with the song</h2>
+<ol><li>Tick <b>Machine 1 starts with the song</b>.</li><li>Put mark A on the sound.</li><li>Put Cubase’s cursor where the sound belongs and press <b class="k">A at cursor</b>. The tape then finds its place wherever you start.</li></ol>
+<h2>Recording a track on to tape</h2>
+<ol><li>In the insert effect, set the machine’s source to <b>Track</b>.</li><li>Press <b class="k">REC</b>, tick <b>starts with the song</b>, and play.</li><li>Press <b class="k">STOP</b> on the machine before you edit the tape.</li></ol>
+<h2>Good to know</h2>
+<ul>
+<li><b>Exports</b> use copies of the tapes, so they never change yours, and come out the same every time.</li>
+<li><b>Automation:</b> knobs and faders can be automated. Cords, switches and console plugging cannot.</li>
+<li><b>Tapes</b> are kept as files in <b>Documents\Radiophonic Studio\Cubase tapes</b>, and the song holds only their names. Back this folder up, or press <b class="k">Tapes</b> to keep them in the song’s own folder. The same button looks for missing tapes.</li>
+<li><b>Moving work:</b> <b class="k">Save</b> and <b class="k">Open</b> in the plugin use the same projects as the app.</li>
+</ul>
+
+<h1 class="on">Saving and safety</h1>
+<ul>
+<li>A project is a folder with one WAV file for each tape. Move or copy the whole folder. Undo history is not saved.</li>
+<li>While you have unsaved work, the app keeps a safety copy, renewed every minute. If the app or the computer stops unexpectedly, it offers the work back at the next start. Press <b class="k">Save</b> to keep it.</li>
+<li>In Cubase, Cubase’s own auto save covers the plugin.</li>
+<li><b>REC MASTER</b> writes its own WAV file, which is not part of the project.</li>
+</ul>
+<h1 class="on">Keyboard shortcuts</h1>
+<table><tr><th>Key</th><th>TAPE page</th><th>8-TRACK page</th></tr>
+<tr><td>Space</td><td>Play or stop</td><td>Play or stop</td></tr><tr><td>R</td><td>Record</td><td>Get the track ready to record</td></tr><tr><td>1 to 3, or 1 to 8</td><td>Choose a machine</td><td>Choose a track</td></tr><tr><td>A, B</td><td>Mark A, mark B</td><td>Mark A, mark B</td></tr><tr><td>Enter</td><td>Play from A</td><td>Play from A</td></tr>
+<tr><td>Q</td><td>Move A to silence</td><td></td></tr><tr><td>N</td><td>Set B one note after A</td><td></td></tr><tr><td>C, X</td><td>Copy to the shelf, cut out</td><td></td></tr><tr><td>L, D</td><td>Make a loop, dub at speed</td><td></td></tr><tr><td>J</td><td>Join to end</td><td></td></tr>
+<tr><td>Ctrl+Z, Ctrl+Y</td><td>Undo, redo</td><td>Undo, redo</td></tr><tr><td>Ctrl+S</td><td>Save</td><td>Save</td></tr><tr><td>Tab</td><td>Next page</td><td>Next page</td></tr><tr><td>F1</td><td>This manual</td><td>This manual</td></tr></table>
+<p>On the SOUNDS, TREAT and CONSOLE pages, only Space, R, 1 to 3, Tab, F1 and the Ctrl keys work. In Cubase, Space and Enter are left to Cubase, and Cubase may keep other keys for itself.</p>
+
+<h1>If something is wrong</h1>
+<table><tr><th>Problem</th><th>What to look at</th></tr>
+<tr><td class="w" width="27%">No sound at all</td><td>Look at the small meter at the top right. If it moves, press <b class="k">Audio</b> and check the interface, and check your loudspeakers. If it does not move, read on.</td></tr>
+<tr><td class="w" width="27%">START ALL gives no sound</td><td>It starts tape machines only. Is there anything on the tapes? Is the <b>Main</b> fader up? Is each machine’s <b>WITH ALL</b> lit?</td></tr>
+<tr><td class="w" width="27%">One machine is silent</td><td>Check its <b>Replay</b> knob, and its fader if the console is in use. A machine recording from an input or plugin is silent unless <b>Hear rec</b> is ticked.</td></tr>
+<tr><td class="w" width="27%">A sound vanished when I plugged it in</td><td>A sound plugged into a treatment or the console is no longer heard directly. Turn up <b>Untreated</b>, or raise its fader.</td></tr>
+<tr><td class="w" width="27%">A microphone is silent</td><td>Press <b class="k">MICS MUTED</b>, with headphones on. Check that the interface’s input is ticked under <b class="k">Audio</b>.</td></tr>
+<tr><td class="w" width="27%">Group 2 or 3 is silent or dull</td><td>In normal plugging they go through Filters 1 and 2. Set the filters to <b>out</b>, or change the cords into <b>Group 2</b> and <b>Group 3</b>.</td></tr>
+<tr><td class="w" width="27%">Crackles or gaps</td><td>Choose a larger buffer under <b class="k">Audio</b>, or in Cubase’s audio settings.</td></tr>
+<tr><td class="w" width="27%">A note will not stop</td><td>Its decay is set to hold. Press <b class="k">Let go</b> on the SOUNDS page.</td></tr>
+<tr><td class="w" width="27%">Cubase does not list the plugins</td><td>Rescan in <b>Studio</b>, <b>VST Plug-in Manager</b>.</td></tr>
+<tr><td class="w" width="27%">Cubase says a tape is missing</td><td>Press <b class="k">Tapes</b> in the plugin and point it at the folder that holds them.</td></tr></table>
+
+<h1 class="on">What is real and what is a guess</h1>
+<p>The studio follows written accounts of the Workshop’s equipment, chiefly BBC Engineering Monograph 51 and Ray White’s history. Where they give figures, those are used. Where they do not, the values were set by judgement and may differ from the real machines.</p>
+<table><tr><th>From written sources</th><th>Our own guesses</th></tr>
+<tr><td class="w" width="50%">Keying unit attack times of 0.01, 0.03 and 0.07 of a second, and decay of 0.2 to 5</td><td>The spacing of the decay steps, and how far oscillators drift</td></tr>
+<tr><td class="w" width="50%">The kinds of tape machine, and the Motosacoche’s fifteen-second start</td><td>Hiss, wow, flutter and saturation of each machine, and the Ferrograph’s and BTR/2’s speeds</td></tr>
+<tr><td class="w" width="50%">Eight tracks with an erase head on track 8 only, and speeds of 0 to 40 inches a second</td><td>How much of an old recording is left without erasing</td></tr>
+<tr><td class="w" width="50%">Filters with nine positions each way</td><td>Which frequencies those are, and how steeply they cut</td></tr>
+<tr><td class="w" width="50%">A drum with seven unevenly spaced heads, and a plate of one to five seconds</td><td>The head positions, and the tone of the plate, drum and room</td></tr>
+<tr><td class="w" width="50%">Gunfire made from shaped noise through a low-pass filter</td><td>The timing of the ricochets</td></tr></table>
+<p>Some things are easier here than they were: Varispeed on every machine, undo, a waveform on the tape, and keys in every octave.</p>
+<p>The starter sounds are calculated, not recordings, and the starter tunes are original. The artwork was modelled for this program. This is an independent project, not made or endorsed by the BBC.</p>
+</body></html>

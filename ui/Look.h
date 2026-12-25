@@ -25,6 +25,7 @@ public:
         setColour (juce::TextEditor::backgroundColourId, cream);
         setColour (juce::TextEditor::textColourId, ink);
         setColour (juce::ListBox::backgroundColourId, cream);
+        setColour (juce::ScrollBar::thumbColourId, juce::Colour (0xff868a86));
     }
 
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider& s) override

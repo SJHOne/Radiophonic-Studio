@@ -1,6 +1,7 @@
 #include "MainView.h"
 
-/** Usage: ui_snapshot folder. Draws the bench in a few states. */
+/** Usage: ui_snapshot folder. Draws the bench in a few states.
+    Usage: ui_snapshot --manual folder. Draws the pictures for the manual, at twice the size. */
 class Snapshot : public juce::JUCEApplication
 {
 public:
@@ -8,6 +9,7 @@ public:
     const juce::String getApplicationVersion() override { return "1"; }
     void initialise (const juce::String& args) override
     {
+        if (args.startsWith ("--manual ")) { manual (juce::File (args.fromFirstOccurrenceOf (" ", false, false).unquoted())); quit(); return; }
         const juce::File dir (args.unquoted());
         Studio s; MidiMap m (s); Rack rack (s); rack.prepare (48000, 480);
         {
@@ -63,6 +65,14 @@ public:
             const auto f = dir.getChildFile (size ? "8 sources small.png" : "7 sources.png"); f.deleteFile(); juce::FileOutputStream out (f);
             juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
         }
+        for (int piece = 0; piece < starters::pieces; ++piece)     // the starter pieces, as laid out
+        {
+            Studio p; MidiMap k (p); Rack q (p); q.prepare (48000, 480); MainView v (p, k, &q); v.setSize (1320, 860);
+            const auto& a = starters::about (piece); starters::lay (p, starters::make (piece, p.soundSettings())); v.showPage (a.page); v.say (a.help);
+            std::vector<float> l (480), r (480); float* op[] = { l.data(), r.data() }; for (int i = 0; i < 50; ++i) { q.process (nullptr, 0, op, 2, 480); if (i % 3 == 0) v.refreshNow(); }
+            const auto f = dir.getChildFile ("starter " + juce::String (piece + 1) + ".png"); f.deleteFile(); juce::FileOutputStream out (f);
+            juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
+        }
         for (int peaks = 0; peaks < 2; ++peaks)                // the console's meter close to, with line-up tone
         {
             Studio p; MidiMap k (p); Rack q (p); q.prepare (48000, 480); DeskMeter v (p); v.setSize (166, 118); v.show (peaks == 1); p.desk.tone = 1;
@@ -112,5 +122,37 @@ public:
         quit();
     }
     void shutdown() override {}
+
+    static void manual (const juce::File& dir)
+    {
+        dir.createDirectory(); juce::String why;
+        const auto draw = [&] (const char* name, bool plugin, std::function<void (Studio&, MainView&, std::function<void (double)>)> set)
+        {
+            Studio s (plugin); MidiMap k (s); Rack q (s); q.prepare (48000, 480); if (plugin) s.prepare (48000); MainView v (s, k, plugin ? nullptr : &q); v.setSize (1320, 860);
+            std::vector<float> l (480), r (480); float* op[] = { l.data(), r.data() };
+            set (s, v, [&] (double seconds) { for (int i = 0; i < (int) (seconds * 100); ++i) { if (plugin) s.process (nullptr, 0, op, 2, 480); else q.process (nullptr, 0, op, 2, 480); if (i % 3 == 0) { if (plugin) s.tick(); v.refreshNow(); } } });
+            const auto f = dir.getChildFile (name); f.deleteFile(); juce::FileOutputStream out (f); juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds(), true, 2.0f), out);
+        };
+        const auto lay = [] (Studio& s, int piece) { starters::lay (s, starters::make (piece, s.soundSettings())); };
+        draw ("tape.png", false, [&] (Studio& s, MainView& v, auto run)
+        {
+            lay (s, starters::loops); v.reload(); run (0.2); s.decks[0].markA = 7.5; s.decks[0].markB = 15; s.decks[0].goTo = 7.5; run (0.6);
+            s.decks[1].transport = s.decks[2].transport = (int) Transport::play; run (1.3); v.say ("Copied to the shelf");
+        });
+        draw ("sounds.png", false, [&] (Studio& s, MainView& v, auto run)
+        {
+            v.showPage (MainView::soundPage); auto& b = s.bench; b.oscillator[2].square = 1; b.oscillator[4].steady = 1; b.oscillator[0].label = "Theme, bass"; b.decay[2] = 11; b.attack[1] = 2; s.playKey (64, true); run (0.4); v.say ({});
+        });
+        draw ("treat.png", false, [&] (Studio& s, MainView& v, auto run)
+        {
+            s.patch (Studio::dalek); s.decks[0].source = (int) Source::limiter; for (int i = 0; i < 4; ++i) s.plug (intoPalace + i * 4, (Source) ((int) Source::oscillator1 + i * 2)); v.showPage (MainView::treatmentPage); run (0.6); v.say ({});
+        });
+        draw ("console.png", false, [&] (Studio& s, MainView& v, auto run) { lay (s, starters::multitrack); v.reload(); v.showPage (MainView::consolePage); s.moveEight (Transport::play); run (18.2); v.say ({}); });
+        draw ("eight.png", false, [&] (Studio& s, MainView& v, auto run)
+        {
+            lay (s, starters::multitrack); v.reload(); v.showPage (MainView::eightPage); s.eight.reel.markA = 240; s.eight.reel.markB = 300; s.eight.reel.goTo = 255.0; run (1); s.moveEight (Transport::play); run (1.6); v.say ({});
+        });
+        draw ("cubase.png", true, [&] (Studio& s, MainView& v, auto run) { s.decks[0].follow = true; s.decks[0].cueTime = 72.5; s.decks[0].cuePlace = 12; run (0.2); v.say ({}); });
+    }
 };
 START_JUCE_APPLICATION (Snapshot)

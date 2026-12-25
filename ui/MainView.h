@@ -1,4 +1,5 @@
 #pragma once
+#include "Starters.h"
 #include "DeckView.h"
 #include "EditBlock.h"
 #include "RackView.h"
@@ -61,12 +62,13 @@ public:
         for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) addAndMakeVisible (k);
         wow.centreOn (0.003); flutter.centreOn (0.0015);
 
-        add (newProject, "New", "Start again with blank reels", [this] { ifSaved ([this] { studio.reset(); project = juce::File(); say ("New project"); changed(); }); });
+        add (newProject, "New", "Start again with blank reels, or with a starter piece to play with", [this] { newMenu(); });
         add (openProject, "Open", "Open a project folder", [this] { ifSaved ([this] { openAs(); }); });
         add (saveProject, "Save", "Save the project (Ctrl+S)", [this] { save ({}); });
         add (import, "Import", "Bring sound files in as tapes on the shelf. You can also drop files on the window.", [this] { importFiles(); });
         if (rack != nullptr) add (audio, "Audio", "Choose the audio interface and MIDI inputs", [this] { if (onAudioSettings) onAudioSettings(); });
         else                 add (audio, "Tapes", "Where this song's tapes are kept", [this] { if (onTapes) onTapes(); });
+        add (help, "Help", "Open the manual (F1)", [this] { openManual(); });
         add (masterRec, "REC MASTER", "Record everything you hear to a WAV file", [this] { toggleMaster(); });
         masterRec.setVisible (rack != nullptr);          // a host does this itself
         masterRec.setColour (juce::TextButton::buttonOnColourId, colours::red);
@@ -125,15 +127,52 @@ public:
         choose (0);
         setSize (1320, 860);
         startTimerHz (30);
+        if (studio.shelf.empty() && ! studio.changedSinceSave) { say ("Something to play with: press New and choose a starter piece"); messageAge = -30 * 20; }
     }
     ~MainView() override { stopTimer(); jobs.removeAllJobs (true, 20000); setLookAndFeel (nullptr); }
 
+    /** Makes a starter piece, which takes a second or three, and then puts it in place of the present project. */
+    void startPiece (int piece)
+    {
+        if (preparing) return;
+        preparing = true; say ("Dubbing and cutting the tapes...");
+        jobs.addJob ([safe = SafePointer<MainView> (this), piece, like = studio.soundSettings()]
+        {
+            auto kit = std::make_shared<starters::Kit> (starters::make (piece, like));
+            juce::MessageManager::callAsync ([safe, kit]
+            {
+                if (safe == nullptr) return;
+                safe->preparing = false; safe->say ({});
+                safe->ifSaved ([safe, kit]
+                {
+                    if (safe == nullptr) return;
+                    auto& v = *safe; const auto& a = starters::about (kit->piece); starters::lay (v.studio, *kit);
+                    v.project = juce::File(); v.keys.setSelectedId (a.keys ? 8 : 1, juce::sendNotificationSync); v.choose (0); v.showPage (a.page);
+                    v.studio.changedSinceSave = v.rack == nullptr;          // a host has to be told
+                    v.say (a.help); v.messageAge = -30 * 30; v.changed();
+                    v.opening = v.studio.desk.main == 0 ? 0.0f : -1.0f;      // the ones that sound all the time come up gently
+                });
+            });
+        });
+    }
     void say (const juce::String& t) { message = t; messageAge = 0; repaint (statusArea); }
     void choose (int i)
     {
         selected = studio.laced ? 0 : i; block.current = selected;
         for (int k = 0; k < 3; ++k) decks[k]->selected = k == i;
         repaint();
+    }
+    /** The manual that came with this program: beside the app, or in the plugin's Resources folder. */
+    static juce::File manualFor (const juce::File& program)
+    {
+        const auto beside = program.getSiblingFile ("Radiophonic Studio Manual.pdf");
+        return beside.existsAsFile() ? beside : program.getParentDirectory().getSiblingFile ("Resources").getChildFile (beside.getFileName());
+    }
+    void openManual()
+    {
+        const auto f = manualFor (juce::File::getSpecialLocation (juce::File::currentExecutableFile));
+        if (! f.existsAsFile()) say ("The manual is missing. It should be at " + f.getFullPathName());
+        else say (f.startAsProcess() ? "Opening the manual" : "No program on this computer opens PDF files. The manual is at " + f.getFullPathName());
     }
     void refreshNow() { timerCallback(); }
     enum Page { tapePage, soundPage, treatmentPage, consolePage, eightPage, numPages };
@@ -229,7 +268,7 @@ public:
         auto top = r.removeFromTop (64);
         auto bar = top.removeFromLeft (350);
         auto row = bar.removeFromTop (30);
-        for (auto* b : { &newProject, &openProject, &saveProject, &import, &audio }) b->setBounds (row.removeFromLeft (68).reduced (2));
+        for (auto* b : { &newProject, &openProject, &saveProject, &import, &audio, &help }) b->setBounds (row.removeFromLeft (58).reduced (2));
         row = bar.removeFromTop (28); lace.setBounds (row.removeFromLeft (168).reduced (2)); sound.setBounds (row.reduced (2));
         auto right = top.removeFromRight (354);
         row = right.removeFromTop (30);
@@ -280,6 +319,7 @@ public:
             return true;
         }
         auto* d = decks[selected];
+        if (k == juce::KeyPress::F1Key) { help.triggerClick(); return true; }
         if (k == juce::KeyPress::tabKey) { showPage ((shown + 1) % numPages); return true; }
         if (shown == eightPage) return (rack != nullptr || (k != juce::KeyPress::spaceKey && k != juce::KeyPress::returnKey)) && multitrack.key (k);
         if (shown != tapePage && c != 'r' && k != juce::KeyPress::spaceKey && ! (c >= '1' && c <= '3')) return false;    // no unseen editing
@@ -307,6 +347,7 @@ private:
     {
         if (rack != nullptr) { studio.tick(); rack->tick(); rack->setTempo (tempo()); }   // the plugin does this with its window shut
         if (host != nullptr) host->refresh();
+        openMain();
         for (auto* d : decks) d->refresh();
         for (auto* v : plugins) v->refresh();
         keys.setSelectedId (rack != nullptr && rack->getKeys() >= 0 ? rack->getKeys() + 5 : midi.keysDeck < 3 ? midi.keysDeck + 2 : midi.keysDeck + 5, juce::dontSendNotification);
@@ -318,6 +359,14 @@ private:
         if (list.getNumRowsOnScreen() >= 0 && shelfCount != studio.shelf.size()) { const bool grew = studio.shelf.size() > shelfCount; shelfCount = studio.shelf.size(); list.updateContent(); if (grew) list.selectRow ((int) shelfCount - 1); }
         if (studio.changedSinceSave != wasChanged) changed();
         repaint (infoArea); repaint (statusArea); repaint (meterArea);
+    }
+    /** Brings the Main fader up over four seconds, unless someone else moves it. */
+    void openMain()
+    {
+        if (opening < 0) return;
+        if (studio.desk.main != opening) { opening = -1; return; }
+        opening = juce::jmin (ConsoleControls::unity, opening + ConsoleControls::unity / (30 * 4)); studio.desk.main = opening;
+        if (opening >= ConsoleControls::unity) opening = -1;
     }
     void changed() { wasChanged = studio.changedSinceSave; if (onTitle) onTitle(); }
 
@@ -363,6 +412,25 @@ private:
         {
             auto made = std::make_shared<tape::Strip> (edits::dub (piece, ips, nominal, settings));
             juce::MessageManager::callAsync ([safe, made, notes] { if (safe != nullptr) { safe->studio.putOnShelf (*made, safe->studio.freshName ("Dub"), notes); safe->say ("Dubbed to the shelf"); } });
+        });
+    }
+
+    // Starters
+    void newMenu()
+    {
+        juce::PopupMenu p; const SafePointer<MainView> safe (this);
+        p.addItem ("Blank reels", [safe] { if (safe != nullptr) safe->ifSaved ([safe] { if (safe == nullptr) return; safe->studio.reset(); safe->project = juce::File(); safe->say ("New project"); safe->changed(); }); });
+        p.addSectionHeader ("Starter pieces");
+        for (int i = 0; i < starters::pieces; ++i) p.addItem (starters::about (i).name, [safe, i] { if (safe != nullptr) safe->startPiece (i); });
+        p.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (newProject));
+    }
+    void addStarterTapes()
+    {
+        say ("Making the starter tapes...");
+        jobs.addJob ([safe = SafePointer<MainView> (this), like = studio.soundSettings()]
+        {
+            auto made = std::make_shared<std::vector<starters::Tape>> (starters::makeTapes (like));
+            juce::MessageManager::callAsync ([safe, made] { if (safe == nullptr) return; for (auto& t : *made) safe->studio.putOnShelf (t.strip, t.name, t.notes); safe->say ("The starter tapes are on the shelf"); });
         });
     }
 
@@ -472,6 +540,7 @@ private:
         p.addItem ("New blank reel on machine " + juce::String (deckNow() + 1), studio.canEdit (deckNow()), false, [this] { studio.load (deckNow(), tape::Strip::blank (Studio::reelInches), "Blank reel", "Blank reel"); });
         p.addSeparator();
         p.addItem ("Remove from shelf", any, false, [this, row] { studio.takeOffShelf (row); say ("Removed. \"Restore last removed\" brings it back."); });
+        p.addItem ("Add the starter tapes", [this] { addStarterTapes(); });
         p.addItem ("Restore last removed", [this] { if (! studio.restoreToShelf()) say ("Nothing to restore"); });
         p.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (more));
     }
@@ -499,7 +568,7 @@ private:
     EightView multitrack { studio, midi };
     int shown = tapePage;
     Knob spacing, hiss, saturation, wow, flutter, master;
-    juce::TextButton newProject, openProject, saveProject, import, audio, masterRec, page[numPages], markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, put, insert, join, more;
+    juce::TextButton newProject, openProject, saveProject, import, audio, help, masterRec, page[numPages], markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, put, insert, join, more;
     juce::ToggleButton lace, sound, wave;
     juce::ComboBox keys, angleBox, noteBox;
     juce::Label bpm;
@@ -509,5 +578,6 @@ private:
     juce::ThreadPool jobs { juce::ThreadPoolOptions{}.withNumberOfThreads (2) };
     juce::Rectangle<int> benchArea, editArea, shelfArea, rackArea, infoArea, statusArea, meterArea, knobArea;
     juce::String message; juce::File masterFile;
-    int selected = 0, messageAge = 0; size_t shelfCount = 0; bool wasChanged = false, dropping = false;
+    float opening = -1;                                  // where openMain has got to, or -1
+    int selected = 0, messageAge = 0; size_t shelfCount = 0; bool wasChanged = false, dropping = false, preparing = false;
 };

@@ -1,8 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
-project(RadiophonicStudio VERSION 0.1.0 LANGUAGES C CXX)
+project(RadiophonicStudio VERSION 0.9.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# Built in, so that an installed copy needs no Microsoft runtime package.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 enable_testing()
 
 option(RS_BUILD_JUCE "Build the app, plugin and JUCE tests" ON)
@@ -58,7 +60,7 @@ if(RS_BUILD_JUCE)
 
   # The tape bench without an interface, shared by the app, its tests and later the plugin.
   add_library(studio INTERFACE)
-  target_sources(studio INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/studio/Studio.cpp)
+  target_sources(studio INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/studio/Studio.cpp ${CMAKE_CURRENT_SOURCE_DIR}/studio/Starters.cpp)
   target_include_directories(studio INTERFACE studio)
   target_link_libraries(studio INTERFACE radiophonic_dsp juce::juce_audio_formats juce::juce_events)
 
@@ -80,10 +82,25 @@ if(RS_BUILD_JUCE)
     add_test(NAME studio_${group} COMMAND studio_tests ${group})
   endforeach()
 
+  # The starter tapes and pieces. With a folder as well, it writes each piece there as a WAV file.
+  juce_add_console_app(starter_tests PRODUCT_NAME "starter_tests")
+  target_sources(starter_tests PRIVATE tests/starter_tests.cpp)
+  target_compile_definitions(starter_tests PRIVATE ${RS_COMMON_DEFS})
+  target_link_libraries(starter_tests PRIVATE studio juce::juce_recommended_config_flags)
+  foreach(group tapes loops eight echo keys wind palace)
+    add_test(NAME starter_${group} COMMAND starter_tests ${group})
+  endforeach()
+
+  # How much processor each piece needs. Not a test: the answer depends on the PC and what else it is doing.
+  juce_add_console_app(profile PRODUCT_NAME "profile")
+  target_sources(profile PRIVATE tests/profile.cpp)
+  target_compile_definitions(profile PRIVATE ${RS_COMMON_DEFS})
+  target_link_libraries(profile PRIVATE studio juce::juce_recommended_config_flags)
+
   juce_add_gui_app(RadiophonicStudioApp
     PRODUCT_NAME "Radiophonic Studio"
     COMPANY_NAME "Radiophonic Studio Project"
-    BUNDLE_ID "local.radiophonicstudio.app")
+    BUNDLE_ID "local.radiophonicstudio.app" ICON_BIG ${CMAKE_CURRENT_SOURCE_DIR}/art/icon.png)
   target_sources(RadiophonicStudioApp PRIVATE app/Main.cpp)
   # ASIO headers ship with JUCE; Steinberg's licence applies to distributed builds.
   target_compile_definitions(RadiophonicStudioApp PRIVATE ${RS_COMMON_DEFS} JUCE_ASIO=1
@@ -93,16 +110,21 @@ if(RS_BUILD_JUCE)
   target_link_libraries(RadiophonicStudioApp PRIVATE rack artwork
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
+  # The manual, made by manual/build.py, goes with each program: Help looks for it there.
+  set(RS_MANUAL "${CMAKE_CURRENT_SOURCE_DIR}/manual/Radiophonic Studio Manual.pdf")
+  add_custom_command(TARGET RadiophonicStudioApp POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RS_MANUAL}" "$<TARGET_FILE_DIR:RadiophonicStudioApp>" VERBATIM)
+
   # The bench as a plugin, twice: an insert effect, and an instrument with an output for each machine.
   function(rs_add_bench target name code synth categories)
     juce_add_plugin(${target} PRODUCT_NAME "${name}" COMPANY_NAME "Radiophonic Studio Project"
-      BUNDLE_ID "local.radiophonicstudio.${target}" PLUGIN_MANUFACTURER_CODE Rsto PLUGIN_CODE ${code}
+      BUNDLE_ID "local.radiophonicstudio.${target}" PLUGIN_MANUFACTURER_CODE Rsto PLUGIN_CODE ${code} ICON_BIG ${CMAKE_CURRENT_SOURCE_DIR}/art/icon.png
       FORMATS VST3 VST3_CATEGORIES ${categories} IS_SYNTH ${synth} NEEDS_MIDI_INPUT TRUE COPY_PLUGIN_AFTER_BUILD FALSE)
     target_sources(${target} PRIVATE plugin/Processor.cpp)
     target_include_directories(${target} PRIVATE ui host)
     target_compile_definitions(${target} PUBLIC ${RS_COMMON_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
     target_link_libraries(${target} PRIVATE studio artwork juce::juce_audio_utils
       PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    add_custom_command(TARGET ${target}_VST3 POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RS_MANUAL}" "$<TARGET_FILE_DIR:${target}_VST3>/../Resources/Radiophonic Studio Manual.pdf" VERBATIM)
   endfunction()
   rs_add_bench(RadiophonicStudio "Radiophonic Studio" Rst1 FALSE Fx)
   rs_add_bench(RadiophonicStudioInstrument "Radiophonic Studio Instrument" Rst2 TRUE Instrument)

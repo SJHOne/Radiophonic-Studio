@@ -200,6 +200,38 @@ private:
         });
         step ([&] { check (s.shelf.size() == count + 1, "one file imported, one refused"); wav.deleteFile(); bad.deleteFile(); });
 
+        // Where the manual is looked for.
+        step ([&]
+        {
+            const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-manual", ""); const juce::String name ("Radiophonic Studio Manual.pdf");
+            const auto app = dir.getChildFile ("app/x.exe"), plugin = dir.getChildFile ("p.vst3/Contents/x86_64-win/p.vst3"); app.getSiblingFile (name).create(); dir.getChildFile ("p.vst3/Contents/Resources").getChildFile (name).create();
+            check (MainView::manualFor (app).existsAsFile() && MainView::manualFor (plugin).existsAsFile(), "the app and the plugins find their manual"); check (! MainView::manualFor (dir.getChildFile ("none/x.exe")).existsAsFile(), "and know when it is missing"); dir.deleteRecursively();
+        });
+
+        // Starter pieces, on a saved project so that nothing is asked.
+        for (int p = 0; p < starters::pieces; ++p)
+        {
+            step ([this, p] { s.changedSinceSave = false; count = 0; v->startPiece (p); v->startPiece (0); waiting = [this] { return ! v->working() && s.shelf.size() == 11 && ! s.changedSinceSave && ++count > 3; }; });
+            step ([this, p]
+            {
+                run (0.3); const auto& a = starters::about (p); check (v->shownPage() == a.page && s.shelf.size() == 11, juce::String (a.name) + " is laid out on its page"); check ((m.keysDeck == 3) == a.keys, "   and the keyboard plays the right thing");
+                check (p != starters::multitrack || s.eight.track[3].name == "Tune", "   with its tracks"); check (p != starters::tapeEcho || s.laced, "   with one tape through all three"); s.shelf.clear();
+                if (p >= starters::nightWind)
+                {
+                    const float early = s.desk.main; check (early < 0.4f, "   and its Main fader starts low"); for (int i = 0; i < 130; ++i) { v->refreshNow(); if (i % 10 == 0) run (0.05); }
+                    run (1); check (std::abs (s.desk.main - ConsoleControls::unity) < 0.001f && s.deskMeter > 0.02f && ! s.changedSinceSave, "   then opens by itself, and it is heard");
+                    juce::String said; auto& c = v->consoleView(); const auto before = c.onMessage; c.onMessage = [&] (juce::String t) { said = t; }; c.all.onClick(); c.onMessage = before;
+                    check (said.contains ("blank tape") == (p == starters::palaceChord), "   START ALL says when there is no tape to hear"); run (0.2); c.stopAll.onClick(); run (0.2);
+                }
+            });
+            if (p == starters::palaceChord)
+            {
+                step ([this] { s.changedSinceSave = false; count = 0; v->startPiece (starters::palaceChord); waiting = [this] { return ! v->working() && s.shelf.size() == 11 && ++count > 3; }; });
+                step ([this] { v->refreshNow(); s.desk.main = 0.2f; for (int i = 0; i < 20; ++i) v->refreshNow(); check (s.desk.main == 0.2f, "moving the Main fader yourself stops it opening"); s.shelf.clear(); });
+            }
+        }
+        step ([&] { s.reset(); v->showPage (MainView::tapePage); run (0.2); s.putOnShelf (tape::Strip::blank (9), "Piece", {}); });
+
         // Bringing back autosaved work.
         step ([&]
         {

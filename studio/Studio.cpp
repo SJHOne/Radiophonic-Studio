@@ -769,6 +769,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
     playEvents();
     auto sounds = bench.settings();
     auto treating = treat.settings();
+    if (atOnce.exchange (false) && ! isRendering) snap = deskSnap = true;
 
     if (const int go = starting.exchange (0); go != 0 && ! isRendering)
     {
@@ -1335,6 +1336,13 @@ void Studio::change (int deck, const Strip& s, const juce::String& what)
     auto& d = decks[(size_t) deck];
     remember (d, what);
     put (d, s);
+}
+
+void Studio::lace (Deck& d, const Strip& s, const juce::String& name)
+{
+    const bool track = std::any_of (eight.track.begin(), eight.track.end(), [&d] (const Deck& t) { return &t == &d; }); const auto total = inches (EightTrack::inches);
+    put (d, ! track ? s : s.length() < total ? Strip::join (s, Strip::blank ((double) (total - s.length()) / density)).piece (0, total, 90, 90) : s.piece (0, total, 90, 90));
+    d.name = name; d.undo.clear(); d.redo.clear(); d.lost = {}; d.markA = d.markB = 0;
 }
 
 void Studio::load (int deck, const Strip& s, const juce::String& name, const juce::String& what)

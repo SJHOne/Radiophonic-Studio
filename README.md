@@ -3,13 +3,27 @@
 A software version of the BBC Radiophonic Workshop's 1963-68 tape rooms.
 Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 
-**State:** phases 0 to 8 are built: tape bench with five kinds of tape machine, sound sources, treatments, jackfield, console, echo and eight-track.
-They work as an app, which can use VST3 plugins, and as two plugins for Cubase. Still to come: artwork, manual and installer (phase 9).
+**State:** all nine phases are built: tape bench with five kinds of tape machine, sound sources, treatments, jackfield, console, echo and eight-track.
+They work as an app, which can use VST3 plugins, and as two plugins for Cubase.
 
+- **Manual:** `manual/Radiophonic Studio Manual.pdf`, or press **Help** or F1 in the app or plugins.
+- **Installer:** `installer/Make installer.bat` builds everything and puts the installer in `build/full/installer`.
 - **App:** double-click `Radiophonic Studio.bat`.
 - **Cubase:** close it and double-click `Install plugins for Cubase.bat`. Do this again after every build. If Cubase is still open, it copies nothing and waits.
 
 There are five pages, **TAPE**, **SOUNDS**, **TREAT**, **CONSOLE** and **8-TRACK**; the buttons are at the top right, and Tab steps through them.
+
+## Starter pieces
+Press **New** and choose one. It takes the place of the project you have open, after offering to save it, and says at the bottom of the window what to press.
+- **Three loops:** bass, tune and bubbles on three machines. The bubbles are twelve beats long and the others eight and sixteen, so the pattern keeps changing.
+- **Eight-track piece:** 36 seconds in eight parts, mixed on the console with plate and drum echo.
+- **Echo on one tape:** one tape through all three machines, ready to record the keying unit.
+- **Keys through the plate:** slow attacks, long decays and pure fifths.
+- **Night wind** and **Chord round the Crystal Palace:** these sound all the time, with nothing to start. The **Main** fader opens by itself over four seconds.
+
+Each also puts eleven starter tapes on the shelf: five loops, and single sounds to dub, cut and turn over. To add only those to your own project,
+use **More**, **Add the starter tapes**. All of it is made by the program when you ask for it, in the Workshop's way: one sound dubbed at a speed for each note, cut and joined.
+The struck lampshade, string and bottle are calculated, not recordings, and the tunes are our own.
 
 ## First session
 1. Machine 1 is set to **Input 1**. Press **REC**, make a sound, press **STOP**. Its replay is muted
@@ -38,7 +52,7 @@ With **One tape through all three**, machine 1's kind counts for all. In Cubase,
 The speeds, and the Motosacoche's fifteen seconds, come from written sources (for the Ferrograph and BTR/2, only from our plan); the differences in sound are guesses.
 
 ## Keys
-Tab next page. The rest work on the **TAPE** page; on **SOUNDS**, **TREAT** and **CONSOLE** only Space, R, 1-3 and the Ctrl keys do.
+Tab next page, F1 manual. The rest work on the **TAPE** page; on **SOUNDS**, **TREAT** and **CONSOLE** only Space, R, 1-3 and the Ctrl keys do.
 On **8-TRACK**: Space play/stop, 1-8 choose track, R ready to record, A and B mark, Enter play from A, Ctrl+Z / Ctrl+Y undo and redo a track. In Cubase, Space and Enter stay with Cubase.
 
 Space play/stop, R record, 1-3 choose machine, A and B mark, Q A to silence, N set B one note after A,
@@ -182,6 +196,9 @@ Cubase's auto save includes the plugin.
 - `host/` the plugin rack, app only
 - `art/` the artwork: `render.py` models and renders it in Blender, `pack.py` gathers it into `art/images`, which is built into the app (`ui/Art.h`). `ui/Look.h` uses it for every key, knob and fader.
   Blender is needed only to change it: `blender -b --factory-startup -P art/render.py -- folder`, then `python art/pack.py folder` (needs Pillow)
+- `art/icon.png` the lampshade icon: `render.py` makes it with `-- folder icon`, and `pack.py` crops it
+- `manual/` the manual: `manual.html`, and `build.py`, which makes the PDF with Chrome or Edge. For new pictures, run `ui_snapshot --manual folder` and then `build.py folder`. Build again afterwards, so that the PDF goes with the programs
+- `installer/` the installer, for the current user only. It needs Inno Setup 6, installed or unpacked in `tools/inno` (not in git). It refuses to run while Cubase or the app is using a file. `/VST3DIR=folder` puts the plugins elsewhere, for tests
 - `ui/` the five pages; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
 - `tests/` engine, workflow and interface tests, window snapshots, audio demo
 
@@ -191,9 +208,12 @@ Cubase's auto save includes the plugin.
     & "$bin\cmake.exe" --build build/full --config Release --parallel
     & "$bin\ctest.exe" --test-dir build/full -C Release -j8
 
-Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 49 test groups; add `-R console`, for example,
+Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 56 test groups; add `-R console`, for example,
 to run only those with that word in their name. Both plugins should also pass pluginval at strictness 10; there is a copy in
 `E:\Claude\CrystalPalace\tools\pluginval`.
+
+`profile` measures how much of the processor each starter piece needs. On 2026-12-24, at 48 kHz and 256 samples: 2% with nothing playing, 3 to 10% for the starter pieces, 11% with everything at once;
+at 96 kHz and 128 samples, everything at once took 16%, and 44% in its slowest block.
 
 To check the audio interface, playing only silence and keeping nothing:
 `"Radiophonic Studio.exe" --check-audio C:\full\path\report.txt`

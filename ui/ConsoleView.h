@@ -96,7 +96,7 @@ public:
             addAndMakeVisible (x.go); addAndMakeVisible (x.with);
         }
         button (cueAll, "CUE", "Wind each machine to its own mark A, ready to start", [this] { studio.cue (chosen()); say ("Cued to mark A"); });
-        button (all, "START ALL", "Start the chosen machines at exactly the same moment", [this] { studio.remoteStart (chosen()); });
+        button (all, "START ALL", "Start the chosen machines at exactly the same moment", [this] { startAll(); });
         button (stopAll, "STOP", "Stop the chosen machines", [this] { studio.remoteStop (chosen()); });
         button (tape, "REC", "Record the console on to a master tape. Press again to stop, and it goes on the tape shelf.", [this] { toggleTape(); });
         tape.setColour (juce::TextButton::buttonOnColourId, colours::red); tape.setColour (juce::TextButton::textColourOnId, colours::cream);
@@ -246,6 +246,17 @@ public:
 private:
     void say (const juce::String& t) { if (onMessage) onMessage (t); }
     bool isRunning (int m) const { return m == 3 ? studio.eight.reel.transport != (int) Transport::stop : studio.decks[studio.laced ? 0 : (size_t) m].transport != (int) Transport::stop; }
+    /** Starts them whatever is on them, but says so if nothing will be heard. */
+    void startAll()
+    {
+        const int which = chosen(); studio.remoteStart (which);
+        const auto recorded = [] (const Deck& d) { return d.strip.usedLength() > 0; };
+        bool any = (which >> 3) & 1 && std::any_of (studio.eight.track.begin(), studio.eight.track.end(), recorded);
+        for (size_t m = 0; m < 3; ++m) any = any || ((which >> m) & 1 && (m == 0 || ! studio.laced) && recorded (studio.decks[m]));
+        if (which == 0) say ("No machine is chosen: light its WITH ALL first");
+        else if (! any) say ("Started, but there is only blank tape on them. Sound sources and treatments sound without a tape.");
+        else if (studio.desk.main <= 0) say ("Started, but the Main fader is closed");
+    }
     int chosen() const { int w = 0; for (int i = 0; i < 4; ++i) if (start[(size_t) i].with.getToggleState()) w |= 1 << i; return w; }
     void menu()
     {

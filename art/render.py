@@ -1,6 +1,7 @@
 """Models and renders the artwork of a tape machine. Original work: no photographs or logos.
 blender -b --factory-startup -P render.py -- output_folder [name ...]"""
-import bpy, math, sys, os
+import bpy, bmesh, math, sys, os
+from mathutils import Vector
 import numpy as np
 args = sys.argv[sys.argv.index("--") + 1:]; out = os.path.abspath(args[0]); only = args[1:]
 TAU = 2 * math.pi
@@ -131,8 +132,54 @@ def knob(step, steps):
               lathe("top", [(.54, .78, 0), (.54, .81, 0), (.52, .82, 0)], material("disc", (.75, .76, .76), .3, 1, aniso=.7))): o.parent = e
     e.rotation_euler.z = -TAU / 24 * step / steps                     # clockwise
 
+def lampshade():
+    """The app's icon: our own model of a green enamelled lampshade like the one the Workshop struck."""
+    reset(2, 2, 1024, 256); s = C.scene
+    for o in list(bpy.data.objects):
+        if o.type == "LIGHT": bpy.data.objects.remove(o, do_unlink=True)
+    b = next(n for n in s.world.node_tree.nodes if n.type == "BACKGROUND"); b.inputs[0].default_value = (.8, .9, 1, 1); b.inputs[1].default_value = .16
+    def soft(at, to, sx, sy, power):
+        l = bpy.data.lights.new("l", "AREA"); l.shape = "ELLIPSE"; l.size = sx; l.size_y = sy; l.energy = power
+        o = bpy.data.objects.new("l", l); C.collection.objects.link(o); o.location = at; o.rotation_euler = (Vector(to) - o.location).to_track_quat("-Z", "Y").to_euler()
+    soft((-.4, 1.2, 4), (-.4, 1.2, 0), 13, 11, 900); soft((-6.5, -3, 2.4), (0, 0, .5), 1.8, 1.8, 170); soft((5, -3, .8), (0, 0, .4), .8, 2.5, 30)
+    # Enamel, with a few chips down to the steel.
+    green = material("enamel", (.038, .085, .014), .13, coat=.6); white = material("inside", (.8, .75, .62), .3, coat=.3); n = green.node_tree; e = next(x for x in n.nodes if x.type == "BSDF_PRINCIPLED")
+    g = n.nodes.new("ShaderNodeNewGeometry"); noise = n.nodes.new("ShaderNodeTexNoise"); noise.inputs["Scale"].default_value = 9; noise.inputs["Detail"].default_value = 4; n.links.new(g.outputs["Position"], noise.inputs["Vector"]); last = None
+    for x, y, z, r in ((-.30, -.82, .27, .085), (.52, -.50, .43, .075), (-.66, -.36, .40, .05), (.30, -.93, .10, .04)):
+        d = n.nodes.new("ShaderNodeVectorMath"); d.operation = "DISTANCE"; d.inputs[1].default_value = (x, y, z); n.links.new(g.outputs["Position"], d.inputs[0])
+        a = n.nodes.new("ShaderNodeMath"); a.operation = "MULTIPLY_ADD"; a.inputs[1].default_value = .14; n.links.new(noise.outputs[0], a.inputs[0]); n.links.new(d.outputs["Value"], a.inputs[2])
+        m = n.nodes.new("ShaderNodeMath"); m.operation = "LESS_THAN"; m.inputs[1].default_value = r + .07; n.links.new(a.outputs[0], m.inputs[0])
+        if last is not None: k = n.nodes.new("ShaderNodeMath"); k.operation = "MAXIMUM"; n.links.new(last.outputs[0], k.inputs[0]); n.links.new(m.outputs[0], k.inputs[1]); last = k
+        else: last = m
+    def between(socket, a, b):
+        x = n.nodes.new("ShaderNodeMapRange"); x.inputs["To Min"].default_value = a; x.inputs["To Max"].default_value = b; n.links.new(last.outputs[0], x.inputs["Value"]); n.links.new(x.outputs[0], e.inputs[socket])
+    c = n.nodes.new("ShaderNodeMix"); c.data_type = "RGBA"; c.inputs[6].default_value = (.038, .085, .014, 1); c.inputs[7].default_value = (.075, .05, .042, 1); n.links.new(last.outputs[0], c.inputs[0]); n.links.new(c.outputs[2], e.inputs["Base Color"])
+    between("Roughness", .13, .7); between("Coat Weight", .6, 0)
+    def turned(name, corners, rounds):
+        """A sheet of steel spun to a profile, smoothed through its corners."""
+        p = [Vector(c) for c in corners]
+        for _ in range(rounds): p = [p[0]] + [q for a, b in zip(p, p[1:]) for q in (a.lerp(b, .25), a.lerp(b, .75))] + [p[-1]]
+        k = 256
+        v = [(r * math.cos(TAU * i / k), r * math.sin(TAU * i / k), z) for r, z in p for i in range(k)]
+        f = [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(len(p) - 1) for i in range(k)]
+        m = bpy.data.meshes.new(name); m.from_pydata(v, [], f); m.update(); m.materials.append(green); m.materials.append(white); o = bpy.data.objects.new(name, m); C.collection.objects.link(o)
+        for q in m.polygons: q.use_smooth = True
+        s = o.modifiers.new("thick", "SOLIDIFY"); s.thickness = .022; s.offset = -1; s.material_offset = 1; s.material_offset_rim = 0; return o
+    turned("shade", [(1.045, .0), (1.06, .035), (1.03, .065), (.985, .05), (.965, .10), (.92, .27), (.78, .43), (.58, .52), (.455, .555), (.435, .60), (.425, .68), (.33, .725), (.25, .74)], 3)
+    neck = turned("neck", [(.285, .725), (.268, .75), (.27, .95), (.262, 1.10), (.20, 1.40), (.188, 1.445), (.165, 1.45), (.115, 1.45)], 3)
+    # One arched cut right through, for the two openings.
+    pts = [(-.125, 1.35), (.125, 1.35), (.15, 1.22), (.19, 1.0), (.205, .88), (.185, .78), (.12, .715), (0, .69), (-.12, .715), (-.185, .78), (-.205, .88), (-.19, 1.0), (-.15, 1.22)]
+    for _ in range(3): pts = [q for a, b in zip(pts, pts[1:] + pts[:1]) for q in ((a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25), (a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75))]
+    m = bpy.data.meshes.new("cut"); q = len(pts); m.from_pydata([(x, y, z) for y in (-1, 1) for x, z in pts], [], [tuple(range(q)), tuple(range(2 * q - 1, q - 1, -1))] + [(i, i + q, (i + 1) % q + q, (i + 1) % q) for i in range(q)]); m.update()
+    cut = bpy.data.objects.new("cut", m); C.collection.objects.link(cut); cut.rotation_euler.z = math.radians(-14); cut.hide_render = True
+    bm = bmesh.new(); bm.from_mesh(m); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(m); bm.free()
+    b = neck.modifiers.new("cut", "BOOLEAN"); b.object = cut; b.operation = "DIFFERENCE"; b.solver = "EXACT"
+    v = neck.modifiers.new("edge", "BEVEL"); v.width = .005; v.segments = 2; v.limit_method = "ANGLE"
+    cam = s.camera; cam.data.type = "PERSP"; cam.data.lens = 85; a = math.radians(30); at = Vector((0, 0, .60)); cam.location = at + Vector((0, -math.cos(a), math.sin(a))) * 5.6; cam.rotation_euler = (at - cam.location).to_track_quat("-Z", "Y").to_euler()
+
 def make(name):
-    if name.startswith("spool"): spool(int(name[5:]), 20)
+    if name == "icon": lampshade()
+    elif name.startswith("spool"): spool(int(name[5:]), 20)
     elif name == "pack":
         reset(2, 2, 288); m = material("tape", (.12, .055, .03), .38, .15, aniso=.75); t = m.node_tree
         w = t.nodes.new("ShaderNodeTexWave"); w.wave_type = "RINGS"; w.rings_direction = "Z"; w.inputs["Scale"].default_value = 7; w.inputs["Distortion"].default_value = .6; w.inputs["Detail"].default_value = 3
@@ -174,8 +221,8 @@ def make(name):
         pin(.1, .06, material("brass", (.72, .53, .25), .28, 1, aniso=.5), (0, -.75, .53), .3); o = block((.17, .025, .02), (0, -.75, .592), material("slot", (.02, .02, .02), .8), .003); o.rotation_euler.z = .5
     elif name == "screw":
         reset(2.4, 2.4, 72); floor(); steel = material("steel", (.75, .75, .74), .28, 1, aniso=.5); pin(1, .3, steel, (0, 0, 0), .3); o = block((1.7, .2, .1), (0, 0, .29), material("slot", (.02, .02, .02), .8), .01); o.rotation_euler.z = .6
-    shoot(name, name in ("plate", "pack"))
+    shoot(name, name in ("plate", "pack", "icon"))
 
-names = ["pack", "key_up", "key_down", "fader", "jack", "heads", "plate", "screw", "meter"] + ["spool%02d" % i for i in range(20)] + ["knob%d" % i for i in range(10)]
+names = ["pack", "key_up", "key_down", "fader", "jack", "heads", "plate", "screw", "meter", "icon"] + ["spool%02d" % i for i in range(20)] + ["knob%d" % i for i in range(10)]
 for n in names:
     if not only or n in only: make(n)
