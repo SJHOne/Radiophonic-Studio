@@ -1,0 +1,25 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "visual-studio",
+      "displayName": "Visual Studio, 64-bit",
+      "description": "For File > Open > Folder. Releases are made in build/full instead, by the scripts in installer.",
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/build/visual-studio",
+      "architecture": { "value": "x64", "strategy": "external" },
+      "toolset": { "value": "host=x64", "strategy": "external" },
+      "cacheVariables": { "CMAKE_CXX_COMPILER": "cl.exe", "CMAKE_C_COMPILER": "cl.exe", "CMAKE_CONFIGURATION_TYPES": "Debug;Release" },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "app-debug", "displayName": "App only, Debug", "configurePreset": "visual-studio", "configuration": "Debug", "targets": [ "RadiophonicStudioApp" ] },
+    { "name": "app-release", "displayName": "App only, Release", "configurePreset": "visual-studio", "configuration": "Release", "targets": [ "RadiophonicStudioApp" ] },
+    { "name": "all-release", "displayName": "Everything, Release", "configurePreset": "visual-studio", "configuration": "Release" }
+  ],
+  "testPresets": [
+    { "name": "all-release", "displayName": "All tests, Release", "configurePreset": "visual-studio", "configuration": "Release", "output": { "outputOnFailure": true }, "execution": { "jobs": 8, "timeout": 600 } }
+  ]
+}

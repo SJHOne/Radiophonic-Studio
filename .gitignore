@@ -4,3 +4,5 @@ tools/
 *.wav
 !sources/*.wav
 demo/
+.vs/
+CMakeUserPresets.json
