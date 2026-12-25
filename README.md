@@ -9,6 +9,7 @@ Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 They work as an app, which can use VST3 plugins, and as two plugins for Cubase.
 
 - **Manual:** `manual/Radiophonic Studio Manual.pdf`, or press **Help** or F1 in the app or plugins.
+- **Building it yourself:** see [Building](#building).
 - **Installer:** `installer/Make installer.bat` builds everything and puts the installer in `build/full/installer`.
 - **App:** double-click `Radiophonic Studio.bat`.
 - **Cubase:** close it and double-click `Install plugins for Cubase.bat`. Do this again after every build. If Cubase is still open, it copies nothing and waits.
@@ -214,32 +215,60 @@ Cubase's auto save includes the plugin.
 - `ui/` the five pages; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
 - `tests/` engine, workflow and interface tests, window snapshots, audio demo
 
-## Visual Studio 2026
-In Visual Studio Installer, **Modify**, tick **Desktop development with C++**, with **C++ CMake tools for Windows**. Then **File > Open > Folder** and choose this folder.
-Choose **Radiophonic Studio.exe** beside the green arrow and press F5. The settings are in `CMakePresets.json`, and it builds in `build/visual-studio`, apart from the releases.
+## Building
+### What you need
+- **Windows 10 or later, 64-bit.**
+- **Visual Studio 2026 or 2022** (Community or Build Tools), with **Desktop development with C++** and **C++ CMake tools for Windows** ticked in Visual Studio Installer. Releases are made with 2022.
+- **An internet connection for the first build,** which downloads JUCE 9.0.7.
+- **Inno Setup 6,** only for the installer: installed, or unpacked in `tools/inno`.
+- **GitHub CLI,** only for releases: `winget install GitHub.cli`, then `gh auth login`.
 
-## Making a release
-1. Give `CMakeLists.txt` a new version, commit it and push.
-2. Run `installer/Make release.bat`. It builds in `build/full`, runs every test, makes the installer and puts it on GitHub as a draft, which only the owners can see.
-3. Look the draft over on GitHub, under Releases, and press **Publish**.
+The artwork, manual and sounds are in the repository already made, so Blender and Python are not needed.
 
-With `-NoUpload` it stops once the installer is made. Uploading needs the GitHub CLI: `winget install GitHub.cli`, then `gh auth login`.
+### In Visual Studio 2026
+1. **File > Open > Folder**, and choose this folder. If it asks for a configuration, choose **Visual Studio, 64-bit**.
+2. Wait for "CMake generation finished" in the Output window.
+3. Choose **Radiophonic Studio.exe** beside the green arrow and press **F5**.
 
-## Build and test (PowerShell)
-    $bin = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
-    & "$bin\cmake.exe" -S . -B build/full -G "Visual Studio 17 2022" -A x64
-    & "$bin\cmake.exe" --build build/full --config Release --parallel
-    & "$bin\ctest.exe" --test-dir build/full -C Release -j8
+Use Debug to find faults and Release to listen: the debug app is slower, and may crackle. The settings are in `CMakePresets.json`. It builds in `build/visual-studio`, apart from the releases.
 
-Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 69 test groups; add `-R console`, for example,
-to run only those with that word in their name. Both plugins should also pass pluginval at strictness 10; there is a copy in
-`E:\Claude\CrystalPalace\tools\pluginval`.
+### From the command line
+In **Developer PowerShell for VS 2022**, from this folder:
+
+    cmake -S . -B build/full -G "Visual Studio 17 2022" -A x64
+    cmake --build build/full --config Release --parallel
+
+For Visual Studio 2026, use its own Developer PowerShell and `"Visual Studio 18 2026"`, with another folder in place of `build/full` if that was made with 2022.
+To build only the app, add `--target RadiophonicStudioApp` to the second command.
+
+Close the app before building, or its file is locked. What you get, in `build/full`:
+- **App:** `RadiophonicStudioApp_artefacts/Release/Radiophonic Studio.exe`. `Radiophonic Studio.bat` starts it.
+- **Plugins:** `RadiophonicStudio_artefacts/Release/VST3` and `RadiophonicStudioInstrument_artefacts/Release/VST3`. `Install plugins for Cubase.bat` copies both to your own VST3 folder.
+
+### Testing
+    ctest --test-dir build/full -C Release -j8
+
+There are 69 test groups. Add `-R console`, for example, to run only those with that word in their name.
+Both plugins should also pass pluginval at strictness 10; there is a copy in `E:\Claude\CrystalPalace\tools\pluginval`.
 
 `profile` measures how much of the processor each starter piece needs. On 2026-12-24, at 48 kHz and 256 samples: 2% with nothing playing, 3 to 10% for the starter pieces, 11% with everything at once;
 at 96 kHz and 128 samples, everything at once took 16%, and 44% in its slowest block.
 
 To check the audio interface, playing only silence and keeping nothing:
 `"Radiophonic Studio.exe" --check-audio C:\full\path\report.txt`
+
+### Installer
+Run `installer/Make installer.bat`. It builds the app and plugins, and puts the installer in `build/full/installer`.
+
+### Making a release
+1. Give `CMakeLists.txt` a new version, commit it and push.
+2. Run `installer/Make release.bat`. It builds in `build/full`, runs every test, makes the installer and puts it on GitHub as a draft, which only the owners can see.
+3. Look the draft over on GitHub, under Releases, and press **Publish**.
+
+With `-NoUpload` it stops once the installer is made. It needs Visual Studio 2022's compiler.
+
+### On GitHub
+In the Actions tab, choose **Build** and press **Run workflow**. It builds, tests and makes the installer on a clean machine, and takes most of an hour.
 
 ## Rules for using the engine
 - One control thread loads tapes, takes snapshots and calls `Bench::service()` about every 50 ms.
