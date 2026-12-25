@@ -56,7 +56,7 @@ if(RS_BUILD_JUCE)
     GIT_SHALLOW ON)
   FetchContent_MakeAvailable(JUCE)
 
-  set(RS_COMMON_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+  set(RS_COMMON_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 RS_VERSION="${PROJECT_VERSION}")
 
   # Raw sounds for the starter pieces: see sources/SOURCES.md.
   file(GLOB RS_SOUNDS CONFIGURE_DEPENDS sources/*.wav)

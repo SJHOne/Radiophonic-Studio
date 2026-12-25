@@ -245,6 +245,11 @@ private:
         step ([&] { v->showPage (MainView::eightPage); }); key ('p'); step ([&] { run (0.1); check (s.auditioning() != 0, "P plays it, on the eight-track page too"); v->showPage (MainView::tapePage); });
         click ("Lace up"); step ([&] { run (0.1); check (s.auditioning() == 0 && s.decks[0].name == "Tone", "lacing it up ends the preview"); s.reset(); run (0.2); s.putOnShelf (tape::Strip::blank (9), "Piece", {}); });
 
+        // The About box: over everything, and nothing behind it can be worked.
+        step ([&] { v->showAbout(); check (v->isAboutOpen() && v->getComponentAt (v->getLocalBounds().getCentre()) != v.get() && AboutView::version().isNotEmpty(), "about, version " + AboutView::version()); check (v->getComponentAt (10, 10) == v->getComponentAt (v->getWidth() - 10, v->getHeight() - 10), "it covers the whole window"); });
+        key (juce::KeyPress::tabKey); step ([&] { check (v->isAboutOpen() && v->shownPage() == MainView::tapePage, "keys do nothing behind it"); });
+        key (juce::KeyPress::escapeKey); step ([&] { check (! v->isAboutOpen(), "Escape closes it"); v->showAbout(); }); click ("Close"); step ([&] { check (! v->isAboutOpen(), "so does Close"); });
+
         // The assistant's button, and the ring that shows what it touches.
         step ([&]
         {

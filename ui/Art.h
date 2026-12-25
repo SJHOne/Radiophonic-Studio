@@ -13,7 +13,7 @@ const juce::Colour room { 0xff2b2f2c }, bench { 0xff4a4238 }, panel { 0xffacafab
 namespace art
 {
 #define RS_ART(name) inline juce::Image name() { return juce::ImageCache::getFromMemory (artdata::name##_png, artdata::name##_pngSize); }
-RS_ART (spools) RS_ART (pack) RS_ART (knobs) RS_ART (key_up) RS_ART (key_down) RS_ART (fader) RS_ART (jack) RS_ART (heads) RS_ART (screw) RS_ART (meter)
+RS_ART (spools) RS_ART (pack) RS_ART (knobs) RS_ART (key_up) RS_ART (key_down) RS_ART (fader) RS_ART (jack) RS_ART (heads) RS_ART (screw) RS_ART (meter) RS_ART (lampshade)
 #undef RS_ART
 inline juce::Image plate() { return juce::ImageCache::getFromMemory (artdata::plate_jpg, artdata::plate_jpgSize); }
 

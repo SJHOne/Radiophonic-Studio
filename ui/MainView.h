@@ -1,4 +1,5 @@
 #pragma once
+#include "AboutView.h"
 #include "Starters.h"
 #include "DeckView.h"
 #include "EditBlock.h"
@@ -57,7 +58,7 @@ public:
         jackfield.onMessage = [this] (juce::String t) { say (t); };
         desk.onMessage = [this] (juce::String t) { say (t); };
         multitrack.onMessage = [this] (juce::String t) { say (t); };
-        addChildComponent (bench); addChildComponent (jackfield); addChildComponent (desk); addChildComponent (multitrack);
+        addChildComponent (bench); addChildComponent (jackfield); addChildComponent (desk); addChildComponent (multitrack); addChildComponent (aboutBox);
         const char* pages[] = { "TAPE", "SOUNDS", "TREAT", "CONSOLE", "8-TRACK" }; const char* about[] = { "The tape machines and editing block", "The oscillators, keying unit, wobbulator, noise and gunfire", "The jackfield, treatments and Crystal Palace", "The mixing console, echo, remote starts and master tape", "The Leevers-Rich eight-track, for building up music in parts that keep step" };
         for (int i = 0; i < numPages; ++i) add (page[i], pages[i], juce::String (about[i]) + " (Tab for the next page)", [this, i] { showPage (i); });
         page[0].setToggleState (true, juce::dontSendNotification);
@@ -70,7 +71,7 @@ public:
         add (import, "Import", "Bring sound files in as tapes on the shelf. You can also drop files on the window.", [this] { importFiles(); });
         if (rack != nullptr) add (audio, "Audio", "Choose the audio interface and MIDI inputs", [this] { if (onAudioSettings) onAudioSettings(); });
         else                 add (audio, "Tapes", "Where this song's tapes are kept", [this] { if (onTapes) onTapes(); });
-        add (help, "Help", "Open the manual (F1)", [this] { openManual(); });
+        add (help, "Help", "The manual (F1), and about this program", [this] { helpMenu(); });
         add (masterRec, "REC MASTER", "Record everything you hear to a WAV file", [this] { toggleMaster(); });
         masterRec.setVisible (rack != nullptr);          // a host does this itself
         masterRec.setColour (juce::TextButton::buttonOnColourId, colours::red);
@@ -180,6 +181,15 @@ public:
         if (! f.existsAsFile()) say ("The manual is missing. It should be at " + f.getFullPathName());
         else say (f.startAsProcess() ? "Opening the manual" : "No program on this computer opens PDF files. The manual is at " + f.getFullPathName());
     }
+    void helpMenu()
+    {
+        juce::PopupMenu m; const juce::Component::SafePointer<MainView> safe (this);
+        m.addItem ("Open the manual (F1)", [safe] { if (safe != nullptr) safe->openManual(); });
+        m.addItem ("About Radiophonic Studio", [safe] { if (safe != nullptr) safe->showAbout(); });
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&help));
+    }
+    void showAbout() { aboutBox.setVisible (true); aboutBox.toFront (false); if (isShowing()) grabKeyboardFocus(); }
+    bool isAboutOpen() const { return aboutBox.isVisible(); }
     void refreshNow() { timerCallback(); }
     void refreshShelf() { list.updateContent(); list.repaint(); }
     juce::Component& assistantButton() { return helper; }
@@ -191,6 +201,7 @@ public:
     }
     void paintOverChildren (juce::Graphics& g) override
     {
+        if (aboutBox.isVisible()) return;
         for (auto& [id, until] : rings) if (const auto* k = knobFor (id, this)) { g.setColour (colours::amber); g.drawRoundedRectangle (ringRound (*k), 7, 3); }
     }
     enum Page { tapePage, soundPage, treatmentPage, consolePage, eightPage, numPages };
@@ -282,6 +293,7 @@ public:
 
     void resized() override
     {
+        aboutBox.setBounds (getLocalBounds());
         auto r = getLocalBounds().reduced (8);
         auto top = r.removeFromTop (64);
         auto bar = top.removeFromLeft (350);
@@ -330,6 +342,11 @@ public:
 
     bool keyPressed (const juce::KeyPress& k) override
     {
+        if (aboutBox.isVisible())                                          // nothing behind it can be worked
+        {
+            const bool shut = k == juce::KeyPress::escapeKey || k == juce::KeyPress::returnKey; if (shut) aboutBox.setVisible (false);
+            return shut || rack != nullptr;
+        }
         const auto c = juce::CharacterFunctions::toLowerCase ((juce::juce_wchar) k.getKeyCode());
         if (k.getModifiers().isCommandDown())
         {
@@ -337,7 +354,7 @@ public:
             return true;
         }
         auto* d = decks[selected];
-        if (k == juce::KeyPress::F1Key) { help.triggerClick(); return true; }
+        if (k == juce::KeyPress::F1Key) { openManual(); return true; }
         if (k == juce::KeyPress::tabKey) { showPage ((shown + 1) % numPages); return true; }
         if (c == 'p') { preview.triggerClick(); return true; }          // the shelf is on every page
         if (shown == eightPage) return (rack != nullptr || (k != juce::KeyPress::spaceKey && k != juce::KeyPress::returnKey)) && multitrack.key (k);
@@ -606,6 +623,7 @@ private:
     TreatmentView jackfield { studio, midi };
     ConsoleView desk { studio, midi };
     EightView multitrack { studio, midi };
+    AboutView aboutBox;
     int shown = tapePage;
     Knob spacing, hiss, saturation, wow, flutter, master;
     juce::TextButton newProject, openProject, saveProject, import, audio, help, helper, masterRec, page[numPages], markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, preview, put, insert, join, more;

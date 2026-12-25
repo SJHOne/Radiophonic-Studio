@@ -47,7 +47,7 @@ public:
             }
             v.choose (1); shoot ("4 loop.png");
             { v.assistantState = [] { return 1; }; v.showPage (MainView::treatmentPage); v.point ("palace.speed"); v.point ("filter1.low"); v.say ("Assistant: Filter 1 low-pass to 1000 c/s"); shoot ("9 assistant.png"); v.showPage (MainView::tapePage); }
-            s.decks[1].transport = 0; run (0.5); v.choose (0); s.setLaced (true, why); s.decks[0].transport = 1; run (1); v.setSize (1120, 760); shoot ("5 laced small.png");
+            s.decks[1].transport = 0; run (0.5); v.choose (0); s.setLaced (true, why); s.decks[0].transport = 1; run (1); v.setSize (1120, 760); shoot ("5 laced small.png"); v.showAbout(); shoot ("10 about.png");
         }
         {
             Studio p (true); MidiMap k (p); p.prepare (48000);
