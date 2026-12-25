@@ -1,5 +1,7 @@
 # Radiophonic Studio
 
+<img width="1652" height="1114" alt="image" src="https://github.com/user-attachments/assets/2fb3545e-8f73-489c-9fe9-d3057c851721" />
+
 A software version of the BBC Radiophonic Workshop's 1963-68 tape rooms.
 Research, design and phases: `E:\Claude\Ideas\radiophonic-workshop-studio.md`
 
