@@ -14,7 +14,7 @@ struct Desk
 {
     Studio s; assistant::Tools tools { s }; const int port; const juce::String key = "test-key"; assistant::Protocol protocol; std::unique_ptr<assistant::Server> server;
     std::mutex lock; std::deque<std::function<void()>> queue; std::atomic<double> clock { 0 }; std::atomic<bool> stuck { false }; juce::String said; int page = -1; juce::StringArray ringed;
-    juce::File folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-assistant", "");
+    juce::File folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("radiophonic-assistant-" + juce::Uuid().toString());      // its own, as the groups run side by side
 
     explicit Desk (int p) : port (p), protocol (p, key, "1.0", [this] (const juce::String& n, const juce::var& a) { return tools.call (n, a); })
     {
