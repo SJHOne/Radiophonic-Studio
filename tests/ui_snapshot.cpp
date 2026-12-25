@@ -56,14 +56,14 @@ public:
             const auto f = dir.getChildFile ("6 plugin.png"); f.deleteFile(); juce::FileOutputStream out (f);
             juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
         }
-        for (int size = 0; size < 2; ++size)
+        for (int size = 0; size < 3; ++size)
         {
-            Studio p; MidiMap k (p); Rack q (p); q.prepare (48000, 480); MainView v (p, k, &q); v.setSize (size ? 1120 : 1320, size ? 760 : 860); v.showPage (MainView::soundPage);
-            if (size) p.setUnit (SourceControls::second);
+            Studio p; MidiMap k (p); Rack q (p); q.prepare (48000, 480); MainView v (p, k, &q); v.setSize (size == 2 ? 2200 : size ? 1120 : 1320, size == 2 ? 1400 : size ? 760 : 860); v.showPage (MainView::soundPage);
+            if (size == 1) p.setUnit (SourceControls::second);
             p.bench.oscillator[2].square = 1; p.bench.oscillator[4].steady = 1; p.bench.oscillator[0].label = "Theme, bass"; p.bench.oscillator[5].tune (3210); p.bench.decay[2] = 11; p.bench.attack[1] = 2; p.playKey (64, true);
             std::vector<float> l (480), r (480); float* op[] = { l.data(), r.data() }; for (int i = 0; i < 50; ++i) q.process (nullptr, 0, op, 2, 480);
             v.refreshNow();
-            const auto f = dir.getChildFile (size ? "8 sources small.png" : "7 sources.png"); f.deleteFile(); juce::FileOutputStream out (f);
+            const auto f = dir.getChildFile (size == 2 ? "8 sources large.png" : size ? "8 sources small.png" : "7 sources.png"); f.deleteFile(); juce::FileOutputStream out (f);
             juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
         }
         for (int piece = 0; piece < starters::pieces; ++piece)     // the starter pieces, as laid out

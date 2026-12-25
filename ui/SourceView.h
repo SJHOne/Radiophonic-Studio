@@ -342,10 +342,11 @@ public:
         auto up = w.removeFromTop (w.getHeight() / 2); const int c = w.getWidth() / 3;
         for (auto* k : { &fine, &rate, &depth }) k->setBounds (up.removeFromLeft (c));
         w.removeFromLeft (c / 2); for (auto* k : { &scan, &wobLevel }) k->setBounds (w.removeFromLeft (c));
-        auto n = box[1].reduced (6, 5); n.removeFromTop (18); noiseOn.setBounds (n.removeFromTop (22).withSizeKeepingCentre (juce::jmin (54, n.getWidth()), 20)); noiseLevel.setBounds (n.withSizeKeepingCentre (n.getWidth(), juce::jmin (78, n.getHeight())));
+        auto n = box[1].reduced (6, 5); n.removeFromTop (18); noiseOn.setBounds (n.removeFromTop (22).withSizeKeepingCentre (juce::jmin (54, n.getWidth()), 20));
         auto b = box[2].reduced (6, 5); ricochet.setBounds (b.getRight() - 92, b.getY(), 92, 20); b.removeFromTop (22);
         const int bh = juce::jlimit (22, 34, b.getHeight() / 3); fire.setBounds (b.removeFromBottom (bh).reduced (1)); const int k4 = b.getWidth() / 4;
         for (auto* k : { &gunDecay, &cutoff, &gunRate, &gunLevel }) k->setBounds (b.removeFromLeft (k4));
+        const int nh = juce::jmin (k4 + 28, n.getHeight()); noiseLevel.setBounds (juce::Rectangle<int> (juce::jmin (k4, n.getWidth()), nh).withCentre ({ n.getCentreX(), juce::jmax (n.getY() + nh / 2, b.getCentreY()) }));      // like the gunfire's, and in line with them
     }
 
 private:
