@@ -218,6 +218,13 @@ Cubase's auto save includes the plugin.
 In Visual Studio Installer, **Modify**, tick **Desktop development with C++**, with **C++ CMake tools for Windows**. Then **File > Open > Folder** and choose this folder.
 Choose **Radiophonic Studio.exe** beside the green arrow and press F5. The settings are in `CMakePresets.json`, and it builds in `build/visual-studio`, apart from the releases.
 
+## Making a release
+1. Give `CMakeLists.txt` a new version, commit it and push.
+2. Run `installer/Make release.bat`. It builds in `build/full`, runs every test, makes the installer and puts it on GitHub as a draft, which only the owners can see.
+3. Look the draft over on GitHub, under Releases, and press **Publish**.
+
+With `-NoUpload` it stops once the installer is made. Uploading needs the GitHub CLI: `winget install GitHub.cli`, then `gh auth login`.
+
 ## Build and test (PowerShell)
     $bin = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
     & "$bin\cmake.exe" -S . -B build/full -G "Visual Studio 17 2022" -A x64
