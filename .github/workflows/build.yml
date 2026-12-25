@@ -1,0 +1,63 @@
+# Builds the app, both plugins and the installer on GitHub's own Windows machine, and runs every test.
+# The installer is at the foot of each run's page, under Artifacts.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:            # the "Run workflow" button
+
+permissions:
+  contents: read
+
+# A newer push stops the build of an older one.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022       # has Visual Studio 2022, CMake and Inno Setup 6
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      # The window tests need a screen larger than the machine starts with.
+      - name: Set the screen size
+        shell: powershell
+        continue-on-error: true
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Configure
+        run: cmake -S . -B build/full -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        run: cmake --build build/full --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build/full -C Release -j 2 --timeout 600 --output-on-failure
+
+      - name: Keep the test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: |
+            build/full/Testing/Temporary/*.log
+            build/full/ui_test.txt
+          if-no-files-found: ignore
+
+      - name: Make the installer
+        shell: cmd
+        run: call "installer\Make installer.bat" nopause
+
+      - name: Keep the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: Radiophonic Studio installer
+          path: build/full/installer/*.exe
+          if-no-files-found: error
+          retention-days: 30

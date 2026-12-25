@@ -4,6 +4,7 @@ rem Needs Inno Setup 6, from jrsoftware.org: installed as usual, or unpacked in 
 setlocal
 cd /d "%~dp0.."
 set "CMAKE=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+if not exist "%CMAKE%" set "CMAKE=cmake"
 set "ISCC=%CD%\tools\inno\ISCC.exe"
 if not exist "%ISCC%" set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
 if not exist "%ISCC%" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
