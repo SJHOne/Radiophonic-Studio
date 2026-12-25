@@ -308,6 +308,7 @@ public:
     bool trackToShelf (int track);                         // A to B, or everything on it
     bool shelfToTrack (int shelfIndex, int track);         // laid down from mark A
     bool undoEight(), redoEight();
+    size_t eightChanges() const { return eight.undo.size(); }                // that can be undone
 
     /** The master tape: records the console's main output, and goes on the shelf when stopped. Message thread. */
     static constexpr double masterInches = 15 * 60 * 10;   // ten minutes

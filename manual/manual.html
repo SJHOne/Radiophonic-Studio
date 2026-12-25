@@ -69,7 +69,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <ol class="key">
 <li><b>Project:</b> new, open, save, import sound files, audio and MIDI settings, help. You can also drop sound files on the window.</li>
 <li><b>REC MASTER</b> records everything you hear to a WAV file. The menu beside it chooses what the MIDI keyboard plays.</li>
-<li><b>Tape sound</b> for all machines, and the loudness of your loudspeakers (<b>Monitor</b>).</li>
+<li><b>Tape sound</b> for all machines, the <b>Assistant</b> button (see “Working with an AI assistant”), and the loudness of your loudspeakers (<b>Monitor</b>).</li>
 <li><b>The five pages.</b> The small meter shows the level going out.</li>
 <li><b>Reels.</b> Drag one to rock the tape past the replay head by hand.</li>
 <li><b>Heads:</b> erase, record and replay. They light when in use.</li>
@@ -357,7 +357,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <table><tr><th>Plugin</th><th>Where to load it</th><th>What it does</th></tr>
 <tr><td>Radiophonic Studio</td><td>As an insert effect on a track</td><td>Records and treats the track’s sound, and makes tape echo</td></tr>
 <tr><td>Radiophonic Studio Instrument</td><td>As an instrument track</td><td>Plays tapes and sound sources from MIDI, with a separate output for each machine. It has no audio input</td></tr></table>
-<p>All five pages work as in the app. The song saves the settings, and Cubase makes the final file, so there is no <b>REC MASTER</b>. Your audio interface belongs to Cubase, so <b>Audio</b> is replaced by <b>Tapes</b>. In place of plugin slots there is a panel for starting with the song.</p>
+<p>All five pages work as in the app. The song saves the settings, and Cubase makes the final file, so there is no <b>REC MASTER</b>. Your audio interface belongs to Cubase, so <b>Audio</b> is replaced by <b>Tapes</b>. The <b>Assistant</b> is in the app only. In place of plugin slots there is a panel for starting with the song.</p>
 <fig src="cubase" crop="1062,584,250,246" marks="1078,621 1105,640 1277,790" wide="46">The panel for starting with the song.</fig>
 <ol class="key">
 <li>This machine starts, stops and finds its place with the song.</li>
@@ -376,7 +376,34 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <li><b>Moving work:</b> <b class="k">Save</b> and <b class="k">Open</b> in the plugin use the same projects as the app.</li>
 </ul>
 
-<h1 class="on">Saving and safety</h1>
+<h1 id="assistant">Working with an AI assistant</h1>
+<p>An AI assistant on your computer, such as Claude, can work the studio’s controls while you watch. It can set up a sound you describe, show you round, find out why something is silent, or do the dull jobs. It turns the same knobs you do and makes no sounds of its own. This is in the app only, and is off until you switch it on.</p>
+<h2>Connecting Claude Code</h2>
+<ol>
+<li>Press <b class="k">Assistant</b> and choose <b>Let an assistant work the controls</b>. The button turns green.</li>
+<li>Press it again and choose <b>Copy the command for Claude Code</b>. Paste the command into a terminal and press Enter. You do this only once.</li>
+<li>Start Claude Code again, and ask for something. The studio must be open first.</li>
+</ol>
+<p>For another assistant that accepts MCP servers by web address, choose <b>Copy the settings for other assistants</b>.</p>
+<h2>Things to ask</h2>
+<ul>
+<li>“Show me how the Crystal Palace works, one knob at a time.”</li>
+<li>“Why can’t I hear machine 2?”</li>
+<li>“Make a cold wind from white noise, and explain each step.”</li>
+<li>“Dub this note as a scale, and name the tapes.”</li>
+<li>“Write down how I made this sound, as a recipe.”</li>
+</ul>
+<h2>What you will see</h2>
+<p>The button turns amber while it works. Each thing it does is written at the bottom of the window, and any knob it turns on the page you are looking at gets an amber ring. Take hold of a knob at any time: yours is the hand that counts.</p>
+<table><tr><th width="50%">It can</th><th width="50%">Only you can</th></tr>
+<tr><td class="w" width="50%">Turn knobs and faders, plug cords, work the machines, cut, join, dub, measure, and name tapes</td><td>Turn <b>Monitor</b>, open microphones, or record from an input</td></tr>
+<tr><td class="w" width="50%">Export tapes, and save a copy of the project, in <b>Documents\Radiophonic Studio\Assistant</b>. It never replaces a file</td><td>Open, save or start a project, import files, load plugins, and take tapes off the shelf</td></tr></table>
+<p><b>To undo:</b> press <b class="k">Assistant</b> and choose <b>Undo its last change</b>, or ask it to. Anything you have altered since is left alone. The same menu lists what it has done.</p>
+<p><b>It cannot hear.</b> It can only measure a recording, so tell it what you hear.</p>
+<p><b>If it cannot connect:</b> is the studio open, and the <b class="k">Assistant</b> button green? Did you start the assistant again after adding the command? If two copies of the studio are open, close one.</p>
+<p><b>Privacy:</b> only programs on this computer can connect, and they need the key in the command you copied. Keep that to yourself. The assistant sees the names, notes and settings in your project, and passes them to the company that runs it. It is not sent the sound itself, only measurements.</p>
+
+<h1>Saving and safety</h1>
 <ul>
 <li>A project is a folder with one WAV file for each tape. Move or copy the whole folder. Undo history is not saved.</li>
 <li>While you have unsaved work, the app keeps a safety copy, renewed every minute. If the app or the computer stops unexpectedly, it offers the work back at the next start. Press <b class="k">Save</b> to keep it.</li>
@@ -403,7 +430,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <tr><td class="w" width="27%">Cubase does not list the plugins</td><td>Rescan in <b>Studio</b>, <b>VST Plug-in Manager</b>.</td></tr>
 <tr><td class="w" width="27%">Cubase says a tape is missing</td><td>Press <b class="k">Tapes</b> in the plugin and point it at the folder that holds them.</td></tr></table>
 
-<h1 class="on">What is real and what is a guess</h1>
+<h1>What is real and what is a guess</h1>
 <p>The studio follows written accounts of the Workshop’s equipment, chiefly BBC Engineering Monograph 51 and Ray White’s history. Where they give figures, those are used. Where they do not, the values were set by judgement and may differ from the real machines.</p>
 <table><tr><th>From written sources</th><th>Our own guesses</th></tr>
 <tr><td class="w" width="50%">Keying unit attack times of 0.01, 0.03 and 0.07 of a second, and decay of 0.2 to 5</td><td>The spacing of the decay steps, and how far oscillators drift</td></tr>

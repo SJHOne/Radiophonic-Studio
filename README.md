@@ -207,6 +207,7 @@ Cubase's auto save includes the plugin.
 - `art/icon.png` the lampshade icon: `render.py` makes it with `-- folder icon`, and `pack.py` crops it
 - `manual/` the manual: `manual.html`, and `build.py`, which makes the PDF with Chrome or Edge. For new pictures, run `ui_snapshot --manual folder` and then `build.py folder`. Build again afterwards, so that the PDF goes with the programs
 - `installer/` the installer, for the current user only. It needs Inno Setup 6, installed or unpacked in `tools/inno` (not in git). It refuses to run while Cubase or the app is using a file. `/VST3DIR=folder` puts the plugins elsewhere, for tests
+- `assistant/` the MCP server, app only: `Tools.h` what an assistant may do, `Protocol.h` the messages (2026-07-28 and the older handshake), `Server.h` the connection (this computer only, port 47163, with a key), `Assistant.h` the switch, `Listen.h` measuring
 - `ui/` the five pages; `app/` audio, MIDI and window; `plugin/` the VST3 effect and instrument
 - `tests/` engine, workflow and interface tests, window snapshots, audio demo
 
@@ -216,7 +217,7 @@ Cubase's auto save includes the plugin.
     & "$bin\cmake.exe" --build build/full --config Release --parallel
     & "$bin\ctest.exe" --test-dir build/full -C Release -j8
 
-Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 61 test groups; add `-R console`, for example,
+Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 69 test groups; add `-R console`, for example,
 to run only those with that word in their name. Both plugins should also pass pluginval at strictness 10; there is a copy in
 `E:\Claude\CrystalPalace\tools\pluginval`.
 
@@ -233,6 +234,7 @@ To check the audio interface, playing only silence and keeping nothing:
 - New jacks (`Source`) and sockets (`Socket`) also go at the end of their lists, because projects save them as numbers. New features must start
   "not in use", so that older projects sound the same.
 - New automatable knobs go at the end of the list in `plugin/Processor.h`.
+- The assistant's tools do only what a person could do at the panels: no sound made in code, no microphones, no Monitor knob, no file replaced, and every change can be taken back. They run on the message thread; only dubbing and measuring work elsewhere, on copies. `assistant_tests serve 60` keeps a silent studio on port 47290 for a client to try (key `test-key`).
 - The eight-track is eight tapes following one transport: `Bench` writes the path it took to `trace`, and the tracks follow it as `path`. Tracks that play run before
   the treatments and console, and tracks that record run after them, so copies are exactly in step.
 - The audio thread only calls `process()`, `setPosition()` and `begin()`.

@@ -75,6 +75,11 @@ if(RS_BUILD_JUCE)
   target_compile_definitions(rack INTERFACE JUCE_PLUGINHOST_VST3=1)
   target_link_libraries(rack INTERFACE studio juce::juce_audio_utils)
 
+  # The MCP server, by which an AI assistant can work the controls. App only.
+  add_library(assistant INTERFACE)
+  target_include_directories(assistant INTERFACE assistant)
+  target_link_libraries(assistant INTERFACE studio)
+
   # Rendered artwork, made by art/render.py and art/pack.py.
   file(GLOB RS_IMAGES CONFIGURE_DEPENDS art/images/*)
   juce_add_binary_data(artwork HEADER_NAME ArtData.h NAMESPACE artdata SOURCES ${RS_IMAGES})
@@ -85,6 +90,15 @@ if(RS_BUILD_JUCE)
   target_link_libraries(studio_tests PRIVATE studio juce::juce_recommended_config_flags)
   foreach(group session machines kinds edits files character sources treating autosave console eight audition)
     add_test(NAME studio_${group} COMMAND studio_tests ${group})
+  endforeach()
+
+  # The assistant's tools and connection, by real requests over the wire. "serve" keeps it running for other clients to try.
+  juce_add_console_app(assistant_tests PRODUCT_NAME "assistant_tests")
+  target_sources(assistant_tests PRIVATE tests/assistant_tests.cpp)
+  target_compile_definitions(assistant_tests PRIVATE ${RS_COMMON_DEFS})
+  target_link_libraries(assistant_tests PRIVATE assistant juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+  foreach(group connection protocols controls taping editing listening taking_back safety)
+    add_test(NAME assistant_${group} COMMAND assistant_tests ${group})
   endforeach()
 
   # The starter tapes and pieces. With a folder as well, it writes each piece there as a WAV file.
@@ -113,7 +127,7 @@ if(RS_BUILD_JUCE)
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:RadiophonicStudioApp,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:RadiophonicStudioApp,JUCE_VERSION>")
   target_include_directories(RadiophonicStudioApp PRIVATE ui)
-  target_link_libraries(RadiophonicStudioApp PRIVATE rack artwork
+  target_link_libraries(RadiophonicStudioApp PRIVATE rack assistant artwork
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
   # The manual, made by manual/build.py, goes with each program: Help looks for it there.
@@ -147,7 +161,7 @@ if(RS_BUILD_JUCE)
   target_sources(ui_test PRIVATE tests/ui_test.cpp)
   target_include_directories(ui_test PRIVATE ui)
   target_compile_definitions(ui_test PRIVATE ${RS_COMMON_DEFS})
-  target_link_libraries(ui_test PRIVATE rack artwork juce::juce_recommended_config_flags)
+  target_link_libraries(ui_test PRIVATE rack assistant artwork juce::juce_recommended_config_flags)
   add_test(NAME ui COMMAND ui_test "${CMAKE_BINARY_DIR}/ui_test.txt")
 
   # A tiny synth that can be told to misbehave, and the plugin rack's tests.

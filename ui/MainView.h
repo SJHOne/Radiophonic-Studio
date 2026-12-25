@@ -13,6 +13,8 @@ class MainView : public juce::Component, public juce::FileDragAndDropTarget, pri
 {
 public:
     std::function<void()> onAudioSettings, onTapes;
+    std::function<void()> onAssistant;                   // its menu; app only
+    std::function<int()> assistantState;                 // 0 off, 1 on, 2 at work
     std::function<void()> onTitle;                       // project name or saved state changed
     juce::File project;
     juce::String deviceNote, autosaveNote;               // shown when no message is
@@ -80,6 +82,9 @@ public:
         });
         toggle (sound, "Tape sound", "Hiss, saturation, dullness, wow and flutter. Off gives perfectly clean tape.", [this] { studio.tapeSound = sound.getToggleState(); });
         for (auto id : { juce::ToggleButton::textColourId, juce::ToggleButton::tickColourId, juce::ToggleButton::tickDisabledColourId }) { lace.setColour (id, colours::cream); sound.setColour (id, colours::cream); }
+
+        add (helper, "Assistant", "Let an AI assistant on this computer work the controls, while you watch. Green: switched on. Amber: at work.", [this] { if (onAssistant) onAssistant(); });
+        helper.setVisible (rack != nullptr); helper.setClickingTogglesState (false);
 
         keys.addItem ("Keyboard off", 1);
         for (int i = 0; i < 3; ++i) keys.addItem ("Keys play machine " + juce::String (i + 1), i + 2);
@@ -176,6 +181,18 @@ public:
         else say (f.startAsProcess() ? "Opening the manual" : "No program on this computer opens PDF files. The manual is at " + f.getFullPathName());
     }
     void refreshNow() { timerCallback(); }
+    void refreshShelf() { list.updateContent(); list.repaint(); }
+    juce::Component& assistantButton() { return helper; }
+    /** Rings a knob or fader for a few seconds. False if it is not to be seen. */
+    bool point (const juce::String& id)
+    {
+        const auto* k = knobFor (id, this); if (k == nullptr) return false;
+        rings[id] = juce::Time::getMillisecondCounter() + 4000; repaint (ringRound (*k).getSmallestIntegerContainer().expanded (4)); return true;
+    }
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        for (auto& [id, until] : rings) if (const auto* k = knobFor (id, this)) { g.setColour (colours::amber); g.drawRoundedRectangle (ringRound (*k), 7, 3); }
+    }
     enum Page { tapePage, soundPage, treatmentPage, consolePage, eightPage, numPages };
     int shownPage() const { return shown; }
     SourceView& sourcesPage() { return bench; }
@@ -270,7 +287,7 @@ public:
         auto bar = top.removeFromLeft (350);
         auto row = bar.removeFromTop (30);
         for (auto* b : { &newProject, &openProject, &saveProject, &import, &audio, &help }) b->setBounds (row.removeFromLeft (58).reduced (2));
-        row = bar.removeFromTop (28); lace.setBounds (row.removeFromLeft (168).reduced (2)); sound.setBounds (row.reduced (2));
+        row = bar.removeFromTop (28); lace.setBounds (row.removeFromLeft (168).reduced (2)); if (rack != nullptr) helper.setBounds (row.removeFromRight (80).reduced (2)); sound.setBounds (row.reduced (2));
         auto right = top.removeFromRight (354);
         row = right.removeFromTop (30);
         masterRec.setBounds (row.removeFromLeft (140).reduced (2)); keys.setBounds (row.reduced (2));
@@ -358,6 +375,8 @@ private:
         lace.setToggleState (studio.laced, juce::dontSendNotification); sound.setToggleState (studio.tapeSound, juce::dontSendNotification);
         masterRec.setToggleState (studio.isMasterRunning(), juce::dontSendNotification);
         if (++messageAge > 30 * 8) message.clear();
+        for (auto i = rings.begin(); i != rings.end();) { const bool over = juce::Time::getMillisecondCounter() > i->second; if (const auto* k = knobFor (i->first, this)) repaint (ringRound (*k).getSmallestIntegerContainer().expanded (4)); if (over) i = rings.erase (i); else ++i; }
+        if (assistantState) { const int now = assistantState(); if (now != helperShown) { helperShown = now; helper.setColour (juce::TextButton::buttonOnColourId, now == 2 ? colours::amber : colours::green); helper.setToggleState (now > 0, juce::dontSendNotification); helper.repaint(); } }
         if (list.getNumRowsOnScreen() >= 0 && shelfCount != studio.shelf.size()) { const bool grew = studio.shelf.size() > shelfCount; shelfCount = studio.shelf.size(); list.updateContent(); if (grew) list.selectRow ((int) shelfCount - 1); }
         const int heard = studio.auditioning();
         if (heard != previewShown) { previewShown = heard; list.repaint(); }
@@ -385,6 +404,12 @@ private:
         b.setButtonText (text); b.setTooltip (tip); b.setWantsKeyboardFocus (false); b.onClick = std::move (f); addAndMakeVisible (b);
     }
 
+    static const Knob* knobFor (const juce::String& id, const juce::Component* in)
+    {
+        for (auto* c : in->getChildren()) if (c->isVisible()) { if (auto* k = dynamic_cast<const Knob*> (c); k != nullptr && k->controlId() == id) return k; if (auto* k = knobFor (id, c)) return k; }
+        return nullptr;
+    }
+    juce::Rectangle<float> ringRound (const Knob& k) const { return getLocalArea (&k, k.getLocalBounds()).toFloat().expanded (1); }
     int deckNow() const { return studio.laced ? 0 : selected; }
     double angle() const { return angleBox.getSelectedId(); }
     double first() const { const auto& d = studio.decks[(size_t) deckNow()]; return juce::jmin (d.markA, d.markB); }
@@ -583,7 +608,7 @@ private:
     EightView multitrack { studio, midi };
     int shown = tapePage;
     Knob spacing, hiss, saturation, wow, flutter, master;
-    juce::TextButton newProject, openProject, saveProject, import, audio, help, masterRec, page[numPages], markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, preview, put, insert, join, more;
+    juce::TextButton newProject, openProject, saveProject, import, audio, help, helper, masterRec, page[numPages], markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, preview, put, insert, join, more;
     juce::ToggleButton lace, sound, wave;
     juce::ComboBox keys, angleBox, noteBox;
     juce::Label bpm;
@@ -593,6 +618,7 @@ private:
     juce::ThreadPool jobs { juce::ThreadPoolOptions{}.withNumberOfThreads (2) };
     juce::Rectangle<int> benchArea, editArea, shelfArea, rackArea, infoArea, statusArea, meterArea, knobArea;
     juce::String message; juce::File masterFile;
+    std::map<juce::String, juce::uint32> rings; int helperShown = 0;
     float opening = -1;                                  // where openMain has got to, or -1
     int selected = 0, messageAge = 0, previewShown = 0; size_t shelfCount = 0; bool wasChanged = false, dropping = false, preparing = false;
 };

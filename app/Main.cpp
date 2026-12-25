@@ -1,5 +1,6 @@
 #include "MainView.h"
 #include "Autosave.h"
+#include "Assistant.h"
 
 /** Connects the bench to an audio interface and MIDI. */
 class Devices : private juce::AudioIODeviceCallback, private juce::MidiInputCallback
@@ -128,8 +129,31 @@ public:
         autosave = std::make_unique<Autosave> (*studio);
         autosave->project = [this] { return window->view->project; };
         autosave->onProblem = [this] (juce::String t) { window->view->say (t); };
+        setUpAssistant();
         offerRecovery();
         everySecond.startTimer (1000);
+    }
+    /** Off until someone switches it on; after that it is remembered, and the button shows it. */
+    void setUpAssistant()
+    {
+        auto& p = *properties.getUserSettings(); helper = std::make_unique<Assistant> (*studio, p.getValue ("assistantKey"), getApplicationVersion()); p.setValue ("assistantKey", helper->getKey());
+        helper->showIn (*window->view); window->view->onAssistant = [this] { assistantMenu(); };
+        if (p.getBoolValue ("assistant")) turnAssistant (true);
+    }
+    void turnAssistant (bool on)
+    {
+        juce::String why; const bool ok = helper->turn (on, why); if (ok) properties.getUserSettings()->setValue ("assistant", on);
+        window->view->say (! ok ? why : on ? "An assistant on this computer may now work the controls. To connect one, press Assistant and copy the command." : "The assistant is switched off");
+    }
+    void assistantMenu()
+    {
+        juce::PopupMenu m, did; const auto& diary = helper->tools.diary(); for (int i = juce::jmax (0, diary.size() - 25); i < diary.size(); ++i) did.addItem (diary[i], false, false, nullptr);
+        m.addItem ("Let an assistant work the controls", true, helper->isOn(), [this] { turnAssistant (! helper->isOn()); }); m.addSeparator();
+        m.addItem ("Copy the command for Claude Code", [this] { juce::SystemClipboard::copyTextToClipboard (helper->claudeCommand()); window->view->say ("Copied. Paste it into a terminal once, then start Claude Code again. It holds a private key."); });
+        m.addItem ("Copy the settings for other assistants", [this] { juce::SystemClipboard::copyTextToClipboard (helper->details()); window->view->say ("Copied, as the JSON that most assistants take. It holds a private key."); }); m.addSeparator();
+        m.addSubMenu ("What it has done", did, diary.size() > 0);
+        m.addItem ("Undo its last change", diary.size() > 0, false, [this] { juce::String t; if (! helper->tools.undoLast (t)) window->view->say (t); });
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (window->view->assistantButton()));
     }
     /** If the last session ended without saving or discarding its work, offer it back. */
     void offerRecovery()
@@ -153,7 +177,7 @@ public:
         if (window == nullptr) { devices.reset(); rack.reset(); midi.reset(); studio.reset(); return; }
         properties.getUserSettings()->setValue ("window", window->getWindowStateAsString());
         properties.getUserSettings()->setValue ("midi", midi->toText());
-        everySecond.stopTimer(); autosave.reset();
+        everySecond.stopTimer(); if (window != nullptr) { window->view->assistantState = nullptr; window->view->onAssistant = nullptr; } helper.reset(); autosave.reset();
         devices.reset(); window.reset(); rack.reset(); midi.reset(); studio.reset();
         properties.saveIfNeeded();
     }
@@ -204,7 +228,7 @@ private:
     juce::ApplicationProperties properties;
     std::unique_ptr<juce::PropertiesFile> blank;
     std::unique_ptr<Studio> studio; std::unique_ptr<MidiMap> midi; std::unique_ptr<Rack> rack; std::unique_ptr<Devices> devices; std::unique_ptr<Window> window;
-    std::unique_ptr<Autosave> autosave;
+    std::unique_ptr<Autosave> autosave; std::unique_ptr<Assistant> helper;
     juce::TimedCallback everySecond { [this] { autosave->check(); window->view->autosaveNote = autosave->note(); } };
 };
 

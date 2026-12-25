@@ -1,4 +1,6 @@
 #include "MainView.h"
+#include "Assistant.h"
+#include <thread>
 
 /** Works through a session by clicking and typing. Steps wait for the message loop between actions. */
 class UiTest : public juce::JUCEApplication, private juce::Timer
@@ -243,6 +245,28 @@ private:
         step ([&] { v->showPage (MainView::eightPage); }); key ('p'); step ([&] { run (0.1); check (s.auditioning() != 0, "P plays it, on the eight-track page too"); v->showPage (MainView::tapePage); });
         click ("Lace up"); step ([&] { run (0.1); check (s.auditioning() == 0 && s.decks[0].name == "Tone", "lacing it up ends the preview"); s.reset(); run (0.2); s.putOnShelf (tape::Strip::blank (9), "Piece", {}); });
 
+        // The assistant's button, and the ring that shows what it touches.
+        step ([&]
+        {
+            auto& b = dynamic_cast<juce::TextButton&> (v->assistantButton()); int state = 0, menus = 0; v->assistantState = [&state] { return state; }; v->onAssistant = [&menus] { ++menus; }; v->refreshNow(); check (! b.getToggleState(), "the assistant's light is out");
+            state = 1; v->refreshNow(); const auto on = b.findColour (juce::TextButton::buttonOnColourId); check (b.getToggleState(), "lit when it is on"); state = 2; v->refreshNow(); check (b.findColour (juce::TextButton::buttonOnColourId) != on, "another colour when it is at work"); b.onClick(); check (menus == 1, "its menu");
+            v->showPage (MainView::treatmentPage); check (v->point ("palace.speed") && ! v->point ("machine1.speed") && ! v->point ("nonsense"), "rings what is on show, and nothing else"); v->createComponentSnapshot (v->getLocalBounds()); v->assistantState = nullptr; v->onAssistant = nullptr; v->showPage (MainView::tapePage);
+        });
+
+        // The same, by a real request from another program, through this window's own message loop.
+        step ([&]
+        {
+            helper = std::make_unique<Assistant> (s, juce::String(), "1", 47291); helper->showIn (*v); juce::String why; check (helper->getKey().length() == 32 && helper->turn (true, why), "switched on " + why); v->refreshNow(); check (dynamic_cast<juce::TextButton&> (v->assistantButton()).getToggleState(), "and its light is lit");
+            caller = std::thread ([&]
+            {
+                const juce::String body = R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"set_controls","arguments":{"changes":[{"id":"spacing","value":21}]}}})"; juce::StreamingSocket c; if (! c.connect ("127.0.0.1", 47291, 2000)) { answered = true; return; }
+                const auto m = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:47291\r\nAuthorization: Bearer " + helper->getKey() + "\r\nContent-Length: " + juce::String (body.length()) + "\r\n\r\n" + body; c.write (m.toRawUTF8(), (int) m.getNumBytesAsUTF8());
+                char part[4096]; for (;;) { if (c.waitUntilReady (true, 5000) != 1) break; const int n = c.read (part, 4096, false); if (n <= 0) break; reply << juce::String::fromUTF8 (part, n); } answered = true;
+            });
+            waiting = [&] { return answered.load(); };
+        });
+        step ([&] { caller.join(); check (reply.startsWith ("HTTP/1.1 200") && s.spacing == 21, "a request turns a knob: " + reply.fromFirstOccurrenceOf ("\r\n\r\n", false, false).substring (0, 120)); juce::String why; check (helper->turn (false, why) && ! helper->isOn(), "switched off"); v->assistantState = nullptr; helper.reset(); s.spacing = 12; });
+
         // Bringing back autosaved work.
         step ([&]
         {
@@ -269,6 +293,6 @@ private:
     Studio s; MidiMap m { s }; Rack r { s }; std::unique_ptr<MainView> v;
     std::vector<std::function<void()>> steps; std::function<bool()> waiting;
     size_t next = 0, count = 0; int failures = 0, patience = 0; int64_t clock = 0;
-    juce::String log; juce::File report, wav, bad;
+    juce::String log, reply; juce::File report, wav, bad; std::unique_ptr<Assistant> helper; std::thread caller; std::atomic<bool> answered { false };
 };
 START_JUCE_APPLICATION (UiTest)

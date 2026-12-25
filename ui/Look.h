@@ -275,6 +275,7 @@ public:
         p.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
     }
     juce::Slider slider;
+    const juce::String& controlId() const { return id; }
 
 private:
     Studio& studio; MidiMap& midi;
