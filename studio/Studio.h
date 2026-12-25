@@ -211,7 +211,12 @@ struct Wiring
     }
 };
 
-struct ShelfTape { juce::String name, notes; tape::Strip strip; juce::String lost; };
+struct ShelfTape
+{
+    juce::String name, notes; tape::Strip strip; juce::String lost;
+    int id = fresh();                                      // to know it by, wherever it is on the shelf
+    static int fresh() { static std::atomic<int> n { 0 }; return ++n; }
+};
 
 /** Everything behind the tape bench except its interface, so the app and the plugin can share it.
     process() belongs to the audio thread; everything else, unless noted, to the message thread. */
@@ -350,6 +355,12 @@ public:
     bool restoreToShelf();
     juce::String freshName (const juce::String& stem) const;
 
+    /** Plays a tape straight from the shelf, at 15 ips, over the loudspeaker only: it is in no recording and no render,
+        and leaves the machines alone. A loop goes round until stopped. */
+    bool audition (int shelfIndex, juce::String& why);
+    void stopAudition();
+    int auditioning() const { return previewId; }          // the tape's id, or 0
+
     bool cutOut (int deck, double angle);
     bool keepOnly (int deck, double angle);
     bool copyOut (int deck, double angle);
@@ -402,6 +413,12 @@ private:
     void remember (Deck&, const juce::String& what);
     void put (Deck&, const tape::Strip&);
     std::pair<double, double> selection (const Deck&) const;
+    Deck preview { 2 };                                    // plays tapes on the shelf
+    std::unique_ptr<tape::Strip> previewNext;              // waits for the last one to fade out
+    int previewId = 0; bool previewReady = false;          // message thread
+    std::atomic<bool> previewSilent { true };
+    float previewHearing = 0;                              // audio thread
+    void startAudition();
     void prepareSettings (int deck, tape::BenchSettings&, bool isLaced, int machines) const;
     void moveDeck (Deck&, tape::BenchSettings&, double sr, double pathEnd);
 

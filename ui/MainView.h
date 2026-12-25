@@ -119,6 +119,7 @@ public:
         // Shelf.
         list.setModel (this); list.setRowHeight (38); addAndMakeVisible (list);
         add (put, "Lace up", "Put the chosen tape on the selected machine (double-click)", [this] { lacePicked(); });
+        add (preview, "Preview", "Hear the chosen tape without lacing it up (P). Press again to stop. It plays at 15 inches a second, over the loudspeaker only, and is not recorded.", [this] { previewPicked(); });
         add (insert, "Insert at A", "Splice the chosen tape in at mark A", [this] { edit (studio.insertShelf (deckNow(), picked(), false, angle()), "Inserted"); });
         add (join, "Join to end", "Splice the chosen tape on after the last sound on the selected machine (J)", [this] { edit (studio.insertShelf (deckNow(), picked(), true, angle()), "Joined on"); });
         add (more, "More", "Rename, export, remove", [this] { shelfMenu(); });
@@ -290,7 +291,7 @@ public:
         auto s = shelfArea.reduced (8); s.removeFromTop (20);
         auto buttons = s.removeFromBottom (60); s.removeFromBottom (4);
         list.setBounds (s);
-        row = buttons.removeFromTop (30); put.setBounds (row.removeFromLeft (row.getWidth() / 2).reduced (2)); insert.setBounds (row.reduced (2));
+        row = buttons.removeFromTop (30); { const int third = row.getWidth() / 3; preview.setBounds (row.removeFromLeft (third).reduced (2)); put.setBounds (row.removeFromLeft (third).reduced (2)); insert.setBounds (row.reduced (2)); }
         join.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (2)); more.setBounds (buttons.reduced (2));
 
         bench.setBounds (r); jackfield.setBounds (r); desk.setBounds (r); multitrack.setBounds (r);
@@ -321,6 +322,7 @@ public:
         auto* d = decks[selected];
         if (k == juce::KeyPress::F1Key) { help.triggerClick(); return true; }
         if (k == juce::KeyPress::tabKey) { showPage ((shown + 1) % numPages); return true; }
+        if (c == 'p') { preview.triggerClick(); return true; }          // the shelf is on every page
         if (shown == eightPage) return (rack != nullptr || (k != juce::KeyPress::spaceKey && k != juce::KeyPress::returnKey)) && multitrack.key (k);
         if (shown != tapePage && c != 'r' && k != juce::KeyPress::spaceKey && ! (c >= '1' && c <= '3')) return false;    // no unseen editing
         if (rack == nullptr && (k == juce::KeyPress::spaceKey || k == juce::KeyPress::returnKey)) return false;      // the host's own transport keys
@@ -357,6 +359,10 @@ private:
         masterRec.setToggleState (studio.isMasterRunning(), juce::dontSendNotification);
         if (++messageAge > 30 * 8) message.clear();
         if (list.getNumRowsOnScreen() >= 0 && shelfCount != studio.shelf.size()) { const bool grew = studio.shelf.size() > shelfCount; shelfCount = studio.shelf.size(); list.updateContent(); if (grew) list.selectRow ((int) shelfCount - 1); }
+        const int heard = studio.auditioning();
+        if (heard != previewShown) { previewShown = heard; list.repaint(); }
+        const bool thisOne = heard != 0 && juce::isPositiveAndBelow (picked(), (int) studio.shelf.size()) && studio.shelf[(size_t) picked()].id == heard;
+        preview.setButtonText (thisOne ? "Stop" : "Preview"); preview.setToggleState (thisOne, juce::dontSendNotification);
         if (studio.changedSinceSave != wasChanged) changed();
         repaint (infoArea); repaint (statusArea); repaint (meterArea);
     }
@@ -513,11 +519,19 @@ private:
         art::cached (g, { 2, 4, 30, 30 }, "reel", [] (juce::Graphics& p, juce::Rectangle<float> r, juce::Image&) { art::draw (p, art::pack(), r.withSizeKeepingCentre (21, 21)); art::drawSpool (p, r.getCentre(), 11.5f, 0); });
         g.setColour (colours::ink); g.setFont (juce::FontOptions (13.0f, juce::Font::bold)); g.drawText (t.name, 34, 3, w - 38, 17, juce::Justification::left);
         g.setFont (juce::FontOptions (11.5f));
-        g.drawText (juce::String (t.strip.lengthInches(), 2) + " in, " + juce::String (t.strip.lengthInches() / 15, 2) + " s" + (t.strip.isLoop() ? ", loop" : "") + (t.lost.isNotEmpty() ? ", MISSING" : ""), 34, 19, w - 38, 15, juce::Justification::left);
+        g.drawText (juce::String (t.strip.lengthInches(), 2) + " in, " + juce::String (t.strip.lengthInches() / 15, 2) + " s" + (t.strip.isLoop() ? ", loop" : "") + (t.lost.isNotEmpty() ? ", MISSING" : t.id == studio.auditioning() ? ", PLAYING" : ""), 34, 19, w - 38, 15, juce::Justification::left);
     }
     juce::String getTooltipForRow (int row) override { return juce::isPositiveAndBelow (row, (int) studio.shelf.size()) ? studio.shelf[(size_t) row].notes : juce::String(); }
     void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override { lacePicked(); }
     void listBoxItemClicked (int, const juce::MouseEvent& e) override { if (e.mods.isPopupMenu()) shelfMenu(); }
+    /** Plays the chosen tape, or stops it if it is the one playing. */
+    void previewPicked()
+    {
+        const int row = picked(); juce::String why;
+        if (juce::isPositiveAndBelow (row, (int) studio.shelf.size()) && studio.shelf[(size_t) row].id == studio.auditioning()) studio.stopAudition();
+        else if (studio.audition (row, why)) say ("Playing " + studio.shelf[(size_t) row].name + " from the shelf");
+        else say (why);
+    }
     void lacePicked()
     {
         if (shown == eightPage) { multitrack.layDown (picked()); return; }
@@ -526,6 +540,7 @@ private:
         const auto t = studio.shelf[(size_t) picked()];
         if (t.lost.isNotEmpty()) { say (t.name + " is missing. Press Tapes to look for it."); return; }
         if (studio.laced && t.strip.isLoop() && t.strip.lengthInches() < 2.0 * studio.spacing + Studio::shortestRecordableLoop) { say ("That loop is too short to reach round all three machines"); return; }
+        studio.stopAudition();
         studio.load (deckNow(), t.strip, t.name, "Lace up " + t.name);
         say (t.name + " is on machine " + juce::String (deckNow() + 1));
     }
@@ -568,7 +583,7 @@ private:
     EightView multitrack { studio, midi };
     int shown = tapePage;
     Knob spacing, hiss, saturation, wow, flutter, master;
-    juce::TextButton newProject, openProject, saveProject, import, audio, help, masterRec, page[numPages], markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, put, insert, join, more;
+    juce::TextButton newProject, openProject, saveProject, import, audio, help, masterRec, page[numPages], markA, markB, toSound, goA, cut, copy, keep, loop, turn, leader, dub, undo, redo, setB, preview, put, insert, join, more;
     juce::ToggleButton lace, sound, wave;
     juce::ComboBox keys, angleBox, noteBox;
     juce::Label bpm;
@@ -579,5 +594,5 @@ private:
     juce::Rectangle<int> benchArea, editArea, shelfArea, rackArea, infoArea, statusArea, meterArea, knobArea;
     juce::String message; juce::File masterFile;
     float opening = -1;                                  // where openMain has got to, or -1
-    int selected = 0, messageAge = 0; size_t shelfCount = 0; bool wasChanged = false, dropping = false, preparing = false;
+    int selected = 0, messageAge = 0, previewShown = 0; size_t shelfCount = 0; bool wasChanged = false, dropping = false, preparing = false;
 };

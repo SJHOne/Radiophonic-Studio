@@ -38,6 +38,10 @@ The struck lampshade, string and bottle are calculated, not recordings, and the 
    Above 100% it runs away.
 7. **REC MASTER** records everything you hear to a WAV file.
 
+## Hearing a tape on the shelf
+Choose it and press **Preview**, or P, on any page. Press again to stop; a loop goes round until you do. It plays at 15 inches a second whatever the machines are set to,
+over the loudspeaker only: it is not in **REC MASTER**, the master tape or a Cubase export faster than real time. Lacing a tape up stops the preview.
+
 ## Kinds of tape machine
 The left-hand menu under each machine's buttons chooses what kind it is, and its speed in inches a second. The tape stays on.
 - **Philips**, 7.5 or 15: the standard, quick to start. Every machine is one until you change it.
@@ -52,11 +56,11 @@ With **One tape through all three**, machine 1's kind counts for all. In Cubase,
 The speeds, and the Motosacoche's fifteen seconds, come from written sources (for the Ferrograph and BTR/2, only from our plan); the differences in sound are guesses.
 
 ## Keys
-Tab next page, F1 manual. The rest work on the **TAPE** page; on **SOUNDS**, **TREAT** and **CONSOLE** only Space, R, 1-3 and the Ctrl keys do.
+Tab next page, F1 manual. The rest work on the **TAPE** page; on **SOUNDS**, **TREAT** and **CONSOLE** only Space, R, P, 1-3 and the Ctrl keys do.
 On **8-TRACK**: Space play/stop, 1-8 choose track, R ready to record, A and B mark, Enter play from A, Ctrl+Z / Ctrl+Y undo and redo a track. In Cubase, Space and Enter stay with Cubase.
 
 Space play/stop, R record, 1-3 choose machine, A and B mark, Q A to silence, N set B one note after A,
-Enter play from A, C copy, X cut out, L loop, D dub at speed, J join on, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S save.
+Enter play from A, C copy, X cut out, L loop, D dub at speed, J join on, P preview the chosen tape on the shelf (on every page), Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S save.
 
 ## Plugins
 Three slots at the lower right hold VST3 instruments or effects.
@@ -208,7 +212,7 @@ Cubase's auto save includes the plugin.
     & "$bin\cmake.exe" --build build/full --config Release --parallel
     & "$bin\ctest.exe" --test-dir build/full -C Release -j8
 
-Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 56 test groups; add `-R console`, for example,
+Close the app before building, or its file is locked. The first build downloads JUCE 9.0.7. There are 57 test groups; add `-R console`, for example,
 to run only those with that word in their name. Both plugins should also pass pluginval at strictness 10; there is a copy in
 `E:\Claude\CrystalPalace\tools\pluginval`.
 

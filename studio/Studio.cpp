@@ -442,6 +442,7 @@ void Studio::reset()
 {
     stopMaster();
     laced = false;
+    stopAudition();
     shelf.clear();
     lastRemoved.reset();
     for (auto& l : rackLevel) l = 0.8f;
@@ -498,6 +499,7 @@ void Studio::prepare (double sampleRate)
         e.recording.fill (false); e.fading.fill (-1); e.still = 1 << 30;
         for (auto& o : e.out) o.fill (0);
     }
+    preview.bench->prepare (sampleRate); preview.transport = (int) Transport::stop; previewHearing = 0; previewSilent = true;
     instruments.prepare (sampleRate);
     units.prepare (sampleRate); echoes.prepare (sampleRate); deskSnap = true; tonePhase = 0;
     masterBench->prepare (sampleRate); for (int m : { (int) wanted, (int) running, (int) stopping }) masterState.compare_exchange_strong (m, stopped);      // what is on it is kept
@@ -1071,6 +1073,23 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             for (auto& x : dry) x[(size_t) i] *= directNow * h;
         }
         std::array<float, chunk> speaker; for (int i = 0; i < n; ++i) { dimNow += fade * (dimTarget - dimNow); if (std::abs (dimTarget - dimNow) < 1e-6f) dimNow = dimTarget; speaker[(size_t) i] = mix[(size_t) i] * dimNow; }      // recordings are not dimmed
+        if (isRendering) { preview.transport = (int) Transport::stop; previewHearing = 0; previewSilent = true; }
+        else
+        {
+            // A tape played from the shelf: for the ear only, so it joins after everything that can be recorded.
+            const bool sounding = preview.transport == (int) Transport::play || previewHearing > 0;
+            auto s = soundSettings(); moveDeck (preview, s, rate, 0.5);
+            s.startSeconds = 1e-4;                         // no swoop, which would hide how a short sound begins
+            std::array<float, chunk> played {}; const float* silence[maxMachines] = {}; float* to[maxMachines] = { played.data() };
+            preview.bench->process (silence, to, sounding ? n : 0, s);
+            const float quick = 1.0f - std::exp (-1.0f / (0.003f * (float) rate)), aim = preview.transport == (int) Transport::play ? 1.0f : 0.0f;
+            for (int i = 0; sounding && i < n; ++i)
+            {
+                previewHearing += quick * (aim - previewHearing);
+                speaker[(size_t) i] = overload (speaker[(size_t) i] + previewHearing * masterNow * dimNow * played[(size_t) i], 0.98f);
+            }
+            if (aim == 0 && previewHearing < 1e-3f) { previewHearing = 0; previewSilent = true; }
+        }
         for (int c = 0; c < numOut; ++c)
             if (out[c] != nullptr)
                 for (int i = 0; i < n; ++i) out[c][start + i] = speaker[(size_t) i] + (inPlugin && c < 2 ? dry[(size_t) c][(size_t) i] : 0.0f);
@@ -1181,7 +1200,9 @@ void Studio::tick()
         if (laced && i == 0) wanted = wanted || decks[1].record || decks[2].record;
         fetch (d, wanted);
     }
+    preview.bench->service();
     if (renderingNow) return;
+    startAudition();
     // However the tape came to stop, nothing may be left ready to record over the take when it is played back.
     const bool playing = eight.reel.transport == (int) Transport::play;
     if (eight.wasPlaying && ! playing) for (auto& t : eight.track) t.record = false;
@@ -1393,9 +1414,44 @@ int Studio::putOnShelf (const Strip& s, const juce::String& name, const juce::St
 void Studio::takeOffShelf (int index)
 {
     if (! juce::isPositiveAndBelow (index, (int) shelf.size())) return;
+    if (shelf[(size_t) index].id == previewId) stopAudition();
     lastRemoved = std::make_unique<ShelfTape> (shelf[(size_t) index]);
     shelf.erase (shelf.begin() + index);
     changedSinceSave = true;
+}
+bool Studio::audition (int index, juce::String& why)
+{
+    if (! juce::isPositiveAndBelow (index, (int) shelf.size())) { why = "Choose a tape on the shelf first"; return false; }
+    const auto& t = shelf[(size_t) index];
+    if (t.lost.isNotEmpty()) { why = t.name + " is missing"; return false; }
+    if (t.strip.usedLength() == 0) { why = t.name + " is blank"; return false; }
+    if (renderingNow) { why = "Wait for the export to finish"; return false; }
+    stopAudition();
+    previewNext = std::make_unique<Strip> (t.strip); previewId = t.id;
+    startAudition();
+    return true;
+}
+void Studio::stopAudition()
+{
+    preview.transport = (int) Transport::stop;
+    previewNext.reset(); previewId = 0; previewReady = false;
+}
+/** Each step waits for the audio thread, so tick() carries on with it. */
+void Studio::startAudition()
+{
+    if (previewNext != nullptr && previewSilent)
+    {
+        put (preview, *previewNext); previewNext.reset(); previewReady = true;
+        if (! preview.strip.isLoop()) preview.length = (double) preview.strip.usedLength() / density;       // not the blank tape after it
+    }
+    if (preview.needsLoad && preview.bench->load (preview.strip)) preview.needsLoad = false;
+    if (previewReady && ! preview.needsLoad)
+    {
+        previewReady = false; previewSilent = false;
+        preview.goTo = -0.3;                               // 20 ms early, to fade in before the sound
+        preview.transport = (int) Transport::play;
+    }
+    else if (previewId != 0 && previewNext == nullptr && ! previewReady && preview.transport == (int) Transport::stop) previewId = 0;      // it ran out
 }
 bool Studio::restoreToShelf()
 {
@@ -1754,6 +1810,7 @@ bool Studio::fromXml (const juce::XmlElement& xml, const ReadTape& read, juce::S
     if (machines.size() != 3 || tracks.size() > (size_t) EightTrack::tracks) { error = "The project is damaged."; return false; }
 
     reset();
+    stopAudition();
     shelf = std::move (newShelf);
     saturation = 1; flutter = 0.0004f;                   // for projects saved before these could be set
     for (auto* e : xml.getChildWithTagNameIterator ("control"))

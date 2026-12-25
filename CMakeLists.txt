@@ -78,7 +78,7 @@ if(RS_BUILD_JUCE)
   target_sources(studio_tests PRIVATE tests/studio_tests.cpp)
   target_compile_definitions(studio_tests PRIVATE ${RS_COMMON_DEFS})
   target_link_libraries(studio_tests PRIVATE studio juce::juce_recommended_config_flags)
-  foreach(group session machines kinds edits files character sources treating autosave console eight)
+  foreach(group session machines kinds edits files character sources treating autosave console eight audition)
     add_test(NAME studio_${group} COMMAND studio_tests ${group})
   endforeach()
 

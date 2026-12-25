@@ -232,6 +232,17 @@ private:
         }
         step ([&] { s.reset(); v->showPage (MainView::tapePage); run (0.2); s.putOnShelf (tape::Strip::blank (9), "Piece", {}); });
 
+        // Hearing a tape before lacing it up.
+        step ([&]
+        {
+            std::vector<float> x (48000); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.4f * (float) std::sin (2 * tape::pi * 440 * (double) i / 48000);
+            s.putOnShelf (tape::fromAudio (x, 48000, 15).looped(), "Tone", {}); run (0.1);
+        });
+        click ("Preview"); step ([&] { run (0.2); check (s.auditioning() == s.shelf[1].id && find ("Stop") != nullptr, "Preview plays the chosen tape, and becomes Stop"); check (s.decks[0].name == "Blank reel", "with nothing laced"); });
+        click ("Stop"); step ([&] { run (0.1); check (s.auditioning() == 0 && find ("Preview") != nullptr, "which stops it"); });
+        step ([&] { v->showPage (MainView::eightPage); }); key ('p'); step ([&] { run (0.1); check (s.auditioning() != 0, "P plays it, on the eight-track page too"); v->showPage (MainView::tapePage); });
+        click ("Lace up"); step ([&] { run (0.1); check (s.auditioning() == 0 && s.decks[0].name == "Tone", "lacing it up ends the preview"); s.reset(); run (0.2); s.putOnShelf (tape::Strip::blank (9), "Piece", {}); });
+
         // Bringing back autosaved work.
         step ([&]
         {

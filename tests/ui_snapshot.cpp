@@ -137,7 +137,7 @@ public:
         draw ("tape.png", false, [&] (Studio& s, MainView& v, auto run)
         {
             lay (s, starters::loops); v.reload(); run (0.2); s.decks[0].markA = 7.5; s.decks[0].markB = 15; s.decks[0].goTo = 7.5; run (0.6);
-            s.decks[1].transport = s.decks[2].transport = (int) Transport::play; run (1.3); v.say ("Copied to the shelf");
+            s.decks[1].transport = s.decks[2].transport = (int) Transport::play; { juce::String why; s.audition (3, why); } run (1.3); v.say ("Copied to the shelf");
         });
         draw ("sounds.png", false, [&] (Studio& s, MainView& v, auto run)
         {

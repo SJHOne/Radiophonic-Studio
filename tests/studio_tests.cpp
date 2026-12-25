@@ -631,9 +631,60 @@ static void eightTrack()
     for (int t = 0; t < 8; ++t) s.shelfToTrack (s.putOnShelf (fromAudio (tone (300 + 50 * t, 5), sr, 15), "T", ""), t); r.settle(); e.speed = 15; const auto time = [&] { const auto t0 = juce::Time::getMillisecondCounterHiRes(); r.run (2); return (juce::Time::getMillisecondCounterHiRes() - t0) / 20; }; rewind(); const double idle = time(); s.moveEight (Transport::play); const double busy = time(); std::cout << "      load at rest " << idle << "%, playing eight tracks " << busy << "%\n"; check (busy - idle < 40, "eight tracks fit comfortably in real time", busy - idle);
 }
 
+/** Hearing a tape on the shelf without lacing it up. */
+static void auditioning()
+{
+    const auto sine = [] (double hz, double seconds) { Audio x ((size_t) (seconds * sr)); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.4f * (float) std::sin (2 * pi * hz * (double) i / sr); return x; };
+    Room r; auto& s = r.studio; s.tapeSound = false; juce::String why;
+    const auto level = [&] (double hz) { return levelAt (r.heard, hz, 0, r.heard.size()); };
+    check (! s.audition (0, why) && why.isNotEmpty(), "nothing to play on an empty shelf");
+    s.putOnShelf (Strip::join (fromAudio (sine (440, 1), sr, 15), Strip::blank (300)), "One", {});
+    s.putOnShelf (fromAudio (sine (660, 0.5), sr, 15).looped(), "Two", {});
+    s.putOnShelf (Strip::blank (20), "Blank", {});
+    check (! s.audition (2, why) && s.auditioning() == 0, "a blank tape is refused");
+    s.changedSinceSave = false; const int laced[] = { s.decks[0].generation, s.decks[1].generation, s.decks[2].generation };
+
+    check (s.audition (0, why) && s.auditioning() == s.shelf[0].id, "a tape plays from the shelf");
+    r.listen (0.1); r.listen (0.5); near (level (440), 0.4, 0.02, "at its own level and pitch");
+    r.listen (1.0); check (s.auditioning() == 0, "it stops where the sound ends, not at the end of the blank tape");
+    check (rms (r.listen (0.3)) < 1e-5, "and leaves silence", rms (r.heard));
+
+    // How a short sound begins: at full level and pitch, not swooping up to speed.
+    s.audition (0, why); r.listen (0.25); size_t from = 0; while (from < r.heard.size() && std::abs (r.heard[from]) < 0.02f) ++from;
+    near (levelAt (r.heard, 440, from, 2400), 0.4, 0.04, "the first 50 ms are at full speed and level");
+
+    s.audition (1, why); r.listen (0.2); check (s.auditioning() == s.shelf[1].id, "choosing another changes over");
+    r.listen (2.0); near (level (660), 0.4, 0.03, "a loop goes round"); check (level (440) < 0.002, "and the first tape has gone", level (440));
+    check (s.auditioning() == s.shelf[1].id, "until it is stopped");
+    s.stopAudition(); r.listen (0.1); check (s.auditioning() == 0 && rms (r.listen (0.3)) < 1e-5, "stopped", rms (r.heard));
+
+    // Rapid presses, with no sound running in between, end with the last one.
+    for (int i = 0; i < 9; ++i) s.audition (i % 2, why);
+    r.listen (0.1); r.listen (0.4); near (level (440), 0.4, 0.02, "after many quick presses the last one plays"); s.stopAudition(); r.run (0.2);
+
+    // Changing over is quiet: no step larger than the tones themselves could make.
+    s.audition (1, why); r.run (0.3); r.heard.clear(); s.audition (0, why); r.run (0.3); s.stopAudition(); r.run (0.2);
+    float step = 0; for (size_t i = 1; i < r.heard.size(); ++i) step = std::max (step, std::abs (r.heard[i] - r.heard[i - 1]));
+    check (step < 0.045f, "no click on changing over or stopping", step, 0.035);
+
+    // It is for the ear only.
+    const auto file = juce::File::createTempFile (".wav"); juce::String error; check (s.startMaster (file, error), "recording to a file " + error);
+    check (s.startMasterTape (why), "and to the master tape"); s.audition (1, why); r.listen (1); check (rms (r.heard, 24000) > 0.2, "the preview is heard", rms (r.heard, 24000));
+    s.stopMaster(); const auto count = s.shelf.size(); s.stopMasterTape(); r.settle();
+    Strip kept; float most = 0; if (Studio::readAudio (file, kept, error)) for (float v : kept.samples()) most = std::max (most, std::abs (v)); else check (false, error);
+    check (kept.length() > 0 && most < 1e-4f, "but is not in the file", most);
+    most = 1; if (s.shelf.size() == count + 1) { most = 0; for (float v : s.shelf.back().strip.samples()) most = std::max (most, std::abs (v)); s.takeOffShelf ((int) count); }
+    check (most < 1e-4f, "nor on the master tape", most); file.deleteFile();
+    check (s.decks[0].generation == laced[0] && s.decks[1].generation == laced[1] && s.decks[2].generation == laced[2] && s.decks[0].transport == 0 && s.decks[0].place == 0, "the machines are left alone");
+
+    check (s.auditioning() == s.shelf[1].id, "still going"); s.takeOffShelf (0); check (s.auditioning() == s.shelf[0].id, "taking down another tape does not disturb it");
+    s.takeOffShelf (0); check (s.auditioning() == 0, "taking down the one playing stops it"); r.run (0.2); check (rms (r.listen (0.2)) < 1e-5, "in silence", rms (r.heard));
+    s.restoreToShelf(); s.audition ((int) s.shelf.size() - 1, why); r.run (0.2); check (s.auditioning() != 0, "back on the shelf, it plays again"); s.reset(); check (s.auditioning() == 0, "a new project stops it");
+}
+
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "kinds", kindsOfMachine }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving }, { "console", console }, { "eight", eightTrack } };
+    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "kinds", kindsOfMachine }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving }, { "console", console }, { "eight", eightTrack }, { "audition", auditioning } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;
