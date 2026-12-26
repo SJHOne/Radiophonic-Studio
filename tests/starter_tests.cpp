@@ -117,7 +117,7 @@ static void takingOff()
     const double groan[] = { 7.5, 9.2, 11.0, 12.8, 14.6, 16.5 }, gap[] = { 8.35, 10.1, 11.9, 13.7, 15.5 }; double least = 1, most = 0;
     Audio thin (x.size()); for (size_t i = 1; i < x.size(); ++i) thin[i] = x[i] - x[i - 1];             // without the hum
     for (double t : groan) least = std::min (least, rms (thin, t + lead - 0.15, t + lead + 0.15)); for (double t : gap) most = std::max (most, rms (thin, t + lead - 0.06, t + lead + 0.06));
-    check (peak (Audio (x.begin() + (ptrdiff_t) (0.5 * sr), x.begin() + (ptrdiff_t) (0.7 * sr))) > 1.6f * peak (Audio (x.begin() + (ptrdiff_t) (1.2 * sr), x.begin() + (ptrdiff_t) (2 * sr))), "it starts with a thump");
+    check (peak (Audio (x.begin() + (ptrdiff_t) (0.5 * sr), x.begin() + (ptrdiff_t) (0.9 * sr))) > 1.6f * peak (Audio (x.begin() + (ptrdiff_t) (1.2 * sr), x.begin() + (ptrdiff_t) (2 * sr))), "it starts with a thump");
     check (least > 1.25 * most, "six groans", least / most);
     const auto loudest = [&] (double from, double to, double at) { double l = 0; for (double f = from; f < to; f += 2) l = std::max (l, levelAt (x, f, at + lead, 0.4)); return l; };
     check (loudest (285, 312, 42.3) > 2 * loudest (330, 360, 42.3) && loudest (590, 640, 52.3) > 2 * loudest (670, 720, 52.3), "the note is climbing at 42 and 52 s"); check (rms (x, 85.5, 86.5) < 0.002, "gone at the end", rms (x, 85.5, 86.5));

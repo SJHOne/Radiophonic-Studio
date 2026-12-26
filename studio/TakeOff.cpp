@@ -52,7 +52,7 @@ Strip powerUp (const std::vector<Tape>& shelf)
     return two.record (Source::console, 43.5, [&] (double t)
     {
         if (t == 0) { two.s.moveEight (Transport::play); two.play (1); }
-        two.ride (2, along ({ { 0.5, -12 }, { 1, -8 }, { 1.5, -4 }, { 2.5, 1 }, { 3.5, 6 }, { 5, 10 }, { 8.5, -60 } }, t));
+        two.ride (2, along ({ { 0.5, -12 }, { 1, -7 }, { 1.5, -2 }, { 2.5, 5 }, { 3.5, 10 }, { 5, 10 }, { 8.5, -60 } }, t));
         two.ride (5, along ({ { 0.4, -40 }, { 1.2, -10 }, { 6, -8 }, { 10, -16 }, { 15, -40 }, { 16, -90 } }, t));
         two.ride (10, along ({ { 0, -90 }, { 0.5, -14 }, { 1.5, -6 }, { 4, -3 }, { 7, -5 }, { 16, -8 }, { 30, -9 }, { 37, -16 }, { 42, -34 }, { 43, -90 } }, t));
     });
