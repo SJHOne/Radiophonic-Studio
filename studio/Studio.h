@@ -123,12 +123,14 @@ struct SourceControls
     std::array<Oscillator, sources::oscillators> oscillator;
     std::array<std::atomic<float>, sources::circuits> attack, decay, feed;
     std::atomic<float> unit, octaves, keyLevel, drift, edge, monitor;
-    std::atomic<float> wobOn, wobDial, wobFine, wobRate, wobDepth, wobScan, wobLevel, noiseOn, noiseLevel;
+    std::atomic<float> wobOn, wobDial, wobFine, wobRate, wobDepth, wobScan, wobLevel, wobShape, noiseOn, noiseLevel;
     std::atomic<float> gunDecay, gunCutoff, gunRate, gunRicochet, gunLevel;
 
     Unit unitNow() const { return (Unit) juce::jlimit (0, 2, juce::roundToInt (unit.load())); }
     int keysInUse() const { return unitNow() == second ? 8 : 12; }
-    double wobHz() const { return juce::jlimit (1.0, 20050.0, 20 * std::pow (1000.0, (double) wobDial) + wobFine); }
+    /** 0 is the engine of version 0.9, kept for projects made with it. */
+    int wobKind() const { return juce::jlimit (0, 4, juce::roundToInt (wobShape.load())); }
+    double wobHz() const { if (wobKind() > 0) return std::abs (20 * std::pow (1000.0, (double) wobDial) + wobFine); return juce::jlimit (1.0, 20050.0, 20 * std::pow (1000.0, (double) wobDial) + wobFine); }
     double cutoffHz() const { return 60 * std::pow (200.0, (double) gunCutoff); }
     /** Which circuit a MIDI note plays, and how many octaves from the oscillator's own pitch; -1 for none. */
     std::pair<int, int> circuitFor (int note) const;

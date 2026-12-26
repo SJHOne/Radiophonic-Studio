@@ -28,7 +28,7 @@ sources::Settings SourceControls::settings() const
     }
     s.keyLevel = keyLevel; s.drift = drift; s.edge = edge;
     const auto pick = [] (const auto& list, float at) { return list[(size_t) juce::jlimit (0, (int) list.size() - 1, juce::roundToInt (at))]; };
-    s.wobbulator.on = wobOn >= 0.5f; s.wobbulator.hz = wobHz(); s.wobbulator.rate = pick (sources::wobbleRates, wobRate);
+    s.wobbulator.on = wobOn >= 0.5f; s.wobbulator.shape = wobKind(); s.wobbulator.hz = s.wobbulator.shape > 0 ? 20 * std::pow (1000.0, (double) wobDial) : wobHz(); s.wobbulator.increment = wobFine; s.wobbulator.rate = pick (sources::wobbleRates, wobRate);
     s.wobbulator.depth = pick (sources::wobbleDepths, wobDepth); s.wobbulator.scan = wobScan < 0.5f ? 0.0 : wobScan.load(); s.wobbulator.level = wobLevel;
     s.noise.on = noiseOn >= 0.5f; s.noise.level = noiseLevel;
     s.gun.decay = gunDecay; s.gun.cutoff = cutoffHz(); s.gun.rate = gunRate < 1 ? 0.0 : gunRate.load(); s.gun.ricochet = gunRicochet >= 0.5f; s.gun.level = gunLevel;
@@ -44,7 +44,7 @@ void SourceControls::reset()
         attack[i] = 0; decay[i] = 4; feed[i] = (float) i;
     }
     unit = (float) extended; octaves = 1; keyLevel = 1; drift = 1.5f; edge = 3500; monitor = 0.8f;
-    wobOn = 0; wobDial = 0.45f; wobFine = 0; wobRate = 4; wobDepth = 4; wobScan = 0; wobLevel = 0.4f; noiseOn = 0; noiseLevel = 0.2f;
+    wobOn = 0; wobDial = 0.45f; wobFine = 0; wobRate = 4; wobDepth = 4; wobScan = 0; wobLevel = 0.4f; wobShape = 1; noiseOn = 0; noiseLevel = 0.2f;
     gunDecay = 0.8f; gunCutoff = (float) (std::log (5000.0 / 60) / std::log (200.0)); gunRate = 0; gunRicochet = 0; gunLevel = 0.8f;
 }
 
@@ -362,6 +362,7 @@ Studio::Studio (bool plugin) : inPlugin (plugin)
     controls["wob.rate"] = { &bench.wobRate, 0, 8, "Wobbulator modulation frequency" };
     controls["wob.depth"] = { &bench.wobDepth, 0, 8, "Wobbulator frequency deviation" };
     controls["wob.scan"] = { &bench.wobScan, 0, 60, "Wobbulator automatic scanning", {}, {}, fixed (1, " s") };
+    controls["wob.shape"] = { &bench.wobShape, 0, 4, "Wobbulator modulation shape", {}, {}, [] (float v) { const char* n[] = { "earlier sine", "saw up", "saw down", "sine", "triangle" }; return juce::String (n[juce::jlimit (0, 4, juce::roundToInt (v))]); } };
     controls["wob.level"] = { &bench.wobLevel, 0, 1, "Wobbulator output" };
     controls["noise.on"] = { &bench.noiseOn, 0, 1, "White noise on" };
     controls["noise.level"] = { &bench.noiseLevel, 0, 1, "White noise output" };
@@ -1812,7 +1813,7 @@ bool Studio::fromXml (const juce::XmlElement& xml, const ReadTape& read, juce::S
     reset();
     stopAudition();
     shelf = std::move (newShelf);
-    saturation = 1; flutter = 0.0004f;                   // for projects saved before these could be set
+    saturation = 1; flutter = 0.0004f; bench.wobShape = 0;       // for projects saved before these could be set
     for (auto* e : xml.getChildWithTagNameIterator ("control"))
         if (const auto c = controls.find (e->getStringAttribute ("id")); c != controls.end())
             *c->second.value = juce::jlimit (c->second.low, c->second.high, (float) e->getDoubleAttribute ("value"));

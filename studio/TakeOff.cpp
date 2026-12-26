@@ -98,7 +98,7 @@ Strip climbing()
 {
     const std::vector<Point> pitch { { 0, 95 }, { 3, 100 }, { 6.5, 108 }, { 9.5, 116 }, { 12.5, 129 }, { 16.5, 149 }, { 19.5, 160 }, { 22.5, 174 }, { 25.5, 195 }, { 28.5, 213 }, { 31.5, 254 }, { 34.5, 300 }, { 37.5, 369 }, { 40.5, 439 }, { 42.5, 522 }, { 44.5, 615 }, { 46.5, 709 }, { 48.5, 824 }, { 50.5, 960 }, { 52.5, 1109 }, { 54.5, 1253 }, { 56.5, 1418 }, { 58.5, 1800 }, { 60.5, 2400 }, { 62, 3100 }, { 64, 4740 }, { 65.5, 6400 }, { 67, 9000 }, { 69, 14000 } };
     std::vector<Point> dial; for (auto& p : pitch) dial.push_back ({ p.at, std::log (p.value / 20) / std::log (1000.0) });
-    Session one; auto& b = one.s.bench; b.wobDial = (float) dial[0].value; b.wobRate = 0; b.wobDepth = 0; b.wobLevel = 0.6f; b.wobOn = 1; one.plug (9, Source::wobbulator, -40, 4, true); one.s.desk.drumTime = 0.432f; one.s.desk.drumRepeats = 0.6f;
+    Session one; auto& b = one.s.bench; b.wobDial = (float) dial[0].value; b.wobShape = 0; b.wobRate = 0; b.wobDepth = 0; b.wobLevel = 0.6f; b.wobOn = 1; one.plug (9, Source::wobbulator, -40, 4, true); one.s.desk.drumTime = 0.432f; one.s.desk.drumRepeats = 0.6f;
     return one.record (Source::console, 70, [&] (double t) { b.wobDial = (float) along (dial, t); one.ride (9, along ({ { 0, -50 }, { 4, -13 }, { 9, -11 }, { 22, -9 }, { 40, -11 }, { 50, -14 }, { 55, -17 }, { 60, -25 }, { 66, -27 }, { 69.5, -90 } }, t)); });
 }
 

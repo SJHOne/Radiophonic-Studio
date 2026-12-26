@@ -1,4 +1,5 @@
 #pragma once
+#include "bfo/Engine.h"
 #include "Sound.h"
 #include <array>
 #include <vector>
@@ -20,6 +21,8 @@ inline double decaySeconds (int position) { return position >= holdPosition ? -1
 /** Read from the front panel of a Bruel & Kjaer 1022. Position 0 is off. */
 constexpr std::array<double, 9> wobbleRates { 0, 1, 1.6, 2.5, 4, 6.3, 10, 16, 25 }, wobbleDepths { 0, 10, 16, 25, 40, 63, 100, 160, 250 };
 
+constexpr std::array<bfo::Shape, 4> wobbleShapes { bfo::Shape::sawUp, bfo::Shape::sawDown, bfo::Shape::sine, bfo::Shape::triangle };
+
 struct Settings
 {
     struct Oscillator { double hz = 440; bool square = false; float mark = 0.5f, level = 0.7f; bool steady = false; };
@@ -29,7 +32,7 @@ struct Settings
     std::array<Circuit, circuits> circuit;
     double edge = 13000;                                                        // how far up a square wave's harmonics reach, c/s
     float keyLevel = 1, drift = 1.5f;                                           // drift in cents
-    struct { bool on = false; double hz = 440, rate = 0, depth = 0, scan = 0; float level = 0.5f; } wobbulator;
+    struct { bool on = false; double hz = 440, rate = 0, depth = 0, scan = 0; float level = 0.5f; int shape = 0; double increment = 0; } wobbulator;       // shape 0: the plain sine of version 0.9; then as wobbleShapes, by the 1022 engine
     struct { bool on = false; float level = 0.3f; } noise;
     struct { double decay = 0.6, cutoff = 5000, rate = 0; bool ricochet = false; float level = 0.8f; } gun;    // rate 0: single shots
 };
@@ -161,7 +164,7 @@ public:
         SmoothStep::get();                                                     // built here, not on the audio thread
         for (auto& o : osc) o.wave.prepare (sr);
         for (auto& c : key) { c.wave.prepare (sr); c.before.prepare (sr); }
-        ricochet.prepare (sr);
+        ricochet.prepare (sr); beat.prepare (sr);
         edge = edgeSet = 13000;
         begin (0);
     }
@@ -174,7 +177,7 @@ public:
         for (auto& c : key) { c.keyer.silence(); c.wave.clear(); c.on = false; c.note = -1; c.over = 1; }
         hiss.seed = 0x1958u + (uint32_t) (int64_t) std::llround (seconds * 1000) * 2654435761u; if (hiss.seed == 0) hiss.seed = 1;
         powder.seed = hiss.seed ^ 0x5bd1e995u; if (powder.seed == 0) powder.seed = 1;
-        carrier = wobble = scan = 0;
+        carrier = wobble = scan = 0; beat.reset();
         trigger = false; shot = 0; again = 0; ricochetIn = -1; ricochetLevel = 0; for (auto& f : barrel) f.s1 = f.s2 = 0;
     }
 
@@ -224,6 +227,9 @@ public:
             }
             out.steady[i] = 0.5f * steady; out.keyed[i] = 0.5f * keyLevel * keyed;
 
+            if (s.wobbulator.shape > 0) out.wobbulator[i] = s.wobbulator.on || ! beat.silent() ? (float) beat.next (beatNow, 0, 0) : 0.0f;
+            else
+            {
             wobGate += towards ((s.wobbulator.on ? 1.0f : 0.0f) - wobGate, ramp);
             if (wobGate > 0)
             {
@@ -234,6 +240,7 @@ public:
                 out.wobbulator[i] = wobGate * wobLevel * (float) std::sin (2 * pi * carrier);
             }
             else out.wobbulator[i] = 0;
+            }
 
             hissGate += towards ((s.noise.on ? 1.0f : 0.0f) - hissGate, ramp);
             const float h = hiss.next();
@@ -314,6 +321,12 @@ private:
         }
         else { scan = 0; wobHz = snap ? w.hz : wobHz + glide * (w.hz - wobHz); }
         hissLevel += fade * (s.noise.level - hissLevel);
+        if (w.shape > 0)
+        {
+            beatNow.dial = w.scan > 0 ? wobHz : w.hz; beatNow.increment = w.increment; beatNow.level = w.level; beatNow.attenuator = 1; beatNow.stop = ! w.on;
+            beatNow.source = w.rate > 0 ? bfo::Source::internal : bfo::Source::off; if (w.rate > 0) beatNow.rate = w.rate; beatNow.deviation = w.depth;
+            beatNow.shape = wobbleShapes[(size_t) std::min (3, w.shape - 1)];
+        }
         if (snap) { wobGate = w.on ? 1.0f : 0.0f; hissGate = s.noise.on ? 1.0f : 0.0f; }
 
         gunLevel += fade * (s.gun.level - gunLevel);
@@ -358,6 +371,7 @@ private:
     std::array<Osc, oscillators> osc; std::array<Key, circuits> key;
     float ramp = 0.01f, keyLevel = 1; double edge = 13000, edgeSet = 13000;
     double carrier = 0, wobble = 0, scan = 0, wobHz = 440, wobRate = 0; float wobGate = 0, wobLevel = 0;
+    bfo::Engine beat; bfo::Params beatNow;       // the 1022, as in its own plugin
     tape::Noise hiss, powder; float hissGate = 0, hissLevel = 0;
     bool trigger = false; double shot = 0, shotFall = 0.999; int64_t again = 0, ricochetIn = -1; float gunLevel = 0, loud = 1;
     std::array<Biquad, 2> barrel; Wave ricochet; double ricochetHz = 2600, ricochetLevel = 0; uint64_t ricochetPhase = 0;

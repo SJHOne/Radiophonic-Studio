@@ -318,11 +318,14 @@ public:
         gunRate.slider.setTooltip ("Shots a second while the button is held, for a machine gun"); gunDecay.centreOn (0.8);
         for (auto* k : knobs()) addAndMakeVisible (k);
         for (auto* w : { &wobOn, &noiseOn, &ricochet }) addAndMakeVisible (w);
+        const char* shapes[] = { "Saw up", "Saw down", "Sine", "Triangle" }; for (int i = 0; i < 4; ++i) shape.addItem (shapes[i], i + 2); shape.addSeparator(); shape.addItem ("Earlier sine", 1);
+        shape.setTitle ("Wobbulator modulation shape"); shape.setTooltip ("The shape of the wobble. The real one made a saw-tooth. Earlier sine is the Wobbulator as it was up to version 0.9.2, which older projects keep."); shape.setWantsKeyboardFocus (false);
+        shape.onChange = [this] { studio.bench.wobShape = (float) (shape.getSelectedId() - 1); studio.changedSinceSave = true; }; addAndMakeVisible (shape);
         fire.setButtonText ("FIRE"); fire.setTooltip ("The push-button on its long lead. Hold it for rapid fire."); fire.setWantsKeyboardFocus (false); fire.setColour (juce::TextButton::buttonColourId, colours::red); fire.setColour (juce::TextButton::textColourOffId, colours::cream);
         fire.onStateChange = [this] { if (fire.isDown() != firing) { firing = fire.isDown(); studio.fire (firing); } };
         addAndMakeVisible (fire);
     }
-    void refresh() { for (auto* k : knobs()) k->refresh(); for (auto* w : { &wobOn, &noiseOn, &ricochet }) w->refresh(); }
+    void refresh() { shape.setSelectedId (studio.bench.wobKind() + 1, juce::dontSendNotification); for (auto* k : knobs()) k->refresh(); for (auto* w : { &wobOn, &noiseOn, &ricochet }) w->refresh(); }
     void paint (juce::Graphics& g) override
     {
         const char* names[] = { "WOBBULATOR", "NOISE", "GUNFIRE" };
@@ -337,7 +340,7 @@ public:
         auto r = getLocalBounds(); const int h = r.getHeight();
         box[0] = r.removeFromTop (h * 57 / 100).reduced (2); auto low = r;
         box[1] = low.removeFromLeft (low.getWidth() * 25 / 100).reduced (2); box[2] = low.reduced (2);
-        auto w = box[0].reduced (8, 5); wobOn.setBounds (w.getRight() - 54, w.getY(), 54, 20); w.removeFromTop (20);
+        auto w = box[0].reduced (8, 5); wobOn.setBounds (w.getRight() - 54, w.getY(), 54, 20); shape.setBounds (w.getRight() - 54 - 6 - 112, w.getY(), 112, 20); w.removeFromTop (20);
         auto big = w.removeFromLeft (w.getWidth() * 40 / 100); const int d = juce::jmin (big.getWidth(), big.getHeight()); dial.setBounds (big.withSizeKeepingCentre (d, big.getHeight()));
         auto up = w.removeFromTop (w.getHeight() / 2); const int c = w.getWidth() / 3;
         for (auto* k : { &fine, &rate, &depth }) k->setBounds (up.removeFromLeft (c));
@@ -352,7 +355,7 @@ public:
 private:
     std::array<Knob*, 11> knobs() { return { &dial, &fine, &rate, &depth, &scan, &wobLevel, &noiseLevel, &gunDecay, &cutoff, &gunRate, &gunLevel }; }
     Studio& studio; Knob dial, fine, rate, depth, scan, wobLevel, noiseLevel, gunDecay, cutoff, gunRate, gunLevel;
-    Switch wobOn, noiseOn, ricochet; juce::TextButton fire; juce::Rectangle<int> box[3]; bool firing = false;
+    Switch wobOn, noiseOn, ricochet; juce::ComboBox shape; juce::TextButton fire; juce::Rectangle<int> box[3]; bool firing = false;
 };
 
 /** The whole page, with a strip of tape machine buttons so that nothing has to be recorded blind. */

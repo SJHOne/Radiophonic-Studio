@@ -92,6 +92,8 @@ Press **SOUNDS**. The MIDI keyboard then plays the keying unit, unless it was al
   - The tuning menu sets a piano, Pythagorean or just scale, and can go back to the tuning before.
   - **Every octave** lets keys in other octaves play the same oscillators. The real unit had one octave.
 - **Wobbulator**: one turn of the dial covers 20 to 20,000 c/s. **Scan** sweeps the whole range by itself.
+  - It has the engine of our 1022 Oscillator plugin: the saw-tooth wobble of the real one, or a sine or triangle, and a trace of its distortion. A wobble wider than the pitch goes down through zero and up again.
+  - Projects saved with 0.9.2 or before keep *Earlier sine*, and sound as they did. The menu beside its switch changes it.
 - **Gunfire**: hold **FIRE** with **Rapid** turned up for a machine gun. A low **Distance** setting sounds far away.
 
 To record, press **REC** beside a machine at the foot of the page. The source menu on the tape bench can choose one source alone.
@@ -199,7 +201,7 @@ Cubase's auto save includes the plugin.
 ## Code
 - `dsp/` tape engine, plain C++17, no JUCE: `Pages.h`, `Strip.h` (tape and splicing), `Resample.h` (speed, head losses),
   `Sound.h` (equalisation, saturation, hiss), `Bench.h` (up to three machines on one tape), `Machines.h` (the kinds of machine)
-- `dsp/Sources.h` oscillators, keying units, wobbulator, noise and gunfire
+- `dsp/Sources.h` oscillators, keying units, wobbulator, noise and gunfire. `dsp/bfo` is the wobbulator's engine, copied whole from the 1022 Oscillator: change it there first
 - `dsp/Echo.h` plate, drum and room; the console itself is in `Studio::process`, with `Wiring` working out what feeds what
 - `dsp/Treatments.h` the treatments, and the order to run them in; `dsp/crystal/` the Crystal Palace, copied unchanged from its own project
 - `studio/` three machines, eight-track, shelf, edits, undo and files, with no interface; shared by the app and the plugins (`Edits.h` cutting and joining, `TapeStore.h` the plugins' tape files)

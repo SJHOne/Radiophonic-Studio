@@ -424,13 +424,13 @@ static void soundSources()
     s.releaseKeys (true); r.run (0.1); s.releaseKeys (true); r.run (0.5); check (rms (r.listen (0.2)) < 1e-6, "a flood of keys does no harm", rms (r.heard));
 
     // Saved with the project; older projects open with everything at rest.
-    b.oscillator[2].tune (1234.5); b.oscillator[2].square = 1; b.oscillator[2].label = "Wind"; b.decay[4] = 11; b.attack[4] = 2; b.feed[4] = 7; b.gunRicochet = 1; s.decks[2].source = (int) Source::allSources;
+    b.oscillator[2].tune (1234.5); b.oscillator[2].square = 1; b.oscillator[2].label = "Wind"; b.decay[4] = 11; b.attack[4] = 2; b.feed[4] = 7; b.gunRicochet = 1; s.decks[2].source = (int) Source::allSources; check (b.wobKind() == 1, "a new session has the 1022 engine"); b.wobShape = 4;
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("radiophonic-sources", ""); juce::String error; check (s.save (dir, error), "saved " + error);
     Room q; auto& o = q.studio; check (o.open (dir, error), "opened " + error); const auto& c = o.bench; near (c.oscillator[2].hz(), 1234.5, 0.01, "tuning returns");
-    check (c.oscillator[2].square == 1 && c.oscillator[2].label == "Wind" && c.decay[4] == 11 && c.attack[4] == 2 && c.feed[4] == 7 && c.gunRicochet == 1 && c.unitNow() == SourceControls::extended && o.decks[2].source == (int) Source::allSources, "and everything else");
+    check (c.oscillator[2].square == 1 && c.oscillator[2].label == "Wind" && c.decay[4] == 11 && c.attack[4] == 2 && c.feed[4] == 7 && c.gunRicochet == 1 && c.unitNow() == SourceControls::extended && o.decks[2].source == (int) Source::allSources, "and everything else"); check (c.wobKind() == 4, "the shape of the wobble too");
     const auto file = dir.getChildFile ("project.xml"); auto xml = juce::parseXML (file); juce::Array<juce::XmlElement*> gone;
     for (auto* e : xml->getChildIterator()) { const auto id = e->getStringAttribute ("id"); if (e->hasTagName ("oscillator") || id.startsWith ("osc") || id.startsWith ("key") || id.startsWith ("wob") || id.startsWith ("gun") || id.startsWith ("noise") || id.startsWith ("sources")) gone.add (e); } for (auto* e : gone) xml->removeChildElement (e, true); xml->writeTo (file);
-    check (gone.size() > 100 && o.open (dir, error) && c.unitNow() == SourceControls::extended && c.oscillator[2].label.isEmpty() && std::abs (c.oscillator[9].hz() - 440) < 0.01, "a project from before the sources opens too"); dir.deleteRecursively();
+    check (gone.size() > 100 && o.open (dir, error) && c.unitNow() == SourceControls::extended && c.oscillator[2].label.isEmpty() && std::abs (c.oscillator[9].hz() - 440) < 0.01, "a project from before the sources opens too"); check (c.wobKind() == 0 && ! c.settings().wobbulator.shape, "and an older project keeps its own wobbulator"); dir.deleteRecursively();
 }
 
 /** The plan's test for phase 6: any source reaches any treatment and back to tape, including round a loop. */

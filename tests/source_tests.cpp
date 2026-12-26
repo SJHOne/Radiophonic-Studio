@@ -134,6 +134,16 @@ static void wobbulator()
     w.rate = w.depth = 0; w.hz = 20; w.scan = 3; Sound x; s.begin (0); run (s, set, x, 48000 * 3 - 4800);
     near (std::log10 (pitch (x.wobbulator, 47000, 49000)), std::log10 (200.0), 0.03, "scanning passes 200 c/s after a third of the time"); near (std::log10 (pitch (x.wobbulator, 95500, 96500)), std::log10 (2000.0), 0.03, "and 2000 after two thirds");
     w.on = false; run (s, set, x, 48000); check (rms (x.wobbulator, x.wobbulator.size() - 1000) == 0, "off is silent");
+
+    // The 1022 engine.
+    const auto fresh = [&] (int shape, double hz, double rate, double depth, size_t n) { Sources q; q.prepare (sr); w.on = true; w.shape = shape; w.hz = hz; w.rate = rate; w.depth = depth; w.scan = 0; Sound o2; run (q, set, o2, n); return o2.wobbulator; };
+    near (pitch (fresh (1, 1000, 0, 0, 48000), 2000, 48000), 1000, 0.01, "1022: steady pitch");
+    { const auto y = fresh (1, 1000, 1, 100, 96000); near (pitch (y, 47000, 47900), 1098, 3, "1022: a saw-tooth climbs"); near (pitch (y, 48500, 49400), 902, 3, "and drops back"); }
+    { const auto y = fresh (2, 1000, 1, 100, 96000); near (pitch (y, 47000, 47900), 902, 3, "1022: or falls"); }
+    // Dial at 100, 250 either way: through nothing and up again on the other side, as two real oscillators do.
+    { const auto y = fresh (2, 100, 1, 250, 96000); near (pitch (y, 46000, 47990), 140, 4, "1022: it passes through zero and rises again"); }
+    w.increment = -50; near (pitch (fresh (1, 20, 0, 0, 96000), 9600, 96000), 30, 0.1, "1022: so does the increment"); w.increment = 0;
+    { Sources q; q.prepare (sr); w.shape = 1; w.hz = 20; w.rate = w.depth = 0; w.scan = 3; Sound y; run (q, set, y, 48000 * 3 - 4800); near (std::log10 (pitch (y.wobbulator, 95500, 96500)), std::log10 (2000.0), 0.03, "1022: scanning"); w.on = false; run (q, set, y, 48000); check (rms (y.wobbulator, y.wobbulator.size() - 1000) == 0, "1022: off is silent"); }
 }
 
 static void gunfire()
@@ -150,9 +160,9 @@ static void gunfire()
 }
 
 /** Renders must repeat exactly at any block size, and the audio thread must never allocate. */
-static void repeatable()
+static void repeatable (int shape)
 {
-    auto set = quiet(); set.drift = 3; for (size_t i = 0; i < 12; ++i) { set.oscillator[i] = { 200 + 37.7 * (double) i, i % 2 == 1, 0.4f, 0.6f, i > 9 }; set.circuit[i] = { (int) i % 3, i % 4 == 0 ? -1 : 0.3, (int) (i * 5) % 12 }; }
+    auto set = quiet(); set.wobbulator.shape = shape; set.drift = 3; for (size_t i = 0; i < 12; ++i) { set.oscillator[i] = { 200 + 37.7 * (double) i, i % 2 == 1, 0.4f, 0.6f, i > 9 }; set.circuit[i] = { (int) i % 3, i % 4 == 0 ? -1 : 0.3, (int) (i * 5) % 12 }; }
     set.wobbulator.on = true; set.wobbulator.rate = 2.5; set.wobbulator.depth = 63; set.wobbulator.scan = 7; set.noise.on = true; set.gun.rate = 7; set.gun.ricochet = true;
     const auto take = [&] (int block, bool dirty) { Sources s; s.prepare (sr); Sound o; if (dirty) { s.press (3, 1, 9); s.fire (true); run (s, set, o, 12345, block); o = {}; } s.begin (12.5);
         for (int i = 0; i < 40; ++i) { s.press ((i * 7) % 12, i % 3 - 1, i); if (i % 6 == 0) s.fire (i % 12 == 0); if (i > 4) s.release (i - 4); run (s, set, o, (size_t) (2000 + 77 * i), block); } return o; };
@@ -167,7 +177,7 @@ static void repeatable()
 
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "oscillator", oscillator }, { "keying", keying }, { "wobbulator", wobbulator }, { "gunfire", gunfire }, { "repeatable", repeatable } };
+    const std::map<std::string, void (*)()> groups { { "oscillator", oscillator }, { "keying", keying }, { "wobbulator", wobbulator }, { "gunfire", gunfire }, { "repeatable", [] { repeatable (0); repeatable (1); } } };
     for (auto& [name, f] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; f(); }
     std::cout << failures << " failure(s)\n"; return failures != 0;
 }
