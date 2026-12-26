@@ -577,7 +577,7 @@ private:
     }
     juce::String getTooltipForRow (int row) override { return juce::isPositiveAndBelow (row, (int) studio.shelf.size()) ? studio.shelf[(size_t) row].notes : juce::String(); }
     void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override { lacePicked(); }
-    void listBoxItemClicked (int, const juce::MouseEvent& e) override { if (e.mods.isPopupMenu()) shelfMenu(); }
+    void listBoxItemClicked (int, const juce::MouseEvent& e) override { if (e.mods.isPopupMenu()) shelfMenu (true); }
     /** Plays the chosen tape, or stops it if it is the one playing. */
     void previewPicked()
     {
@@ -598,7 +598,7 @@ private:
         studio.load (deckNow(), t.strip, t.name, "Lace up " + t.name);
         say (t.name + " is on machine " + juce::String (deckNow() + 1));
     }
-    void shelfMenu()
+    void shelfMenu (bool atMouse = false)              // a right-click, or the More button
     {
         const int row = picked(); const bool any = row >= 0;
         juce::PopupMenu p;
@@ -611,7 +611,7 @@ private:
         p.addItem ("Remove from shelf", any, false, [this, row] { studio.takeOffShelf (row); say ("Removed. \"Restore last removed\" brings it back."); });
         p.addItem ("Add the starter tapes", [this] { addStarterTapes(); });
         p.addItem ("Restore last removed", [this] { if (! studio.restoreToShelf()) say ("Nothing to restore"); });
-        p.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (more));
+        const auto beside = juce::PopupMenu::Options().withTargetComponent (more); p.showMenuAsync (atMouse ? beside.withMousePosition() : beside);
     }
     void rename (int row)
     {
