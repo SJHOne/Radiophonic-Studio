@@ -214,10 +214,10 @@ private:
         // Starter pieces, on a saved project so that nothing is asked.
         for (int p = 0; p < starters::pieces; ++p)
         {
-            step ([this, p] { s.changedSinceSave = false; count = 0; v->startPiece (p); v->startPiece (0); waiting = [this, p] { return ! v->working() && s.shelf.size() == (p == starters::takeOff ? 12u : 14u) && ! s.changedSinceSave && ++count > 3; }; });
+            step ([this, p] { s.changedSinceSave = false; count = 0; v->startPiece (p); v->startPiece (0); waiting = [this, p] { return ! v->working() && s.shelf.size() == (p == starters::takeOff ? 13u : 14u) && ! s.changedSinceSave && ++count > 3; }; });
             step ([this, p]
             {
-                run (0.3); const auto& a = starters::about (p); check (v->shownPage() == a.page && s.shelf.size() == (p == starters::takeOff ? 12u : 14u), juce::String (a.name) + " is laid out on its page"); check ((m.keysDeck == 3) == a.keys, "   and the keyboard plays the right thing");
+                run (0.3); const auto& a = starters::about (p); check (v->shownPage() == a.page && s.shelf.size() == (p == starters::takeOff ? 13u : 14u), juce::String (a.name) + " is laid out on its page"); check ((m.keysDeck == 3) == a.keys, "   and the keyboard plays the right thing");
                 check (p != starters::multitrack || s.eight.track[3].name == "Tune", "   with its tracks"); check (p != starters::tapeEcho || s.laced, "   with one tape through all three"); s.shelf.clear();
                 if (p == starters::nightWind || p == starters::palaceChord)
                 {

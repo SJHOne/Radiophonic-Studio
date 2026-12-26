@@ -21,6 +21,8 @@ From the Versilian Community Sample Library (VCSL) by Versilian Studios, <https:
 | `ratchet.wav` | Ratchet | `Ratchet2_Slow_rr1_Mid.wav` | 0 to 5 s | +21 dB |
 | `brake_drum_bowed.wav` | Brake drum, bowed | `BrakeDrum1_Bowed_rr2_Mid.wav` | 0.4 to 5.2 s | +33 dB |
 
-## Synthesized
+## Calculated
 
 `buzzer.wav` (a door buzzer) and `steel_rod.wav` (a bowed rod, D) were calculated for this project.
+
+`piano_scraped.wav` is six strokes of a coin along a piano's lowest E, slowed an octave and treated with tape, echo and plate. It is the "Groan" of Piano Scrape, a plugin of our own; no recording is in it.

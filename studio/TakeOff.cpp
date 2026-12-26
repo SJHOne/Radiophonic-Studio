@@ -4,7 +4,7 @@ using namespace tape;
 
 /** The TARDIS taking off, after Brian Hodgson's effect of 1963, made the way a person would make it here. Each
     layer is a session in a studio of its own, with a script for hands. Only controls on the panels are touched, everything is recorded on
-    machine 1, and the raw sounds are real recordings: see sources/SOURCES.md. The manual gives the same steps. Times, pitches and balance were measured
+    machine 1, and the raw sounds are real recordings, but for the piano strings, which Piano Scrape calculated: see sources/SOURCES.md. The manual gives the same steps. Times, pitches and balance were measured
     from the effect. */
 namespace starters
 {
@@ -77,7 +77,7 @@ Strip groaning (const std::vector<Tape>& shelf)
         for (int i = 0; i < 4; ++i) room.ride (1 + i, along (hand, t) + level[i]);
     });
 }
-/** With a little echo. */
+/** With a little echo. The two moans at the end are heard on their own; the six groans only in the murmur. */
 Strip groans (const Strip& dry)
 {
     Session one; one.lace (1, Strip::join (dry, leader (6))); one.s.treat.cord[intoFilter1] = (float) Source::machine2; one.s.treat.low[0] = 3; one.plug (9, Source::filter1, 0, 3); one.plug (10, Source::filter1, -7, 8, true); one.s.desk.drumTime = 0.43f; one.s.desk.drumRepeats = 0.3f; one.s.desk.plateTime = 1.5f;
@@ -129,12 +129,14 @@ Strip whistle (const std::vector<Tape>& shelf)
 
 std::vector<Tape> takeOffLayers (const std::vector<Tape>& shelf)
 {
+    // The six groans are piano strings scraped with a coin, cut in front of the moans. Their first stroke begins at 6.95 s in the effect.
+    const auto spliced = [&] (const Strip& moans) { constexpr double starts = 7.02, lasts = 10.68; return Strip::join (Strip::join (leader (starts), cut (find (shelf, "Piano strings, scraped"), 0, lasts)), cut (moans, starts + lasts, 30)); };
     // Seven studios at once, as each takes a second or two.
     const auto go = [] (auto f) { return std::async (std::launch::async, [f] { return f(); }); };
     auto power = go ([&] { return powerUp (shelf); }), fall = go ([&] { return falling (shelf); }), climb = go ([] { return climbing(); }), breath = go ([&] { return rush (shelf); }), high = go ([&] { return whistle (shelf); });
     const auto scrapes = groaning (shelf); auto groan = go ([&] { return groans (scrapes); }), low = go ([&] { return murmur (scrapes); });
     const auto at = [] (double seconds, const Strip& t) { return Strip::join (leader (0.5 + seconds), t); };       // half a second for the eight-track to run up
-    return { { "Power up", "Drum, brake drum, piano, gong and siren slowed down, and a hum run up on the Motosacoche", power.get() }, { "Groans", "Bowed cymbals, scraped gong, guiro and siren, slowed, cut and joined", at (6.15, groan.get()) }, { "Falling", "A siren running down, speeded up, through the drum", at (17.4, fall.get()) },
-             { "Climbing", "The wobbulator's dial turned by hand", at (8, climb.get()) }, { "Rush", "A ratchet, slowed, through the octave filter and plate", at (17, breath.get()) }, { "Murmur", "The groans as a slow loop, through the plate", at (17, low.get()) }, { "Whistle", "A bowed brake drum, slowed to 880", at (41, high.get()) } };
+    return { { "Power up", "Drum, brake drum, piano, gong and siren slowed down, and a hum run up on the Motosacoche", power.get() }, { "Groans", "Piano strings scraped with a coin, then two moans of bowed cymbal and scraped gong", spliced (at (6.15, groan.get())) }, { "Falling", "A siren running down, speeded up, through the drum", at (17.4, fall.get()) },
+             { "Climbing", "The wobbulator's dial turned by hand", at (8, climb.get()) }, { "Rush", "A ratchet, slowed, through the octave filter and plate", at (17, breath.get()) }, { "Murmur", "Bowed cymbals, scraped gong, guiro and siren as a slow loop, through the plate", at (17, low.get()) }, { "Whistle", "A bowed brake drum, slowed to 880", at (41, high.get()) } };
 }
 }

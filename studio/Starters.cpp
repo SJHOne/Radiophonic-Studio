@@ -290,6 +290,7 @@ std::vector<Tape> realTapes()
     for (auto [name, file] : { std::pair ("Bass drum, struck", "bass_drum_wav"), { "Brake drum, hammered", "brake_drum_hammer_wav" }, { "Piano, lowest C", "piano_low_c_wav" }, { "Gong, struck", "gong_wav" }, { "Gong, scraped", "gong_scraped_wav" },
                                { "Siren, slow turn", "siren_long_wav" }, { "Siren, quick turn", "siren_short_wav" }, { "Cymbal, bowed", "cymbal_bowed_1_wav" }, { "Cymbal, bowed twice", "cymbal_bowed_2_wav" }, { "Guiro, scraped", "guiro_wav" },
                                { "Ratchet", "ratchet_wav" }, { "Brake drum, bowed", "brake_drum_bowed_wav" } }) all.push_back ({ name, from, fromFile (file) });
+    all.push_back ({ "Piano strings, scraped", "Six strokes with a coin along a bass string, slowed an octave, with echo and plate. Calculated by Piano Scrape, not a recording", fromFile ("piano_scraped_wav") });
     return all;
 }
 
