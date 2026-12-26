@@ -41,7 +41,7 @@ struct Room
         s.prepare (sr); run (0.05); const auto t = juce::Time::getMillisecondCounterHiRes(); const auto kit = starters::make (piece, s.soundSettings()); const double took = juce::Time::getMillisecondCounterHiRes() - t;
         static const bool shared = juce::SystemStats::getEnvironmentVariable ("CI", {}).isNotEmpty();      // GitHub's machines are small and busy, and nobody is waiting there
         check (took < (shared ? 120000 : 8000), "made in good time, ms", took); starters::lay (s, kit); run (0.3);
-        check (peak (heard) < 0.01f, "silent until something is pressed", peak (heard)); check (s.shelf.size() == (piece == starters::takeOff ? 13u : 14u) && ! s.changedSinceSave, "starter tapes on the shelf, and nothing to save yet", (double) s.shelf.size()); heard.clear();
+        check (peak (heard) < 0.01f, "silent until something is pressed", peak (heard)); check (s.shelf.size() == (piece == starters::takeOff ? 14u : 14u) && ! s.changedSinceSave, "starter tapes on the shelf, and nothing to save yet", (double) s.shelf.size()); heard.clear();
     }
     void run (double seconds)
     {
@@ -117,7 +117,7 @@ static void takingOff()
     const double groan[] = { 7.5, 9.2, 11.0, 12.8, 14.6, 16.5 }, gap[] = { 8.35, 10.1, 11.9, 13.7, 15.5 }; double least = 1, most = 0;
     Audio thin (x.size()); for (size_t i = 1; i < x.size(); ++i) thin[i] = x[i] - x[i - 1];             // without the hum
     for (double t : groan) least = std::min (least, rms (thin, t + lead - 0.15, t + lead + 0.15)); for (double t : gap) most = std::max (most, rms (thin, t + lead - 0.06, t + lead + 0.06));
-    check (peak (Audio (x.begin() + (ptrdiff_t) (0.5 * sr), x.begin() + (ptrdiff_t) (0.7 * sr))) > 1.6f * peak (Audio (x.begin() + (ptrdiff_t) (1.2 * sr), x.begin() + (ptrdiff_t) (2 * sr))), "it starts with a kick");
+    check (peak (Audio (x.begin() + (ptrdiff_t) (0.5 * sr), x.begin() + (ptrdiff_t) (0.7 * sr))) > 1.6f * peak (Audio (x.begin() + (ptrdiff_t) (1.2 * sr), x.begin() + (ptrdiff_t) (2 * sr))), "it starts with a thump");
     check (least > 1.25 * most, "six groans", least / most);
     const auto loudest = [&] (double from, double to, double at) { double l = 0; for (double f = from; f < to; f += 2) l = std::max (l, levelAt (x, f, at + lead, 0.4)); return l; };
     check (loudest (285, 312, 42.3) > 2 * loudest (330, 360, 42.3) && loudest (590, 640, 52.3) > 2 * loudest (670, 720, 52.3), "the note is climbing at 42 and 52 s"); check (rms (x, 85.5, 86.5) < 0.002, "gone at the end", rms (x, 85.5, 86.5));

@@ -26,3 +26,5 @@ From the Versilian Community Sample Library (VCSL) by Versilian Studios, <https:
 `buzzer.wav` (a door buzzer) and `steel_rod.wav` (a bowed rod, D) were calculated for this project.
 
 `piano_scraped.wav` is six strokes of a coin along a piano's lowest E, slowed an octave and treated with tape, echo and plate. It is the "Groan" of Piano Scrape, a plugin of our own; no recording is in it.
+
+`piano_swept.wav` is the coin flicked over all twenty bass strings, from the highest down, in 0.06 s: its "Groan" with Tape speed at −24 and Damping at 1.

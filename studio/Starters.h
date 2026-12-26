@@ -20,7 +20,7 @@ constexpr double beat = 7.5;                               // inches: 120 a minu
 std::vector<Tape> makeTapes (const tape::BenchSettings& like);
 /** A sound from the sources folder, built into the program. */
 tape::Strip fromFile (const char* name);
-/** The real recordings among them, and a calculated piano scrape. Only the TARDIS take-off uses these. */
+/** The real recordings among them, and two calculated piano scrapes. Only the TARDIS take-off uses these. */
 std::vector<Tape> realTapes();
 /** The layers of the TARDIS take-off, made from the tapes on the shelf with the studio's own equipment. */
 std::vector<Tape> takeOffLayers (const std::vector<Tape>& shelf);

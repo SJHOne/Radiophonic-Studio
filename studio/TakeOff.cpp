@@ -22,13 +22,17 @@ Strip joined (const std::vector<Piece>& pieces)
 /** From one time to another, in seconds, cut at a slant. */
 Strip cut (const Strip& t, double from, double seconds) { return edits::copy (t, from * 15, juce::jmin (from + seconds, t.lengthInches() / 15) * 15, 45); }
 
-/** The kick, then a big machine getting up to speed: real things struck, all slowed down and started together; a siren turned by hand, two octaves
-    down; and a hum on the Motosacoche, which takes fifteen seconds to reach its speed. */
+/** The thump, then a big machine getting up to speed: all the bass strings of a piano swept with a coin, with a long tail from the plate; a siren
+    turned by hand, two octaves down; and a hum on the Motosacoche, which takes fifteen seconds to reach its speed. */
 Strip powerUp (const std::vector<Tape>& shelf)
 {
-    struct Struck { const char* name; double semitones, level; int echo; };
-    const Struck struck[] = { { "Bass drum, struck", -5, 5, 1 }, { "Brake drum, hammered", -24, 0, 3 }, { "Piano, lowest C", 0, -3, 1 }, { "Gong, struck", -12, -12, 1 }, { "Siren, slow turn", -24, -90, 2 } };
-    std::vector<std::future<Strip>> tape; for (auto& x : struck) tape.push_back (std::async (std::launch::async, [&shelf, x] { return dubbed (cut (find (shelf, x.name), 0, 16 * std::pow (2.0, x.semitones / 12)), x.semitones); }));
+    const auto thump = find (shelf, "Piano strings, swept"); auto siren = std::async (std::launch::async, [&shelf] { return dubbed (find (shelf, "Siren, slow turn"), -24); });
+    // The plate goes on ringing long after the thump. Its tail has a tape of its own, without the top, to be held up with a fader as it dies.
+    auto tail = std::async (std::launch::async, [&thump]
+    {
+        Session room; room.lace (1, Strip::join (thump, leader (12))); room.plug (9, Source::machine2, 2, 9); room.s.desk.plateTime = 5; room.s.treat.cord[intoFilter1] = (float) Source::console; room.s.treat.high[0] = 1; room.s.treat.low[0] = 8;
+        return room.record (Source::filter1, 9, [&] (double t) { if (t == 0) room.play (1); });
+    });
     auto grit = std::async (std::launch::async, [&shelf] { return dubbed (cut (find (shelf, "Ratchet"), 0.5, 2.6), -24); });
 
     Session one; auto& b = one.s.bench; b.drift = 20; b.edge = 800;
@@ -40,12 +44,15 @@ Strip powerUp (const std::vector<Tape>& shelf)
     const auto hum = one.record (Source::console, 9).looped();
 
     Session two; juce::String why; two.s.setKind (1, motosacoche, 15, why); two.lace (1, hum);
-    for (int i = 0; i < 5; ++i) { two.s.lace (two.s.eight.track[(size_t) i], Strip::join (leader (0.5), tape[(size_t) i].get()), struck[i].name); two.plug (1 + i, EightTrack::jack (i), struck[i].level, struck[i].echo); }
-    two.s.treat.cord[intoFilter1] = (float) EightTrack::jack (4); two.s.treat.high[0] = 1; two.plug (5, Source::filter1, -90, 2);        // the siren's room rumbles
+    const std::pair<Strip, const char*> tracks[] = { { thump, "Thump" }, { tail.get(), "Its tail" }, { siren.get(), "Siren" } };
+    for (int i = 0; i < 3; ++i) { two.s.lace (two.s.eight.track[(size_t) i], Strip::join (leader (0.5), tracks[i].first), tracks[i].second); }
+    two.plug (1, EightTrack::jack (0), 2); two.plug (2, EightTrack::jack (1), -90);
+    two.s.treat.cord[intoFilter1] = (float) EightTrack::jack (2); two.s.treat.high[0] = 1; two.plug (5, Source::filter1, -90, 2);        // the siren's room rumbles
     two.plug (10, Source::machine2, 0); two.run (0.2);
     return two.record (Source::console, 43.5, [&] (double t)
     {
         if (t == 0) { two.s.moveEight (Transport::play); two.play (1); }
+        two.ride (2, along ({ { 0.5, -12 }, { 1, -8 }, { 1.5, -4 }, { 2.5, 1 }, { 3.5, 6 }, { 5, 10 }, { 8.5, -60 } }, t));
         two.ride (5, along ({ { 0.4, -40 }, { 1.2, -10 }, { 6, -8 }, { 10, -16 }, { 15, -40 }, { 16, -90 } }, t));
         two.ride (10, along ({ { 0, -90 }, { 0.5, -14 }, { 1.5, -6 }, { 4, -3 }, { 7, -5 }, { 16, -8 }, { 30, -9 }, { 37, -16 }, { 42, -34 }, { 43, -90 } }, t));
     });
@@ -136,7 +143,7 @@ std::vector<Tape> takeOffLayers (const std::vector<Tape>& shelf)
     auto power = go ([&] { return powerUp (shelf); }), fall = go ([&] { return falling (shelf); }), climb = go ([] { return climbing(); }), breath = go ([&] { return rush (shelf); }), high = go ([&] { return whistle (shelf); });
     const auto scrapes = groaning (shelf); auto groan = go ([&] { return groans (scrapes); }), low = go ([&] { return murmur (scrapes); });
     const auto at = [] (double seconds, const Strip& t) { return Strip::join (leader (0.5 + seconds), t); };       // half a second for the eight-track to run up
-    return { { "Power up", "Drum, brake drum, piano, gong and siren slowed down, and a hum run up on the Motosacoche", power.get() }, { "Groans", "Piano strings scraped with a coin, then two moans of bowed cymbal and scraped gong", spliced (at (6.15, groan.get())) }, { "Falling", "A siren running down, speeded up, through the drum", at (17.4, fall.get()) },
+    return { { "Power up", "All the strings of a piano swept, with its long tail; a siren slowed down; and a hum run up on the Motosacoche", power.get() }, { "Groans", "Piano strings scraped with a coin, then two moans of bowed cymbal and scraped gong", spliced (at (6.15, groan.get())) }, { "Falling", "A siren running down, speeded up, through the drum", at (17.4, fall.get()) },
              { "Climbing", "The wobbulator's dial turned by hand", at (8, climb.get()) }, { "Rush", "A ratchet, slowed, through the octave filter and plate", at (17, breath.get()) }, { "Murmur", "Bowed cymbals, scraped gong, guiro and siren as a slow loop, through the plate", at (17, low.get()) }, { "Whistle", "A bowed brake drum, slowed to 880", at (41, high.get()) } };
 }
 }
