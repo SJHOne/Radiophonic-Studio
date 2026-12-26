@@ -56,6 +56,24 @@ private:
     void script()
     {
         auto& d = s.decks[0];
+        step ([&]
+        {
+            int boxes = 0; juce::StringArray pale;                 // every box that can be typed in, on every page
+            std::function<void (juce::Component*)> look = [&] (juce::Component* c)
+            {
+                for (int i = 0; i < c->getNumChildComponents(); ++i)
+                {
+                    auto* k = c->getChildComponent (i); auto* l = dynamic_cast<juce::Label*> (k);
+                    if (l == nullptr || ! l->isEditable()) { look (k); continue; }
+                    l->showEditor(); auto* e = l->getCurrentTextEditor(); if (e == nullptr) continue;
+                    ++boxes; const auto dark = [e] (int text, int behind) { return e->findColour (behind).getPerceivedBrightness() - e->findColour (text).getPerceivedBrightness() > 0.45f; };
+                    if (! dark (juce::TextEditor::textColourId, juce::TextEditor::backgroundColourId) || ! dark (juce::TextEditor::highlightedTextColourId, juce::TextEditor::highlightColourId)) pale.add (l->getText());
+                    if (boxes == 1 || l->getText() == "120") if (const auto to = juce::SystemStats::getEnvironmentVariable ("TYPING_PICTURE", {}); to.isNotEmpty()) { juce::File f (to + juce::String (boxes) + ".png"); f.deleteFile(); if (auto o = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (l->createComponentSnapshot (l->getLocalBounds(), true, 4), *o); }
+                    l->hideEditor (true);
+                }
+            };
+            look (v.get()); check (boxes > 10 && pale.isEmpty(), "what is typed is dark on pale in all " + juce::String (boxes) + " boxes " + pale.joinIntoString (", ").substring (0, 80));
+        });
         click ("REC"); step ([&] { check (d.record && d.transport == 1, "recording"); run (3); });
         click ("STOP"); step ([&] { run (0.4); check (! d.record && s.canEdit (0), "stopped and ready to edit"); check (d.place > 35, "tape has moved"); });
         step ([&] { d.goTo = 14.0; run (0.05); }); key ('a'); key ('q');

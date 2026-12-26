@@ -24,6 +24,11 @@ public:
         setColour (juce::ToggleButton::tickDisabledColourId, faint);
         setColour (juce::TextEditor::backgroundColourId, cream);
         setColour (juce::TextEditor::textColourId, ink);
+        setColour (juce::Label::textWhenEditingColourId, ink);              // the standard ones are white
+        setColour (juce::Label::backgroundWhenEditingColourId, cream);
+        setColour (juce::TextEditor::highlightedTextColourId, ink);
+        setColour (juce::TextEditor::highlightColourId, amber);
+        setColour (juce::CaretComponent::caretColourId, ink);
         setColour (juce::ListBox::backgroundColourId, cream);
         setColour (juce::ScrollBar::thumbColourId, juce::Colour (0xff868a86));
     }
