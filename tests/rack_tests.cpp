@@ -2,7 +2,7 @@
 #include <iostream>
 
 /** Usage: rack_tests check|session|project|effect app.exe synth.vst3 effect.vst3
-           rack_tests real app.exe plugin.vst3          tries a real instrument, start to finish */
+           rack_tests real app.exe plugin.vst3 [its.wav] tries a real instrument, start to finish */
 static int failures = 0;
 static void check (bool ok, const juce::String& what, double got = 0, double want = 0)
 {
@@ -184,6 +184,11 @@ static void real()
         check (again > 0.3 * played && again < 3 * played, "and sounds about as loud", again, played);
     }
     dir.deleteRecursively();
+    if (effect != juce::File())
+    {   // A sound file it has made goes on the shelf, on to a machine, and is heard.
+        Room r; clean (r.studio); tape::Strip t; const bool read = Studio::readAudio (effect, t, error); check (read && t.lengthInches() > 7.5, "its WAV is read, seconds long " + error, t.lengthInches() / 15); r.studio.putOnShelf (t, effect.getFileNameWithoutExtension(), "Imported"); check (r.studio.shelf.back().name == effect.getFileNameWithoutExtension(), "and is on the shelf");
+        r.studio.lace (r.studio.decks[1], r.studio.shelf.back().strip, "It"); r.studio.decks[1].level = 1; r.studio.decks[1].transport = 1; r.run (0.3); check (rms (r.listen (1)) > 0.01, "and plays on machine 2", rms (r.heard));
+    }
 }
 
 /** How long each stage of loading takes: rack_tests timing app.exe plugin.vst3 */
