@@ -78,9 +78,7 @@ private:
         for (auto& path : rack.findFiles())
         {
             const juce::File f (path);
-            auto folder = f.getParentDirectory();
-            while (folder.getParentDirectory().getFileName() != "VST3" && folder.getFileName() != "VST3" && folder.getParentDirectory() != folder) folder = folder.getParentDirectory();
-            auto& to = folder.getFileName() == "VST3" || folder.getParentDirectory() == folder ? loose : folders[folder.getFileName()];
+            const auto group = Rack::groupOf (f); auto& to = group.isEmpty() ? loose : folders[group];
             to.addItem (f.getFileNameWithoutExtension(), [this, f] { load (f); });
         }
         for (auto& [n, m] : folders) p.addSubMenu (n, m);

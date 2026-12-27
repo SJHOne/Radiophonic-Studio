@@ -114,6 +114,15 @@ public:
         found.sort (true);
         return found;
     }
+    /** The heading a plugin goes under in the menu: its folder, or for those of our own family their maker's name. Empty for the rest. */
+    static juce::String groupOf (const juce::File& f)
+    {
+        static constexpr const char* family = "Radiophonic Instruments";
+        if (const auto about = f.getChildFile ("Contents/Resources/moduleinfo.json"); about.existsAsFile() && about.getSize() < 100000 && about.loadFileAsString().contains (juce::String ("\"Vendor\": \"") + family + "\"")) return family;
+        auto folder = f.getParentDirectory();
+        while (folder.getParentDirectory().getFileName() != "VST3" && folder.getFileName() != "VST3" && folder.getParentDirectory() != folder) folder = folder.getParentDirectory();
+        return folder.getFileName() == "VST3" || folder.getParentDirectory() == folder ? juce::String() : folder.getFileName();
+    }
     /** Plugins that have been tried and work. */
     std::vector<juce::PluginDescription> known;
 

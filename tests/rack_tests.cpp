@@ -70,6 +70,12 @@ static void checking()
     check (r.rack.known.size() == 1, "and is remembered");
     const auto x = r.rack.knownToXml(); Room q; q.rack.knownFromXml (*x); q.rack.checker = juce::File();
     { const bool ok = q.load (1, synth, text); check (ok, "remembered plugins load without a second check: " + text); }
+    {   // The headings in the menu.
+        const auto top = juce::File::createTempFile ("groups"); const auto vst3 = top.getChildFile ("VST3");
+        const auto put = [&] (const char* path, const char* maker) { auto f = vst3.getChildFile (path); f.getChildFile ("Contents/Resources").createDirectory(); if (maker != nullptr) f.getChildFile ("Contents/Resources/moduleinfo.json").replaceWithText (juce::String ("{\n  \"Factory Info\": {\n    \"Vendor\": \"") + maker + "\",\n"); return Rack::groupOf (f); };
+        check (put ("Sting Machine.vst3", "Radiophonic Instruments") == "Radiophonic Instruments", "our own family is listed together"); check (put ("Else/Reed.vst3", "Radiophonic Instruments") == "Radiophonic Instruments", "wherever it is");
+        check (put ("Loose.vst3", "Someone") == "" && put ("Old.vst3", nullptr) == "", "others with no folder have no heading"); check (put ("Maker/Thing.vst3", "Maker") == "Maker" && put ("Maker/Deep/Thing.vst3", nullptr) == "Maker", "the rest go by their folder"); top.deleteRecursively();
+    }
 }
 
 static void session()
