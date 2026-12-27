@@ -25,7 +25,9 @@ public:
                           "group1.fader", "group2.fader", "group3.fader", "echo1.fader", "echo2.fader", "main.fader", "plate.time", "plate.bass", "drum.time", "drum.repeats", "room.time", "room.distance",
                           // Phase 8
                           "eight.speed", "track1.level", "track2.level", "track3.level", "track4.level", "track5.level", "track6.level", "track7.level", "track8.level",
-                          "track1.input", "track2.input", "track3.input", "track4.input", "track5.input", "track6.input", "track7.input", "track8.input" })
+                          "track1.input", "track2.input", "track3.input", "track4.input", "track5.input", "track6.input", "track7.input", "track8.input",
+                          // The PA stabiliser
+                          "stabiliser.shift", "stabiliser.fine", "stabiliser.direct", "stabiliser.trim", "stabiliser.level" })
         {
             auto& c = studio.controls.at (id);
             auto* p = new Parameter (id, c);

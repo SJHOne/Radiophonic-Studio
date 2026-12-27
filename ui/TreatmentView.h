@@ -28,6 +28,7 @@ public:
         static const char* names[] = { "Filter 1", "Filter 2", "Octave filter", "Response", "Ring mod 1", "Ring mod 1 carrier", "Ring mod 2", "Ring mod 2 carrier", "Shaper", "Limiter" };
         if (socket >= firstTrack) return "8-track " + juce::String (socket - firstTrack + 1) + " record";
         if (socket >= firstRecord) return "Machine " + juce::String (socket - firstRecord + 1) + " record";
+        if (socket == intoStabiliser) return "PA stabiliser";
         if (socket >= intoGroup1) return "Group " + juce::String (socket - intoGroup1 + 1) + " return";
         if (socket >= intoMixer) return "Mixer " + juce::String (socket - intoMixer + 1);
         if (socket >= intoPalace) return "Crystal Palace " + juce::String (socket - intoPalace + 1);
@@ -77,10 +78,12 @@ public:
         std::vector<int> sound, treated, single, in, record, palace, desk, back, tracks, onTracks;
         for (int i = (int) Source::input1; i <= (int) Source::allSources; ++i) if (! (studio.inPlugin && i >= (int) Source::plugin1 && i <= (int) Source::plugin3)) sound.push_back (i);
         for (int i = (int) Source::filter1; i <= (int) Source::mixer; ++i) treated.push_back (i);
+        treated.push_back ((int) Source::stabiliser);
         for (int i = (int) Source::oscillator1; i <= (int) Source::oscillator12; ++i) single.push_back (i);
         for (int i = 0; i < intoPalace; ++i) in.push_back (i);
         for (int i = intoMixer; i < intoGroup1; ++i) in.push_back (i);
-        for (int i = intoGroup1; i < sockets; ++i) back.push_back (i);
+        in.push_back (intoStabiliser);
+        for (int i = intoGroup1; i < intoStabiliser; ++i) back.push_back (i);
         for (int i = (int) Source::group1; i <= (int) Source::console; ++i) desk.push_back (i);
         for (int t = 0; t < EightTrack::tracks; ++t) { tracks.push_back ((int) EightTrack::jack (t)); onTracks.push_back (firstTrack + t); }
         for (int i = firstRecord; i < firstTrack; ++i) record.push_back (i);
@@ -95,10 +98,10 @@ public:
             }
         };
         line (r.removeFromTop (h), "SOUNDS OUT", true, sound);
-        auto b = r.removeFromTop (h); line (b.removeFromLeft (b.getWidth() * 10 / 16), "TREATMENTS OUT", true, treated); line (b, "CONSOLE OUT", true, desk);
+        auto b = r.removeFromTop (h); line (b.removeFromLeft (b.getWidth() * 11 / 17), "TREATMENTS OUT", true, treated); line (b, "CONSOLE OUT", true, desk);
         auto o = r.removeFromTop (h); line (o.removeFromLeft (o.getWidth() * 12 / 20), "OSCILLATORS OUT, ONE BY ONE", true, single); line (o, "EIGHT-TRACK OUT", true, tracks);
         r.removeFromTop (gap);
-        auto c = r.removeFromTop (h); const int each = c.getWidth() / 20; line (c.removeFromLeft (each * 14), "INTO TREATMENTS", false, in); line (c.removeFromLeft (each * 3), "BACK INTO GROUPS", false, back); line (c, "INTO TAPE", false, record);
+        auto c = r.removeFromTop (h); const int each = c.getWidth() / 21; line (c.removeFromLeft (each * 15), "INTO TREATMENTS", false, in); line (c.removeFromLeft (each * 3), "BACK INTO GROUPS", false, back); line (c, "INTO TAPE", false, record);
         line (r.removeFromLeft (r.getWidth() * 16 / 24), "INTO THE CRYSTAL PALACE  (an empty one carries on the sound before it)", false, palace); line (r, "INTO THE EIGHT-TRACK", false, onTracks);
     }
 
@@ -128,7 +131,7 @@ public:
         if (h == nullptr) return {};
         if (h->out) return Studio::jackName ((Source) h->index, studio.inPlugin) + (h->index >= (int) Source::oscillator1 && h->index <= (int) Source::oscillator12 ? ", at half level. Sounds here even when it is only keyed." : ".") + " Drag to an input below, or click both ends.";
         const auto s = at (h->index);
-        return nameOf (h->index) + ": " + (s == Source::none ? juce::String ("nothing plugged in") : Studio::jackName (s, studio.inPlugin)) + (h->index < sockets && studio.isLate (h->index) ? ". Closes a loop: " + lateness() + " late." : ". ") + (h->index >= intoGroup1 && h->index < sockets ? " Empty, the group goes straight to its fader; plugged, the fader gets this instead." : "") + " Right-click for a list.";
+        return nameOf (h->index) + ": " + (s == Source::none ? juce::String ("nothing plugged in") : Studio::jackName (s, studio.inPlugin)) + (h->index < sockets && studio.isLate (h->index) ? ". Closes a loop: " + lateness() + " late." : ". ") + (h->index >= intoGroup1 && h->index < intoStabiliser ? " Empty, the group goes straight to its fader; plugged, the fader gets this instead." : "") + " Right-click for a list.";
     }
 
 private:
@@ -140,11 +143,12 @@ private:
     void say (const juce::String& t) { if (onMessage) onMessage (t); }
     juce::String labelOf (bool out, int i) const
     {
-        if (out && i >= (int) Source::track1) return juce::String (i - (int) Source::track1 + 1);
+        if (out && i >= (int) Source::track1 && i <= (int) Source::track8) return juce::String (i - (int) Source::track1 + 1);
         if (out) return i >= (int) Source::oscillator1 && i <= (int) Source::oscillator12 ? juce::String (i - (int) Source::oscillator1 + 1) : Studio::jackName ((Source) i, studio.inPlugin);
         if (i >= firstTrack) return juce::String (i - firstTrack + 1);
         if (i >= firstRecord) return "Rec " + juce::String (i - firstRecord + 1);
         if (i >= intoPalace && i < intoMixer) return juce::String (i - intoPalace + 1);
+        if (i == intoStabiliser) return nameOf (i);
         if (i >= intoGroup1) return "Group " + juce::String (i - intoGroup1 + 1);
         return i == intoCarrier1 ? "Carrier 1" : i == intoCarrier2 ? "Carrier 2" : i == intoBands ? "Octave filter" : nameOf (i);
     }
@@ -252,11 +256,15 @@ public:
         for (int i = 0; i < 8; ++i) dial (5, ("band" + juce::String (i + 1)).toRawUTF8(), bands[i], 1);
         shows (6, "shaper.drive", "Drive", 30); dial (6, "shaper.level", "Output", 0.3); shows (7, "limiter.gain", "Gain", 12); shows (7, "limiter.recovery", "Recover", 0.4)->centreOn (0.4);
         for (int i = 0; i < 4; ++i) dial (8, ("mixer" + juce::String (i + 1)).toRawUTF8(), (juce::String (i + 1)).toRawUTF8(), 1);
-        speed = shows (9, "palace.speed", "Speed", std::log (25.0) / std::log (1000.0));
-        dial (9, "palace.beats", "Locked to", 0, [] (double v) { const int b = TreatmentControls::beatsFor ((float) v); return b == 0 ? juce::String ("free") : juce::String (b) + (b == 1 ? " beat" : " beats"); })->snapTo (1); knobs.getLast()->slider.setMouseDragSensitivity (160);
+        speed = dial (9, "palace.speed", "Speed", std::log (25.0) / std::log (1000.0), [] (double v) { return juce::String (TreatmentControls::turns ((float) v), 2) + "/s"; }); speed->slider.setTooltip ("Turns a second");
+        dial (9, "palace.beats", "Lock", 0, [] (double v) { const int b = TreatmentControls::beatsFor ((float) v); return b == 0 ? juce::String ("free") : juce::String (b) + (b == 1 ? " beat" : " beats"); })->snapTo (1); knobs.getLast()->slider.setMouseDragSensitivity (160);
         knobs.getLast()->slider.setTooltip ("Beats for one turn, at the song's tempo (in the app, the tempo on the tape bench). Free: use the speed knob.");
         shows (9, "palace.inertia", "Inertia", 1)->centreOn (1.5); dial (9, "palace.vane", "Vane", 1)->slider.setTooltip ("Width of the pickup. Wide ones blend neighbouring inputs."); dial (9, "palace.gap", "Gap", 0.1)->slider.setTooltip ("Silence between one input and the next");
         dial (9, "palace.tremolo", "Tremolo", 0); shows (9, "palace.vibrato", "Vibrato", 0); dial (9, "palace.level", "Output", 1);
+        shows (10, "stabiliser.shift", "Shift", std::cbrt (5.0 / 2000))->slider.setTooltip ("Moves every frequency up or down by the same amount. 5 c/s stops a public address system howling, which was its proper job. In a loop of tape, the sound climbs or falls at every pass.");
+        shows (10, "stabiliser.fine", "Fine", 0)->slider.setTooltip ("Added to Shift. With Shift at nothing and Direct at 100%, a fraction of a cycle makes slow phasing.");
+        dial (10, "stabiliser.direct", "Direct", 0)->slider.setTooltip ("Mixes in the sound that has not been moved. At 100% the two are equal, for phasing.");
+        dial (10, "stabiliser.trim", "Trim", 0)->slider.setTooltip ("DO NOT FIDDLE WITH. Out of balance, the other sideband gets through and the carrier whistles."); dial (10, "stabiliser.level", "Output", 1);
 
         for (auto* c : std::initializer_list<juce::Component*> { &field, &machines, &rotor, &narrow, &reverse, &motor, &hear, &monitor, &untreated, &patches, &undo }) addAndMakeVisible (c);
         hear.setVisible (! s.inPlugin);
@@ -273,7 +281,8 @@ public:
         studio.patch (p); field.refresh(); refresh();
         const char* help[] = { "All the treatments' cords are out", "Speak into input 1 and press REC on a machine set to the Limiter. To hear it as you speak, put on headphones and press MICS MUTED.",
                                "The twelve oscillators go round the Crystal Palace. Tune them on the sound sources' page.", "White noise through two narrow bands. Raise and lower the other bands to change its colour.",
-                               "For repeats that change each time: plug the Mixer into Rec 1 and record. Mixer 2 sets how much comes round again." };
+                               "For repeats that change each time: plug the Mixer into Rec 1 and record. Mixer 2 sets how much comes round again.",
+                               "To hear it climb: plug the Mixer into Rec 1, press REC and play a note. Shift sets how fast, Mixer 2 how long it lasts." };
         say (studio.inPlugin && p == Studio::dalek ? juce::String ("The track goes through a ring modulator at 30 c/s, then the limiter") : juce::String (help[(int) p]));
     }
     void refresh()
@@ -287,11 +296,17 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.setColour (colours::bench); g.fillRoundedRectangle (getLocalBounds().toFloat(), 4);
-        const char* names[] = { "FILTER 1", "FILTER 2", "RESPONSE", "RING MOD 1", "RING MOD 2", "OCTAVE FILTER", "SHAPER", "LIMITER", "MIXER", "CRYSTAL PALACE" };
-        for (int i = 0; i < 10; ++i)
+        const char* names[] = { "FILTER 1", "FILTER 2", "RESPONSE", "RING MOD 1", "RING MOD 2", "OCTAVE FILTER", "SHAPER", "LIMITER", "MIXER", "CRYSTAL PALACE", "PA STABILISER" };
+        for (int i = 0; i < 11; ++i)
         {
             art::panel (g, box[i].toFloat(), 5, i == 5 ? colours::jason : i == 9 ? juce::Colour (0xffb4c1bf) : colours::panel);
             g.setColour (colours::ink); g.setFont (juce::FontOptions (11.5f, juce::Font::bold)); g.drawText (names[i], box[i].getX() + 7, box[i].getY() + 4, 110, 13, juce::Justification::left);
+        }
+        {
+            // The warning somebody stuck on it.
+            const auto tag = juce::Rectangle<float> (118, 14).withPosition ((float) box[10].getRight() - 126, (float) box[10].getY() + 3.5f); juce::Graphics::ScopedSaveState keep (g);
+            g.addTransform (juce::AffineTransform::rotation (-0.02f, tag.getCentreX(), tag.getCentreY())); g.setColour (juce::Colours::black.withAlpha (0.25f)); g.fillRect (tag.translated (0.8f, 1.2f)); g.setColour (colours::cream); g.fillRect (tag);
+            g.setColour (colours::red); g.setFont (juce::FontOptions (10.5f, juce::Font::bold)); g.drawFittedText ("DO NOT FIDDLE WITH", tag.toNearestInt(), juce::Justification::centred, 1, 0.8f);
         }
         g.setColour (colours::cream); g.setFont (juce::FontOptions (12.0f));
         g.drawText ("Monitor", monitor.getRight() + 2, monitor.getY(), 48, monitor.getHeight(), juce::Justification::centredLeft); g.drawText ("Untreated", untreated.getRight() + 2, untreated.getY(), 58, untreated.getHeight(), juce::Justification::centredLeft);
@@ -307,8 +322,8 @@ public:
         auto tools = r.removeFromTop (24); patches.setBounds (tools.removeFromLeft (86).reduced (1)); undo.setBounds (tools.removeFromLeft (100).reduced (1)); hear.setBounds (tools.removeFromRight (100).reduced (1));
         field.setBounds (r.reduced (2));
         const auto share = [this] (juce::Rectangle<int> row, std::initializer_list<std::pair<int, int>> parts) { int all = 0; for (auto& p : parts) all += p.second; const int x = row.getX(), w = row.getWidth(); int at = 0; for (auto& p : parts) { box[p.first] = juce::Rectangle<int>::leftTopRightBottom (x + w * at / all, row.getY(), x + w * (at + p.second) / all, row.getBottom()).reduced (2); at += p.second; } };
-        share (high, { { 0, 2 }, { 1, 2 }, { 2, 2 }, { 3, 3 }, { 4, 3 } }); share (mid, { { 5, 8 }, { 6, 2 }, { 7, 2 }, { 8, 4 } }); box[9] = low.reduced (2);
-        for (int i = 0; i < 10; ++i)
+        share (high, { { 0, 2 }, { 1, 2 }, { 2, 2 }, { 3, 3 }, { 4, 3 } }); share (mid, { { 5, 8 }, { 6, 2 }, { 7, 2 }, { 8, 4 } }); share (low, { { 9, 11 }, { 10, 5 } });
+        for (int i = 0; i < 11; ++i)
         {
             auto b = box[i].reduced (4, 3); b.removeFromTop (i == 9 ? 0 : 15);
             if (i == 5) narrow.setBounds (box[i].getRight() - 66, box[i].getY() + 3, 62, 17);
@@ -329,10 +344,10 @@ private:
     void menu()
     {
         juce::PopupMenu p; const juce::Component::SafePointer<TreatmentView> safe (this);
-        const std::pair<const char*, Studio::Patch> list[] = { { "Dalek voice", Studio::dalek }, { "Oscillators round the Crystal Palace", Studio::bankThroughPalace }, { "Two bands of noise", Studio::noiseBands }, { "Tape repeats through a filter", Studio::tapeLoop }, { "Take every cord out", Studio::unplugged } };
+        const std::pair<const char*, Studio::Patch> list[] = { { "Dalek voice", Studio::dalek }, { "Oscillators round the Crystal Palace", Studio::bankThroughPalace }, { "Two bands of noise", Studio::noiseBands }, { "Tape repeats through a filter", Studio::tapeLoop }, { "Tape repeats that climb", Studio::spiral }, { "Take every cord out", Studio::unplugged } };
         for (auto& [name, which] : list) { if (which == Studio::unplugged) p.addSeparator(); p.addItem (name, [safe, w = which] { if (safe != nullptr) safe->apply (w); }); }
         p.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&patches));
     }
     Rotor rotor; Switch narrow, reverse, motor, hear; Knob monitor, untreated; Knob* speed = nullptr;
-    juce::OwnedArray<Knob> knobs; juce::Array<int> inBox; juce::TextButton patches, undo; juce::Rectangle<int> box[10];
+    juce::OwnedArray<Knob> knobs; juce::Array<int> inBox; juce::TextButton patches, undo; juce::Rectangle<int> box[11];
 };

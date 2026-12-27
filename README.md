@@ -40,11 +40,11 @@ The struck lampshade, string and bottle are calculated, not recordings, and the 
 4. **C** copies A to B to the shelf. Set **Varispeed** and press **D** to dub it to the shelf at a new pitch.
 5. Build a tune: select machine 2, make a blank reel with **More**, then pick each dub and press **J** to join it on.
    Mark the whole tune and press **L** for a loop.
-6. Echo: lace a tape on machine 1, tick **One tape through all three**, and turn up **Echo** on any machine.
-   Each Echo knob feeds that machine's replay head back to machine 1's record head, so machine 1 must be recording.
+6. Echo: lace a tape on machine 1, tick **One tape through all three**, and turn up **Feedback** on any machine.
+   Each Feedback knob feeds that machine's replay head back to machine 1's record head, so machine 1 must be recording.
    Above 100% it runs away.
-   With three separate tapes, each Echo knob feeds that machine's replay head to its own record head instead: feedback on one machine.
-   Tick **Hear rec** to hear it build. Any Echo knob can be tied to a MIDI knob with a right-click.
+   With three separate tapes, each Feedback knob feeds that machine's replay head to its own record head instead: feedback on one machine.
+   Tick **Hear rec** to hear it build. Any Feedback knob can be tied to a MIDI knob with a right-click.
 7. **REC MASTER** records everything you hear to a WAV file.
 
 ## Hearing a tape on the shelf
@@ -112,11 +112,15 @@ Press **TREAT**. Outputs are the upper rows of jacks and inputs the lower ones.
   In the app, treated inputs are silent until you press **MICS MUTED**, because a microphone may howl. Use headphones.
 - **Loops:** cords may go round in a circle, best through the Mixer. The cord marked LOOP carries its sound about 1 ms late.
   Above unity a loop howls, but it cannot grow without limit.
-- **Set-ups** has ready-made patches: Dalek voice, oscillators round the Crystal Palace, two bands of noise, and tape repeats.
+- **Set-ups** has ready-made patches: Dalek voice, oscillators round the Crystal Palace, two bands of noise, tape repeats through a filter, and tape repeats that climb.
 
 The units: two filters with nine cut-offs each way, response control, octave (or third-octave) filter, two ring modulators,
 square-wave shaper, limiter, mixer, and the Crystal Palace, which steps round sixteen inputs. An empty Crystal Palace input carries
-on the sound before it. **Locked to** turns it in time with the song in Cubase, or with the tempo box in the app.
+on the sound before it. **Lock** turns it in time with the song in Cubase, or with the tempo box in the app.
+
+**PA stabiliser:** moves every frequency by the same number of c/s, from 2000 down to 2000 up. Around 5 it stops a public address system howling, its proper job; far from it, harmonics stop
+belonging together. Between a machine's replay and its record head the sound climbs or falls at every pass. **Direct** mixes in the original: with **Shift** at nothing and a fraction of a cycle on **Fine**, it phases.
+**Trim** is best left alone, as the label says. We know that the Workshop misused such a device, but have found no circuit: this one is a guess (`dsp/Stabiliser.h`).
 
 ## Console and echo
 Press **CONSOLE**. Nothing is plugged in at first, and everything is heard as before. **PLUGGING > Normal plugging** connects
@@ -167,7 +171,7 @@ put Cubase's cursor where it belongs, and press **A at cursor**. The tape finds 
 **Recording a track:** set the machine's source to **Track**, press **REC**, tick **starts with the song**, and play.
 Press **STOP** on the machine before editing. **Direct** is the track's own sound; turn it down to hear only tape.
 
-**Echo:** as above, tick **One tape through all three** and turn up **Echo**. A reel lasts five minutes at 15 ips. For a
+**Echo:** as above, tick **One tape through all three** and turn up **Feedback**. A reel lasts five minutes at 15 ips. For a
 longer song, put a loop on machine 1, longer than twice the spacing plus 4 inches.
 
 **Rendering:** an export uses copies of the tapes, always starting the same way. Repeated exports are identical and
@@ -177,7 +181,7 @@ never change your tapes. Playing in real time with **REC** on does record.
 or press **Tapes** to keep them in the song's own folder. If tapes go missing, **Tapes** can look for them.
 Nothing is deleted from the folder automatically, because older versions of a song may still need it.
 
-Knobs and faders can be automated; cords, switches, what is plugged into the console and **Locked to** cannot. **Save** and **Open** in the plugin exchange projects with the app.
+Knobs and faders can be automated; cords, switches, what is plugged into the console and **Lock** cannot. **Save** and **Open** in the plugin exchange projects with the app.
 
 ## Tape sound
 The knobs along the top set the character of every machine. Double-click one for its standard setting.

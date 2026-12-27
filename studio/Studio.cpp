@@ -153,6 +153,7 @@ treatments::Settings TreatmentControls::settings() const
     p.motor.speed = (float) (turns (speed) * (reverse >= 0.5f ? -1 : 1)); p.motor.run = running >= 0.5f; p.motor.brake = ! p.motor.run; p.motor.inertia = juce::jmax (0.05f, inertia.load());
     p.beatsPerRev = (float) beatsFor (beats); p.vaneWidth = vane; p.gap = gap; p.output = palaceLevel;
     p.tremolo.depth = tremolo; p.vibrato.depth = vibrato;
+    s.shift.hz = shiftHz (shift) + shiftFine; s.shift.direct = shiftDirect; s.shift.trim = shiftTrim; s.shift.level = shiftLevel;
     return s;
 }
 void TreatmentControls::reset()
@@ -163,6 +164,7 @@ void TreatmentControls::reset()
     for (auto& m : mix) m = 1;
     narrow = 0; responsePitch = 0.6f; responseGain = 0; shaperDrive = 30; shaperLevel = 0.3f; limiterGain = 12; recovery = 0.4f;
     speed = (float) (std::log (25.0) / std::log (1000.0)); reverse = 0; running = 1; inertia = 1; vane = 1; gap = 0.1f; tremolo = 0; vibrato = 0; palaceLevel = 1; beats = 0;
+    shift = (float) std::cbrt (5.0 / 2000); shiftFine = 0; shiftDirect = 0; shiftTrim = 0; shiftLevel = 1;      // 5 c/s: its proper job
     monitor = 0.8f; untreated = 0; hearInputs = 0;
 }
 
@@ -279,6 +281,7 @@ juce::String Studio::jackName (Source s, bool plugin)
     if (s >= Source::group1 && s <= Source::group3) return "Group " + juce::String ((int) s - (int) Source::group1 + 1);
     if (s == Source::echo1 || s == Source::echo2) return s == Source::echo1 ? "Echo 1" : "Echo 2";
     if (s == Source::console) return "Console";
+    if (s == Source::stabiliser) return "PA stabiliser";
     if (s >= Source::track1) return "8-track " + juce::String ((int) s - (int) Source::track1 + 1);
     if (s >= Source::oscillator1) return "Osc " + juce::String ((int) s - (int) Source::oscillator1 + 1);
     return names[(size_t) s];
@@ -312,6 +315,12 @@ void Studio::patch (Patch p)
         plug (intoFilter1, Source::machine1); plug (intoMixer, inPlugin ? Source::inputs : Source::allSources); plug (intoMixer + 1, Source::filter1);
         treat.low[0] = 4; treat.high[0] = 3; treat.mix[0] = 1; treat.mix[1] = 0.7f;
     }
+    else if (p == spiral)
+    {
+        // The same, but at every pass the tape's sound is moved up a little, so it climbs. Machine 1 records the mixer.
+        plug (intoStabiliser, Source::machine1); plug (intoMixer, inPlugin ? Source::inputs : Source::allSources); plug (intoMixer + 1, Source::stabiliser);
+        treat.shift = (float) std::cbrt (40.0 / 2000); treat.shiftFine = 0; treat.shiftDirect = 0; treat.shiftTrim = 0; treat.shiftLevel = 1; treat.mix[0] = 1; treat.mix[1] = 0.9f;
+    }
     changedSinceSave = true;
 }
 
@@ -324,7 +333,7 @@ Studio::Studio (bool plugin) : inPlugin (plugin)
         controls[id + "speed"] = { &d.semitones, -24, 12, label + "varispeed" };
         controls[id + "input"] = { &d.inputGain, 0, 4, label + "record level" };
         controls[id + "level"] = { &d.level, 0, 1, label + "replay level" };
-        controls[id + "echo"]  = { &d.echo, 0, 1.3f, label + "echo feedback" };
+        controls[id + "echo"]  = { &d.echo, 0, 1.3f, label + "feedback" };
     }
     for (int i = 0; i < 3; ++i) controls["plugin" + juce::String (i + 1) + ".level"] = { &rackLevel[(size_t) i], 0, 1, "Plugin " + juce::String (i + 1) + " monitor level" };
     if (inPlugin) controls["direct"] = { &direct, 0, 1, "Direct sound" };
@@ -401,6 +410,11 @@ Studio::Studio (bool plugin) : inPlugin (plugin)
     controls["palace.vibrato"] = { &treat.vibrato, 0, 10, "Crystal Palace vibrato", {}, {}, fixed (1, " ms") };
     controls["palace.level"] = { &treat.palaceLevel, 0, 1, "Crystal Palace output" };
     controls["palace.beats"] = { &treat.beats, 0, 6, "Crystal Palace beats per turn" };
+    controls["stabiliser.shift"] = { &treat.shift, -1, 1, "PA stabiliser shift", {}, {}, [] (float v) { const double hz = TreatmentControls::shiftHz (v); return (hz > 0 ? "+" : "") + juce::String (hz, std::abs (hz) < 10 ? 2 : std::abs (hz) < 100 ? 1 : 0) + " c/s"; } };
+    controls["stabiliser.fine"] = { &treat.shiftFine, -5, 5, "PA stabiliser fine shift", {}, {}, [] (float v) { return (v > 0 ? "+" : "") + juce::String (v, 2) + " c/s"; } };
+    controls["stabiliser.direct"] = { &treat.shiftDirect, 0, 1, "PA stabiliser direct sound" };
+    controls["stabiliser.trim"] = { &treat.shiftTrim, 0, 1, "PA stabiliser carrier trim" };
+    controls["stabiliser.level"] = { &treat.shiftLevel, 0, 1, "PA stabiliser output" };
     controls["treat.monitor"] = { &treat.monitor, 0, 1, "Treatments monitor level" };
     controls["treat.untreated"] = { &treat.untreated, 0, 1, "Untreated sound" };
     controls["treat.hearInputs"] = { &treat.hearInputs, 0, 1, "Hear treated inputs" };
@@ -821,7 +835,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
         for (int u : order.sequence)
         {
             int m = 0; const auto i = (size_t) u;
-            for (int k = 0; k < sockets; ++k) if (u == (k >= intoGroup1 ? W::firstGroup + k - intoGroup1 : TreatmentControls::unitOf (k))) m |= carries (cords[(size_t) k]);
+            for (int k = 0; k < sockets; ++k) if (const int unit = TreatmentControls::unitOf (k); u == (unit >= 0 ? unit : W::firstGroup + k - intoGroup1)) m |= carries (cords[(size_t) k]);
             for (size_t c = 0; c < (size_t) channels && u >= W::firstBus; ++c)
                 if ((directTarget[c] > 0 && u == (wiring.group[c] >= 0 ? W::firstBus + wiring.group[c] : (int) W::mainOut)) || (echoTarget[c] > 0 && u == W::firstEcho + wiring.chain[c])) m |= carries (wiring.channel[c]);
             for (int from = W::firstBus; from < W::mainOut; ++from) if (u >= W::firstBus && ((wiring.into[i] >> from) & 1) && (from < W::firstGroup || from >= W::firstEcho || groupTarget[(size_t) (from - W::firstGroup)] > 0)) m |= carried[(size_t) from];
@@ -885,7 +899,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             if (x <= Source::machine3) return machine[at (Source::machine1)].data();
             if (x <= Source::plugin3) { const auto* p = rackAudio[at (Source::plugin1)]; return p != nullptr ? p + start : nullptr; }
             if (x < Source::allSources) return made[at (Source::keying)].data();
-            if (x >= Source::track1) return eight.out[at (Source::track1)].data();
+            if (x >= Source::track1 && x <= Source::track8) return eight.out[at (Source::track1)].data();
             if (const int u = W::nodeOf (x); u >= 0) return intoUnit >= 0 && order.isLate (u, intoUnit) ? earlier[(size_t) u].data() : treated[(size_t) u].data();
             return single[at (Source::oscillator1)].data();
         };

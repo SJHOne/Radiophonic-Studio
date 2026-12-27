@@ -76,7 +76,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <li><b>Transport:</b> to the start, wind back, play backwards, stop, play, wind on, record.</li>
 <li><b>Kind of machine</b> and its speed in inches a second.</li>
 <li><b>Source:</b> what this machine records.</li>
-<li><b>Varispeed</b> in semitones, <b>Record</b> level, <b>Replay</b> level, and <b>Echo</b>.</li>
+<li><b>Varispeed</b> in semitones, <b>Record</b> level, <b>Replay</b> level, and <b>Feedback</b>, which patches the replay head back into the record head.</li>
 <li><b>Tape shelf.</b> Double-click a tape to put it on the chosen machine.</li>
 <li><b>Shelf buttons:</b> <b>Preview</b> plays the tape at 15 inches a second, unrecorded. The others lace up, splice in at A, or splice on at the end. <b>More</b> renames, exports as WAV and removes.</li>
 <li><b>Plugins:</b> three slots for VST3 instruments and effects.</li>
@@ -160,7 +160,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 
 <h1>The treatments page</h1>
 <p>The upper half is the jackfield, where everything can be connected to everything else. The lower half holds the treatments.</p>
-<fig src="treat" marks="20,94 202,94 946,94 14,137 14,196 1042,196 14,255 14,350 1042,350 14,409 1042,409 186,508 14,620 236,735 945,808">The TREAT page: input 1 goes through ring modulator 1 and the limiter to machine 1.</fig>
+<fig src="treat" marks="20,94 202,94 946,94 14,137 14,196 1042,196 14,255 14,350 1042,350 14,409 1042,409 186,508 14,620 236,735 727,745 945,808">The TREAT page: input 1 goes through ring modulator 1 and the limiter to machine 1.</fig>
 <ol class="key">
 <li><b>SET-UPS:</b> ready-made patches.</li>
 <li><b>CORDS BACK</b> undoes the last change of cords.</li>
@@ -176,6 +176,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <li><b>Filters, response control and ring modulators.</b></li>
 <li><b>Octave filter,</b> shaper, limiter and mixer.</li>
 <li><b>Crystal Palace,</b> with its rotor.</li>
+<li><b>PA stabiliser.</b> Do not fiddle with it.</li>
 <li><b>Monitor,</b> and <b>Untreated</b>, which brings back the original beside the treated sound.</li>
 </ol>
 <h2>Plugging</h2>
@@ -195,7 +196,8 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <tr><td>Shaper</td><td>Turns any sound towards a square wave</td></tr>
 <tr><td>Limiter</td><td>Holds loud sounds down, so that quiet ones come up</td></tr>
 <tr><td>Mixer</td><td>Joins four sounds into one</td></tr>
-<tr><td>Crystal Palace</td><td>A pickup rotates past sixteen inputs and hears each in turn. <b>Vane</b> is its width, <b>Gap</b> the silence between inputs, and <b>Inertia</b> how slowly it changes speed. An empty input carries on the sound before it. <b>Locked to</b> times a turn in beats</td></tr></table>
+<tr><td>Crystal Palace</td><td>A pickup rotates past sixteen inputs and hears each in turn. <b>Vane</b> is its width, <b>Gap</b> the silence between inputs, and <b>Inertia</b> how slowly it changes speed. An empty input carries on the sound before it. <b>Lock</b> times a turn in beats</td></tr>
+<tr><td>PA stabiliser</td><td>Moves every frequency up or down by the same number of cycles. About 5 stops a public address system howling, its proper job; more turns voices and notes into metal. <b>Fine</b> adds a little to <b>Shift</b>. <b>Direct</b> mixes in the original, for phasing. <b>Trim</b> puts it out of balance, and it whistles</td></tr></table>
 
 <h1>The console page</h1>
 <p>Nothing is plugged into the console at first, and everything is heard directly. Once a sound is plugged in, you hear it only through the console.</p>
@@ -286,11 +288,12 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <ol>
 <li>Tick <b>One tape through all three</b>. The tape runs from machine 1 past the heads of machines 2 and 3.</li>
 <li>Choose machine 1’s source, such as the keying unit, and press <b class="k">REC</b>.</li>
-<li>Turn up <b>Echo</b> on one or more machines. Each sends what it replays back to machine 1.</li>
+<li>Turn up <b>Feedback</b> on one or more machines. Each sends what it replays back to machine 1.</li>
 <li>Change <b>Spacing</b> to move the machines apart. 12 inches at 15 inches a second is 0.8 of a second.</li>
 </ol>
 <div class="note"><p><b>Above 100%</b> the echo grows by itself until the tape saturates. The sound cannot run away without limit, but turn <b>Monitor</b> down first.</p></div>
-<p><b>Feedback on a single machine:</b> with three separate tapes, each <b>Echo</b> knob patches that machine’s replay head back into its own record head. Press <b class="k">REC</b>, tick <b>Hear rec</b> to hear the tape, and ride the knob. Turn <b>Varispeed</b> as it builds to bend it.</p>
+<p><b>Feedback on a single machine:</b> with three separate tapes, each <b>Feedback</b> knob patches that machine’s replay head back into its own record head. Press <b class="k">REC</b>, tick <b>Hear rec</b> to hear the tape, and ride the knob. Turn <b>Varispeed</b> as it builds to bend it.</p>
+<p><b>Feedback that climbs:</b> on the TREAT page, press <b class="k">SET-UPS</b> and choose <b>Tape repeats that climb</b>. Plug <b>Mixer</b> into <b>Rec 1</b>, press <b class="k">REC</b> for machine 1 and play a note. At every pass the PA stabiliser moves it up by <b>Shift</b>; turned the other way, it falls. <b>Mixer 2</b> sets how long it lasts.</p>
 
 <h2>5. A Dalek</h2>
 <ol>
@@ -324,7 +327,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <li>Tune the oscillators to a chord on the SOUNDS page.</li>
 <li>Turn <b>Speed</b> up until the steps run together. Narrow the <b>Vane</b> and widen the <b>Gap</b> for a hard, stepping rhythm.</li>
 <li>Take some cords out. An empty input carries on the sound before it, so the rhythm becomes uneven.</li>
-<li>Set <b>Locked to</b> to 4 beats, and it keeps time with the tempo on the TAPE page.</li>
+<li>Set <b>Lock</b> to 4 beats, and it keeps time with the tempo on the TAPE page.</li>
 </ol>
 
 <h2>9. The TARDIS takes off</h2>
@@ -344,7 +347,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <li>Dub <b>Buzzer, electric</b> at −12. Play it on machine 2 through both filters at 1000 c/s low-pass, then the octave filter.</li>
 <li>Plug that into <b>Crystal Palace</b> input 1, and <b>Gunfire</b>, which is silent, into input 4. At one turn a second you hear three inputs in sixteen: a burst of a fifth of a second. Record it on machine 1.</li>
 <li>Cut out five turns and join them into a loop. Let the join bite a little off the start of one burst, for the limp in the rhythm. Use a slanted cut there, or it clicks. Lay copies end to end on track 1.</li>
-<li>Tick <b>One tape through all three</b> and set <b>Spacing</b> to 7.5 inches. Machine 1 records track 1. Set machine 2’s <b>Echo</b> to 38%, and turn down <b>Replay</b> on machines 2 and 3. Each echo comes three steps later, so it falls in a gap.</li>
+<li>Tick <b>One tape through all three</b> and set <b>Spacing</b> to 7.5 inches. Machine 1 records track 1. Set machine 2’s <b>Feedback</b> to 38%, and turn down <b>Replay</b> on machines 2 and 3. Each echo comes three steps later, so it falls in a gap.</li>
 </ol>
 
 <h2>11. The Krotons’ ship</h2>
@@ -438,6 +441,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <tr><td class="w" width="50%">The kinds of tape machine, and the Motosacoche’s fifteen-second start</td><td>Hiss, wow, flutter and saturation of each machine, and the Ferrograph’s and BTR/2’s speeds</td></tr>
 <tr><td class="w" width="50%">Eight tracks with an erase head on track 8 only, and speeds of 0 to 40 inches a second</td><td>How much of an old recording is left without erasing</td></tr>
 <tr><td class="w" width="50%">Filters with nine positions each way</td><td>Which frequencies those are, and how steeply they cut</td></tr>
+<tr><td class="w" width="50%">That a PA stabiliser was misused for phasing</td><td>Its circuit, its range, and what its trim does</td></tr>
 <tr><td class="w" width="50%">A drum with seven unevenly spaced heads, and a plate of one to five seconds</td><td>The head positions, and the tone of the plate, drum and room</td></tr>
 <tr><td class="w" width="50%">Gunfire made from shaped noise through a low-pass filter</td><td>The timing of the ricochets</td></tr></table>
 <p>Some things are easier here than they were: Varispeed on every machine, undo, a waveform on the tape, and keys in every octave.</p>

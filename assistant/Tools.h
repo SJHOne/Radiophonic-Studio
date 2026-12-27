@@ -138,7 +138,7 @@ private:
     static juce::String socketName (int i)
     {
         static const char* names[] = { "Filter 1", "Filter 2", "Octave filter", "Response", "Ring mod 1", "Ring mod 1 carrier", "Ring mod 2", "Ring mod 2 carrier", "Shaper", "Limiter" };
-        return i >= intoGroup1 ? "Group " + juce::String (i - intoGroup1 + 1) + " return" : i >= intoMixer ? "Mixer " + juce::String (i - intoMixer + 1) : i >= intoPalace ? "Crystal Palace " + juce::String (i - intoPalace + 1) : names[i];
+        return i == intoStabiliser ? juce::String ("PA stabiliser") : i >= intoGroup1 ? "Group " + juce::String (i - intoGroup1 + 1) + " return" : i >= intoMixer ? "Mixer " + juce::String (i - intoMixer + 1) : i >= intoPalace ? "Crystal Palace " + juce::String (i - intoPalace + 1) : names[i];
     }
     static int numbered (const juce::String& text, const juce::String& stem, int most) { if (! text.startsWithIgnoreCase (stem + " ")) return -1; const auto n = text.substring (stem.length() + 1).trim(); return n.containsOnly ("0123456789") && n.getIntValue() >= 1 && n.getIntValue() <= most ? n.getIntValue() - 1 : -1; }
     /** A number has to stand alone, so that 1 does not find 125. */
@@ -175,10 +175,10 @@ private:
         for (int i = 0; i < 3; ++i)
         {
             const auto& d = s.decks[(size_t) i];
-            if (s.laced && i > 0) { a.add (object ({ { "machine", i + 1 }, { "tape", "the same tape as machine 1" }, { "recording", d.record.load() }, { "records", Studio::jackName ((Source) d.source.load(), s.inPlugin) }, { "replay_level", rounded (d.level) }, { "echo", rounded (d.echo) }, { "replay_meter_db", decibels (d.outputMeter) } })); continue; }
+            if (s.laced && i > 0) { a.add (object ({ { "machine", i + 1 }, { "tape", "the same tape as machine 1" }, { "recording", d.record.load() }, { "records", Studio::jackName ((Source) d.source.load(), s.inPlugin) }, { "replay_level", rounded (d.level) }, { "feedback", rounded (d.echo) }, { "replay_meter_db", decibels (d.outputMeter) } })); continue; }
             a.add (object ({ { "machine", i + 1 }, { "kind", d.machine().name }, { "tape", d.name }, { "loop", d.strip.isLoop() }, { "tape_inches", rounded (d.strip.lengthInches()) }, { "sound_ends_at_inches", rounded ((double) d.strip.usedLength() / tape::density) },
                              { "transport", moving (d) }, { "recording", d.record.load() }, { "ready_to_edit", s.canEdit (i) }, { "at_inches", rounded (d.place) }, { "mark_a", rounded (d.markA) }, { "mark_b", rounded (d.markB) },
-                             { "inches_a_second", rounded (d.ips()) }, { "semitones", rounded (d.semitones) }, { "records", Studio::jackName ((Source) d.source.load(), s.inPlugin) }, { "record_level", rounded (d.inputGain) }, { "replay_level", rounded (d.level) }, { "echo", rounded (d.echo) },
+                             { "inches_a_second", rounded (d.ips()) }, { "semitones", rounded (d.semitones) }, { "records", Studio::jackName ((Source) d.source.load(), s.inPlugin) }, { "record_level", rounded (d.inputGain) }, { "replay_level", rounded (d.level) }, { "feedback", rounded (d.echo) },
                              { "record_meter_db", decibels (d.inputMeter) }, { "replay_meter_db", decibels (d.outputMeter) } }));
         }
         return a;
@@ -300,7 +300,7 @@ private:
             Cord y { (Source) x, nullptr, nullptr, Studio::jackName ((Source) x, s.inPlugin) + " into " + t, 0 };
             for (int i = 0; i < sockets; ++i) if (socketName (i).equalsIgnoreCase (t)) y.f = &s.treat.cord[(size_t) i];
             if (const int i = numbered (t, "Channel", ConsoleControls::channels); i >= 0) y.f = &s.desk.source[(size_t) i];
-            if (const int i = numbered (t, "Machine", 3); i >= 0) { y.n = &s.decks[(size_t) i].source; if (x == (int) Source::machine1 + i) return refuse ("A machine cannot record its own replay directly. Use its Echo control. Nothing was plugged."); if (s.decks[(size_t) i].record) return refuse ("Machine " + juce::String (i + 1) + " is recording."); }
+            if (const int i = numbered (t, "Machine", 3); i >= 0) { y.n = &s.decks[(size_t) i].source; if (x == (int) Source::machine1 + i) return refuse ("A machine cannot record its own replay directly. Use its Feedback control. Nothing was plugged."); if (s.decks[(size_t) i].record) return refuse ("Machine " + juce::String (i + 1) + " is recording."); }
             if (const int i = numbered (t, "Track", EightTrack::tracks); i >= 0) { y.n = &s.eight.track[(size_t) i].source; if (x == (int) EightTrack::jack (i)) return refuse ("A track is silent while it records, so it cannot record itself. Copy it to another track. Nothing was plugged."); if (s.eight.track[(size_t) i].record) return refuse ("Track " + juce::String (i + 1) + " is recording."); }
             if (y.f == nullptr && y.n == nullptr) return refuse ("There is no socket \"" + t + "\". Call plug with no cords for the names. Nothing was plugged.");
             y.before = y.f != nullptr ? y.f->load() : (float) y.n->load(); all.push_back (y);
@@ -465,7 +465,7 @@ private:
     static int pageOf (const juce::String& id)
     {
         const auto starts = [&] (std::initializer_list<const char*> x) { return std::any_of (x.begin(), x.end(), [&] (auto* p) { return id.startsWith (p); }); };
-        return starts ({ "osc", "key", "wob", "noise", "gun", "sources" }) ? 1 : starts ({ "filter", "ring", "band", "mixer", "response", "shaper", "limiter", "palace", "treat", "cord" }) ? 2 : starts ({ "channel", "group", "echo", "main", "desk", "plate", "drum", "room" }) ? 3 : starts ({ "eight", "track" }) ? 4 : 0;
+        return starts ({ "osc", "key", "wob", "noise", "gun", "sources" }) ? 1 : starts ({ "filter", "ring", "band", "mixer", "response", "shaper", "limiter", "palace", "stabiliser", "treat", "cord" }) ? 2 : starts ({ "channel", "group", "echo", "main", "desk", "plate", "drum", "room" }) ? 3 : starts ({ "eight", "track" }) ? 4 : 0;
     }
     Reply act (const juce::String& name, const juce::var& a)
     {

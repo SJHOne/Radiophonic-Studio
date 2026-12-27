@@ -1,5 +1,6 @@
 #pragma once
 #include "Sources.h"
+#include "Stabiliser.h"
 #include "crystal/Engine.h"
 
 /** The Workshop's treatments, listed in BBC Monograph 51: filters, response control, octave filter, ring modulators,
@@ -8,7 +9,7 @@
 namespace treatments
 {
 using tape::pi;
-enum Unit { filter1, filter2, bands, response, ring1, ring2, shaper, limiter, palace, mixer, units };
+enum Unit { filter1, filter2, bands, response, ring1, ring2, shaper, limiter, palace, mixer, stabiliser, units };
 
 /** Nine cut-offs each, as stated; which nine is not. Position 0 is out of circuit. */
 constexpr std::array<double, 10> highPass { 0, 60, 120, 250, 500, 1000, 1600, 2500, 4000, 6000 }, lowPass { 0, 10000, 7000, 5000, 3500, 2500, 1500, 1000, 500, 250 };
@@ -25,6 +26,7 @@ struct Settings
     double limiterDb = 12, recovery = 0.4;
     crystal::Params palace;
     std::array<float, 4> mix { 1, 1, 1, 1 };
+    struct { double hz = 5; float direct = 0, trim = 0, level = 1; } shift;          // direct at 1: as much as the moved sound. trim: how far out of balance
     crystal::Transport transport;
 };
 
@@ -54,6 +56,7 @@ public:
     {
         sr = sampleRate; engine.prepare (sr);
         for (auto& d : dc) d.prepare (sr);
+        shifter.dome.prepare (sr);
         begin();
     }
     /** Everything into a known state. */
@@ -91,6 +94,7 @@ public:
                 case response: out[i] = (float) peak.process (x); break;
                 case ring1: case ring2: { auto& r = rings[u - ring1]; out[i] = (float) dc[(size_t) u].process ((float) r.process (x, in[1] != nullptr ? in[1][i] : r.oscillator (sr))); break; }
                 case shaper:   out[i] = (float) dc[(size_t) u].process ((float) square.process (x)); break;
+                case stabiliser: out[i] = (float) dc[(size_t) u].process ((float) shifter.process (below12k[1].process (below12k[0].process (x)))); break;
                 case limiter:  out[i] = (float) limit.process (x); break;
                 default: break;
             }
@@ -192,6 +196,7 @@ private:
         else if (u == ring1 || u == ring2) rings[u - ring1] = {};
         else if (u == shaper) square = {};
         else if (u == limiter) limit = {};
+        else if (u == stabiliser) { shifter.dome.clear(); shifter.phase = 0; for (auto& c : below12k) c = {}; }
     }
 
     void update (int u, const Settings& s)
@@ -209,6 +214,11 @@ private:
         {
             const double q = width.to (s.narrow ? 5.0 : 1.414, now, k);
             for (size_t b = 0; b < bandCentres.size(); ++b) { bandLevel[b].to (s.band[b], now, k); for (auto& f : bank[b]) f.band (sr, bandCentres[b], q); }
+        }
+        else if (u == stabiliser)
+        {
+            shifter.step = shiftHz.to (s.shift.hz, now, k) / sr; shifter.direct = shiftDirect.to (s.shift.direct, now, k); shifter.trim = shiftTrim.to (s.shift.trim, now, k); shifter.level = shiftLevel.to (s.shift.level, now, k);
+            const double q[] = { 0.541, 1.307 }; for (size_t i = 0; i < 2; ++i) below12k[i].lowPass (sr, 12000, q[i]);
         }
         else if (u == mixer) for (size_t i = 0; i < 4; ++i) mixing[i].to (s.mix[i], now, k);
         else if (u == response) peak.bell (sr, std::exp (peakHz.to (std::log (s.responseHz), now, k)), peakDb.to (s.responseDb, now, k), 1.0);
@@ -229,6 +239,7 @@ private:
     std::array<int64_t, units> count {}; std::array<bool, units> fresh {}, awake {}; std::array<tape::DcBlock, units> dc;
     Pass filters[2]; std::array<std::array<Section, 2>, 8> bank {}; std::array<Glide, 8> bandLevel; Glide width; std::array<Glide, 4> mixing;
     Section peak; Glide peakHz, peakDb; Ring rings[2]; Shaper square; Limit limit; crystal::Engine engine;
+    Stabiliser shifter; Biquad below12k[2]; Glide shiftHz, shiftDirect, shiftTrim, shiftLevel;
 };
 
 /** Works out in what order to run things that feed one another, so that sound passes along a chain of cords with no delay. Only a cord that

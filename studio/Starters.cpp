@@ -264,13 +264,13 @@ const About& about (int piece)
     static const About all[] = {
         { "Three loops", "Press PLAY on machines 1, 2 and 3. Machine 3's loop is twelve beats long, against eight and sixteen, so the pattern keeps changing. Try Varispeed, REV, or another loop from the shelf.", 0, false },
         { "Eight-track piece", "Press PLAY. Then try the tracks' Replay knobs here, or the faders and echo on the CONSOLE page.", 4, false },
-        { "Echo on one tape", "Press REC on machine 1 below, then click a few keys. The Echo knobs on the TAPE page set how much comes round; above 100% it runs away.", 1, true },
+        { "Echo on one tape", "Press REC on machine 1 below, then click a few keys. The Feedback knobs on the TAPE page set how much comes round; above 100% it runs away.", 1, true },
         { "Keys through the plate", "Click the keys, or play a MIDI keyboard. Slow attacks and long decays, tuned in pure fifths, through the echo plate on the CONSOLE page.", 1, true },
         { "Night wind", "Sounding already: the Main fader opens by itself. Change the octave filter on TREAT, or press START 1 for a lower wind underneath.", 3, false },
         { "Chord round the Crystal Palace", "Sounding already, with no tape: the Main fader opens by itself. Turn Speed, Vane and Gap on the TREAT page.", 3, false },
         { "Sutekh's time tunnel", "Press PLAY: eleven seconds. Each track is one note of the chord. Try the Speed knob, or more echo on the CONSOLE page.", 4, false },
         { "TARDIS take-off", "Press PLAY: 84 seconds, a layer to a track. The manual tells how to make each one yourself, with the machines here.", 4, false },
-        { "Dalek computer", "Press REC on machine 1, then PLAY on the 8-TRACK page. Try Spacing, machine 2's Echo, or the eight-track's Speed.", 0, false },
+        { "Dalek computer", "Press REC on machine 1, then PLAY on the 8-TRACK page. Try Spacing, machine 2's Feedback, or the eight-track's Speed.", 0, false },
         { "The Krotons' ship", "Press START ALL. Then try the Crystal Palace's Speed, Vane and cords on the TREAT page, or slow a machine with Varispeed.", 3, false } };
     return all[juce::jlimit (0, (int) pieces - 1, piece)];
 }

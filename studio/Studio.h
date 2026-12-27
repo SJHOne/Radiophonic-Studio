@@ -16,12 +16,14 @@ enum class Source { none, input1, input2, machine1, machine2, machine3, plugin1,
                     filter1, filter2, bands, response, ring1, ring2, shaper, limiter, palace, mixer,      // as treatments::Unit
                     oscillator1, oscillator12 = oscillator1 + 11,
                     group1, group2, group3, echo1, echo2, console,                // groups: before their faders; console: the main output
-                    track1, track8 = track1 + 7, count };             // the eight-track's
+                    track1, track8 = track1 + 7,                      // the eight-track's
+                    stabiliser, count };                          // a treatment, but saved projects know the others by number: new jacks go at the end
+static_assert ((int) Source::mixer == 25 && (int) Source::oscillator1 == 26 && (int) Source::group1 == 38 && (int) Source::track1 == 44 && (int) Source::stabiliser == 52, "projects are saved with these numbers");
 constexpr int jacks = (int) Source::count;
-inline bool isTreatment (Source s) { return s >= Source::filter1 && s <= Source::mixer; }
+inline bool isTreatment (Source s) { return (s >= Source::filter1 && s <= Source::mixer) || s == Source::stabiliser; }
 
 /** Places a cord can be plugged into, apart from the tape machines and plugins, which keep their own. */
-enum Socket { intoFilter1, intoFilter2, intoBands, intoResponse, intoRing1, intoCarrier1, intoRing2, intoCarrier2, intoShaper, intoLimiter, intoPalace, intoMixer = intoPalace + 16, intoGroup1 = intoMixer + 4, sockets = intoGroup1 + 3 };      // intoGroup: back into the group's fader, after a treatment
+enum Socket { intoFilter1, intoFilter2, intoBands, intoResponse, intoRing1, intoCarrier1, intoRing2, intoCarrier2, intoShaper, intoLimiter, intoPalace, intoMixer = intoPalace + 16, intoGroup1 = intoMixer + 4, intoStabiliser = intoGroup1 + 3, sockets };      // intoGroup: back into the group's fader, after a treatment
 
 /** One tape machine: controls, what the audio thread reports back, and the tape on it. */
 struct Deck
@@ -147,14 +149,17 @@ struct TreatmentControls
     std::array<std::atomic<float>, 4> mix;
     std::atomic<float> narrow, responsePitch, responseGain, shaperDrive, shaperLevel, limiterGain, recovery;
     std::atomic<float> speed, reverse, running, inertia, vane, gap, tremolo, vibrato, palaceLevel, beats;
+    std::atomic<float> shift, shiftFine, shiftDirect, shiftTrim, shiftLevel;                    // the PA stabiliser
     std::atomic<float> monitor, untreated, hearInputs;
 
     Source plugged (int socket) const { return (Source) juce::jlimit (0, jacks - 1, juce::roundToInt (cord[(size_t) socket].load())); }
     static double ringHz (float x) { return std::pow (5000.0, (double) x); }
+    /** Shift from -1 to 1 is 2000 c/s down to 2000 up, with the fine part of the travel in the middle. */
+    static double shiftHz (float x) { return 2000.0 * x * x * x; }
     static double responseHz (float x) { return 60 * std::pow (200.0, (double) x); }
     static double turns (float x) { return 0.02 * std::pow (1000.0, (double) x); }       // a second
     static int beatsFor (float x) { return treatments::beatsPerTurn[(size_t) juce::jlimit (0, 6, juce::roundToInt (x))]; }
-    static int unitOf (int socket) { constexpr int u[] = { 0, 1, 2, 3, 4, 4, 5, 5, 6, 7 }; return socket >= intoGroup1 ? -1 : socket >= intoMixer ? (int) treatments::mixer : socket >= intoPalace ? (int) treatments::palace : u[socket]; }
+    static int unitOf (int socket) { if (socket == intoStabiliser) return (int) treatments::stabiliser; constexpr int u[] = { 0, 1, 2, 3, 4, 4, 5, 5, 6, 7 }; return socket >= intoGroup1 ? -1 : socket >= intoMixer ? (int) treatments::mixer : socket >= intoPalace ? (int) treatments::palace : u[socket]; }
     treatments::Settings settings() const;
     void reset();
 };
@@ -200,7 +205,7 @@ struct Wiring
     Wiring (const TreatmentControls&, const ConsoleControls&);
     static int nodeOf (Source s)
     {
-        return isTreatment (s) ? (int) s - (int) Source::filter1 : s >= Source::group1 && s <= Source::group3 ? firstBus + (int) s - (int) Source::group1
+        return s == Source::stabiliser ? (int) treatments::stabiliser : isTreatment (s) ? (int) s - (int) Source::filter1 : s >= Source::group1 && s <= Source::group3 ? firstBus + (int) s - (int) Source::group1
              : s == Source::echo1 || s == Source::echo2 ? firstEcho + (int) s - (int) Source::echo1 : s == Source::console ? (int) mainOut : -1;
     }
     bool isUsed (Source s) const { return ((used >> (int) s) & 1) != 0; }
@@ -321,7 +326,7 @@ public:
     std::function<void (juce::String)> onMasterTape;       // told its name when it reaches the shelf
 
     /** Message thread. Each replaces the cords and can be taken back with swapCords(). */
-    enum Patch { unplugged, dalek, bankThroughPalace, noiseBands, tapeLoop };
+    enum Patch { unplugged, dalek, bankThroughPalace, noiseBands, tapeLoop, spiral };
     void plug (int socket, Source);
     void patch (Patch);
     void swapCords();

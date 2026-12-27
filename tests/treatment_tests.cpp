@@ -57,9 +57,26 @@ static void crystalPalace()
     const auto y = pass (palace, s, in); int right = 0; for (int i = 0; i < 16; ++i) { const auto at = (size_t) (48000 * (1 + (i % 16) / 16.0)); if (at < 1200 || at + 1200 > y.size()) continue; int best = 0; for (int k = 0; k < 16; ++k) if (level (y, 400 + 150 * k, at - 1200, 2400) > level (y, 400 + 150 * best, at - 1200, 2400)) best = k; right += best == i; } check (right >= 15, "one turn a second visits all sixteen inputs in order", right, 16);
 }
 
+static void stabilising()
+{
+    Settings s; for (double hz : { 60.0, 200.0, 1000.0, 5000.0, 9000.0 }) for (double by : { 100.0, -37.0 })
+    {
+        s.shift.hz = by; const auto x = sine (hz); const auto y = pass (stabiliser, s, { &x }); const double right = level (y, hz + by), wrong = level (y, hz - by), same = level (y, hz);
+        const auto what = std::to_string ((int) hz) + " c/s moved by " + std::to_string ((int) by); near (db (right / 0.5), hz > 8000 ? -0.2 : hz + by < 30 ? -1 /* the output keeps out standing voltages */ : 0, 0.3, what + ", dB"); check (db (wrong / right) < -40 && db (same / right) < -40, "   and not the other way, nor left behind, dB", db (wrong / right), db (same / right));
+    }
+    // Harmonics no longer belong together: 200, 400 and 600 become 250, 450 and 650.
+    Audio chord (72000); for (int h = 1; h <= 3; ++h) { const auto x = sine (200.0 * h, 0.2); for (size_t i = 0; i < x.size(); ++i) chord[i] += x[i]; } s.shift.hz = 50; auto y = pass (stabiliser, s, { &chord }); check (level (y, 250) > 0.19 && level (y, 450) > 0.19 && level (y, 650) > 0.19 && level (y, 500) < 0.003, "every harmonic moves by the same amount", level (y, 450));
+    // Phasing: half a cycle a second against the direct sound comes and goes every two seconds.
+    const auto x = sine (1000, 0.5, 48000 * 6); s.shift.hz = 0.5; s.shift.direct = 1; y = pass (stabiliser, s, { &x }); double most = 0, least = 9; for (size_t a = 24000; a + 4800 < y.size(); a += 2400) { const double v = level (y, 1000, a, 4800); most = std::max (most, v); least = std::min (least, v); } check (most > 0.47 && least < 0.05, "against the direct sound it phases, loudest and softest", most, least);
+    // The trim.
+    const auto z = sine (1000); s = {}; s.shift.hz = 800; y = pass (stabiliser, s, { &z }); check (db (level (y, 800)) < -80, "in balance the carrier is silent, dB", db (level (y, 800))); s.shift.trim = 1; y = pass (stabiliser, s, { &z }); check (level (y, 800) > 0.05 && level (y, 200) > 0.15, "fiddled with, it whistles and the other sideband gets through", level (y, 800), level (y, 200));
+    // False tones: 15 kc/s moved up by 2000 stays where it belongs.
+    s = {}; s.shift.hz = 2000; const auto h = sine (23500); y = pass (stabiliser, s, { &h }); check (db (level (y, 48000 - 25500)) < -20, "the very highest sounds do not come back down, dB", db (level (y, 48000 - 25500)));
+}
+
 static void repeatable()
 {
-    Settings s; s.filter[0] = { 3, 4 }; s.band.fill (0.7f); s.responseDb = 9; s.ring[0].diodes = 0.7f; s.palace.motor.speed = 3; s.palace.motor.wobble = 0.3f; s.palace.vibrato.depth = 2; s.palace.patched[5] = true;
+    Settings s; s.filter[0] = { 3, 4 }; s.band.fill (0.7f); s.responseDb = 9; s.ring[0].diodes = 0.7f; s.palace.motor.speed = 3; s.palace.motor.wobble = 0.3f; s.palace.vibrato.depth = 2; s.palace.patched[5] = true; s.shift = { -71, 0.2f, 0.1f, 0.9f };
     const auto a = sine (333, 0.4), b = sine (71, 0.8); for (int u = 0; u < units; ++u) { const auto x = pass (u, s, { &a, &b }), y = pass (u, s, { &a, &b }, 0), z = pass (u, s, { &a, &b }, 1); check (x == y && x == z && level (x, 333) + level (x, 262) > 0.01, "unit " + std::to_string (u) + " is identical at any block size"); }
     // The order of a chain, and of a loop.
     std::array<unsigned, units> from {}; from[filter1] = 1u << limiter; from[limiter] = 1u << ring1; Order o (from); check (! o.isLate (limiter, filter1) && ! o.isLate (ring1, limiter), "a chain runs in the order it is plugged"); from[ring1] = 1u << filter1; Order p (from); check ((int) p.isLate (limiter, filter1) + (int) p.isLate (ring1, limiter) + (int) p.isLate (filter1, ring1) == 1, "a loop is late in one place only"); from = {}; from[bands] = 1u << bands; check (Order (from).isLate (bands, bands), "a unit plugged into itself is late");
@@ -69,6 +86,6 @@ static void repeatable()
 }
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "filters", filters }, { "rings", rings }, { "levels", levels }, { "palace", crystalPalace }, { "repeatable", repeatable } };
+    const std::map<std::string, void (*)()> groups { { "filters", filters }, { "rings", rings }, { "levels", levels }, { "palace", crystalPalace }, { "stabiliser", stabilising }, { "repeatable", repeatable } };
     for (auto& [name, f] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; f(); } std::cout << failures << " failure(s)\n"; return failures != 0;
 }

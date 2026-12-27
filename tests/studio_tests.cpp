@@ -703,9 +703,34 @@ static void feedback()
     }
 }
 
+/** The PA stabiliser between a machine's replay and its record head: the sound climbs at every pass. And projects made before there was one. */
+static void spiral()
+{
+    Room r; auto& s = r.studio; juce::String why, error; s.patch (Studio::spiral); s.plug (intoMixer, Source::input1); s.decks[0].source = (int) Source::mixer; s.treat.hearInputs = 1;
+    s.load (0, Strip::blank (600), "Spiral", "Load"); r.settle();
+    for (int way : { 1, -1 })
+    {
+        s.treat.shift = (float) std::cbrt (way * 40.0 / 2000); r.run (0.2);
+        r.microphone = [start = r.clock] (int64_t i) { const double t = (double) (i - start) / sr - 1; return t < 0 || t > 0.07 ? 0.0f : (float) (0.4 * std::sin (pi * t / 0.07) * std::sin (2 * pi * 1000 * t)); };
+        check (s.setRecord (0, true, why), "records the mixer " + why); r.press (0, Transport::play); const auto y = r.listen (2.2);
+        for (int k : { 1, 4, 8 }) near (loudestPitch (y, (size_t) ((1.0 + 0.1013 * k) * sr), 3600, 500, 1600), 1000 + way * 40 * k, 9, "pass " + juce::String (k) + (way > 0 ? " has climbed to" : " has fallen to"));
+        const auto loud = [&] (int k) { const auto t = (size_t) ((1.0 + 0.1013 * k) * sr); return rms (y, t, t + 3600); }; check (loud (1) > 0.05 && loud (8) > 0.02 && loud (8) < loud (1), "   and they are heard, dying away slowly", loud (8), loud (1));
+        s.setRecord (0, false, why); r.press (0, Transport::stop); r.microphone = nullptr; r.settle();
+    }
+    check (Studio::jackName (Source::stabiliser, false) == "PA stabiliser" && Studio::jackName (Source::track8, false) == "8-track 8", "jacks keep their names");
+
+    const auto dir = juce::File::createTempFile ("spiral"); s.treat.shiftTrim = 0.5f; s.treat.shiftFine = 1.5f; check (s.save (dir, error), "saved " + error);
+    { Room q; check (q.studio.open (dir, error), "opened " + error); check (q.studio.treat.plugged (intoStabiliser) == Source::machine1 && q.studio.treat.plugged (intoMixer + 1) == Source::stabiliser && q.studio.treat.shiftTrim == 0.5f && q.studio.treat.shiftFine == 1.5f, "the stabiliser returns as it was"); }
+    const auto f = dir.getChildFile ("project.xml"); auto xml = juce::parseXML (f); int gone = 0;
+    std::function<void (juce::XmlElement*)> strip = [&] (juce::XmlElement* e) { for (auto* c = e->getFirstChildElement(); c != nullptr;) { auto* next = c->getNextElement(); const auto id = c->getStringAttribute ("id"); if (id.startsWith ("stabiliser.") || id == "cord" + juce::String (intoStabiliser + 1)) { e->removeChildElement (c, true); ++gone; } else strip (c); c = next; } };
+    strip (xml.get()); check (gone == 6, "made like an older project", gone, 6); xml->writeTo (f);
+    { Room q; auto& t = q.studio.treat; t.shiftTrim = 1; t.shiftLevel = 0; check (q.studio.open (dir, error), "an older project opens " + error); check (t.plugged (intoStabiliser) == Source::none && t.shiftTrim == 0 && t.shiftLevel == 1 && t.plugged (intoMixer) == Source::input1, "   with the stabiliser at rest and its own cords in place"); }
+    dir.deleteRecursively();
+}
+
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "kinds", kindsOfMachine }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving }, { "console", console }, { "eight", eightTrack }, { "audition", auditioning }, { "feedback", feedback } };
+    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "kinds", kindsOfMachine }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving }, { "console", console }, { "eight", eightTrack }, { "audition", auditioning }, { "feedback", feedback }, { "spiral", spiral } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;

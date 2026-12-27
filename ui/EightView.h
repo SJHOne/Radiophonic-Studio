@@ -151,7 +151,7 @@ public:
             for (int i = 0; i < jacks; ++i)
             {
                 const auto s = (Source) i; if (s == EightTrack::jack (n) || (studio.inPlugin && s >= Source::plugin1 && s <= Source::plugin3)) continue;
-                if (s == Source::keying || s == Source::filter1 || s == Source::oscillator1 || s == Source::group1 || s == Source::track1 || (n == 0 && s == (Source) ((int) Source::track1 + 1))) source.addSeparator();
+                if (s == Source::keying || s == Source::filter1 || s == Source::oscillator1 || s == Source::group1 || s == Source::stabiliser || s == Source::track1 || (n == 0 && s == (Source) ((int) Source::track1 + 1))) source.addSeparator();
                 source.addItem (i == 0 ? juce::String ("No source") : Studio::jackName (s, studio.inPlugin), i + 1);
             }
             source.setTooltip ("What track " + juce::String (n + 1) + " records. Choose another track to copy it across, exactly in step."); source.setWantsKeyboardFocus (false);

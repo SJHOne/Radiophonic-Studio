@@ -12,10 +12,10 @@ public:
     DeckView (Studio& s, MidiMap& m, int n)
         : studio (s), midi (m), number (n), deck (s.decks[(size_t) n]),
           speed (s, m, id ("speed"), "Varispeed", 0, [this] (double v) { return deck.machine().isVariable() ? juce::String (deck.ipsAt (v), 1) + " ips" : (v > 0 ? "+" : "") + juce::String (v, 1) + " st"; }),
-          input (s, m, id ("input"), "Record", 1, percent), level (s, m, id ("level"), "Replay", 0.8, percent), echo (s, m, id ("echo"), "Echo", 0, percent)
+          input (s, m, id ("input"), "Record", 1, percent), level (s, m, id ("level"), "Replay", 0.8, percent), echo (s, m, id ("echo"), "Feedback", 0, percent)
     {
         for (auto* k : { &speed, &input, &level, &echo }) addAndMakeVisible (k);
-        echo.slider.setTooltip ("Feedback: patches this machine's replay head back into its own record head (into machine 1's, when one tape runs through all three). Over 100% it builds into a howl. Only while recording. Double-click to reset, right-click to tie to a MIDI knob.");
+        echo.slider.setTooltip ("Patches this machine's replay head back into its own record head (into machine 1's, when one tape runs through all three). Over 100% it builds into a howl. Only while recording. Double-click to reset, right-click to tie to a MIDI knob.");
         setTooltip ("Drag the reels to rock the tape past the replay head.");
 
         const auto button = [this] (juce::TextButton& b, const char* text, const char* tip, std::function<void()> f)
@@ -53,7 +53,7 @@ public:
         {
             const auto k = (Source) i;
             if (k == (Source) ((int) Source::machine1 + number) || (s.inPlugin && k >= Source::plugin1 && k <= Source::plugin3)) continue;
-            if (k == Source::keying || k == Source::filter1 || k == Source::oscillator1 || k == Source::group1) source.addSeparator();
+            if (k == Source::keying || k == Source::filter1 || k == Source::oscillator1 || k == Source::group1 || k == Source::stabiliser) source.addSeparator();
             source.addItem (i == 0 ? juce::String ("No source") : Studio::jackName (k, s.inPlugin), i + 1);
         }
         source.setTooltip ("What this machine records");
