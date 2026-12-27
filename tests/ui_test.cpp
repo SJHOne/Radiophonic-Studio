@@ -203,7 +203,7 @@ private:
             auto& c = v->consoleView(); check (v->shownPage() == MainView::consolePage, "then the console"); v->refreshNow(); count = s.shelf.size(); c.normalPlugging(); s.bench.wobOn = 1; s.bench.wobDial = 0.5f; s.bench.wobLevel = 0.3f; run (0.5); check (s.deskMeter > 0.2f, "normal plugging brings the sources in"); check (s.channelMeter[15] > 0.2f, "and channel 16's lamp lights");
             check (c.strip[15]->fader.slider.getSliderStyle() == juce::Slider::LinearVertical, "it has a fader"); c.strip[15]->fader.slider.setValue (0, juce::sendNotificationSync); run (2); check (s.desk.fader[15] == 0 && s.deskMeter < 0.1f, "pulling it down closes the channel"); c.strip[15]->fader.slider.setValue (0.75, juce::sendNotificationSync);
             {
-                // A fader's grip stays under the mouse, wherever it was taken hold of and whatever the window's size.
+                // A fader's grip stays under the mouse, wherever it was taken hold of and whatever the window's size, until it comes to the end of its travel.
                 auto& f = c.strip[15]->fader.slider; const auto was = v->getBounds(); float worst = 0, jump = 0;
                 for (const auto& [w, h] : { std::pair (1120, 760), std::pair (1320, 860), std::pair (2000, 1240) })
                 {
@@ -211,7 +211,7 @@ private:
                     const auto now = juce::Time::getCurrentTime(); const juce::Point<float> from ((float) f.getWidth() / 2, f.getPositionOfValue (0.75) + 6);
                     const auto event = [&] (float down) { const auto at = from.translated (0, down); return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0.5f, 0, 0, 0, 0, &f, &f, now, from, now, 1, down != 0); };
                     f.mouseDown (event (0)); jump = juce::jmax (jump, (float) std::abs (f.getValue() - 0.75));
-                    for (float down : { 1.0f, 20.0f, 90.0f, 200.0f, -30.0f }) { f.mouseDrag (event (down)); worst = juce::jmax (worst, std::abs (f.getPositionOfValue (f.getValue()) - (from.y - 6 + down))); }
+                    for (float down : { 1.0f, 20.0f, 90.0f, 200.0f, -30.0f }) { f.mouseDrag (event (down)); worst = juce::jmax (worst, std::abs (f.getPositionOfValue (f.getValue()) - juce::jlimit (f.getPositionOfValue (f.getMaximum()), f.getPositionOfValue (f.getMinimum()), from.y - 6 + down))); }
                     f.mouseUp (event (-30));
                 }
                 check (jump == 0, "taking hold of a fader does not move it"); check (worst < 0.6f, "and it goes exactly as far as the mouse (within " + juce::String (worst, 2) + " of a pixel)"); v->setBounds (was); f.setValue (0.75, juce::sendNotificationSync);
