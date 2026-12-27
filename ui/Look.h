@@ -56,13 +56,13 @@ public:
     void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float lo, float hi, juce::Slider::SliderStyle style, juce::Slider& s) override
     {
         if (style != juce::Slider::LinearVertical) { LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, lo, hi, style, s); return; }
-        const auto whole = juce::Rectangle<int> (x, y, w, h).toFloat().expanded (0, 11); const float k = juce::jlimit (0.85f, 1.5f, whole.getWidth() / 33), slot = whole.getWidth() * 0.66f;
+        const auto whole = juce::Rectangle<int> (x, y, w, h).toFloat().expanded (0, (float) getSliderThumbRadius (s)); const float margin = (float) getSliderThumbRadius (s), k = juce::jlimit (0.85f, 1.5f, whole.getWidth() / 33), slot = whole.getWidth() * 0.66f;
         art::cached (g, whole, "scale", [&] (juce::Graphics& p, juce::Rectangle<float> all, juce::Image&)
         {
             p.setGradientFill (juce::ColourGradient (juce::Colour (0xff2b2a28), 0, 0, juce::Colour (0xff1a1918), all.getWidth() * 0.6f, all.getBottom(), false)); p.fillRoundedRectangle (all.reduced (0.5f), 2.5f);
             p.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.42f), 0, 0, juce::Colours::black.withAlpha (0.6f), 0, all.getBottom(), false)); p.drawRoundedRectangle (all.reduced (0.5f), 2.5f, 1);
             const auto engraved = juce::Colour (0xfff6f3ea); const float ends = slot - 4.6f * k; p.setFont (juce::Font (juce::FontOptions (8.8f * k, juce::Font::bold)).withHorizontalScale (0.84f));
-            const auto height = [&] (float db) { const float v = db > 0 ? 0.75f + db / 40 : db >= -30 ? 0.75f + db / 60 : 0.25f + (db + 30) / 160; return 11 + (float) h * (1 - v); };
+            const auto height = [&] (float db) { const float v = db > 0 ? 0.75f + db / 40 : db >= -30 ? 0.75f + db / 60 : 0.25f + (db + 30) / 160; return margin + (float) h * (1 - v); };
             for (float db : { 10.0f, 5.0f, 0.0f, -5.0f, -10.0f, -15.0f, -20.0f, -25.0f, -30.0f, -40.0f, -50.0f, -60.0f, -70.0f })
             {
                 const float at = height (db); const bool line = db == 0, named = line || db == 10 || db == 5 || db == -5 || db == -10 || db == -20 || db == -30 || db == -50; p.setColour (line ? juce::Colour (0xffff6248) : engraved.withAlpha (named ? 0.95f : 0.65f));
@@ -78,7 +78,7 @@ public:
         art::cached (g, grip.expanded (grip.getWidth() * 0.1f, grip.getHeight() * 0.119f), "fader" + colour.toString(), [&] (juce::Graphics& p, juce::Rectangle<float> all, juce::Image&) { auto i = art::fader().createCopy(); art::tint (i, colour, 196); art::draw (p, i, all); });
         g.setColour (juce::Colour (0xff14120f)); g.fillRect (grip.withSizeKeepingCentre (grip.getWidth() - 1.5f * k, 2.2f * k));
     }
-    int getSliderThumbRadius (juce::Slider& s) override { return s.getSliderStyle() == juce::Slider::LinearVertical ? 11 : LookAndFeel_V4::getSliderThumbRadius (s); }
+    int getSliderThumbRadius (juce::Slider& s) override { return s.getSliderStyle() == juce::Slider::LinearVertical ? juce::jmax (11, juce::roundToInt ((float) s.getWidth() * 0.32f)) : LookAndFeel_V4::getSliderThumbRadius (s); }
     juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::FontOptions (juce::jmin (13.0f, (float) h * 0.6f), juce::Font::bold); }
     juce::Font getComboBoxFont (juce::ComboBox&) override { return juce::FontOptions (13.0f); }
     void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool) override

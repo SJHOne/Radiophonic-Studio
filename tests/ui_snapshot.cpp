@@ -158,7 +158,7 @@ public:
         });
         draw ("console.png", false, [&] (Studio& s, MainView& v, auto run) { lay (s, starters::multitrack); v.reload(); v.showPage (MainView::consolePage); s.moveEight (Transport::play); run (18.2); v.say ({}); });
         // The console at its smallest and large, with faders all the way along their travel, and how long it takes to draw.
-        for (const auto& [name, w, h] : { std::tuple ("console small.png", 1120, 760), std::tuple ("console large.png", 2000, 1240) }) draw (name, false, [&, w = w, h = h, name = name] (Studio& s, MainView& v, auto run)
+        for (const auto& [name, w, h] : { std::tuple ("console small.png", 1120, 760), std::tuple ("console large.png", 1920, 1080) }) draw (name, false, [&, w = w, h = h, name = name] (Studio& s, MainView& v, auto run)
         {
             v.setSize (w, h); s.normalPlugging(); v.showPage (MainView::consolePage); run (0.2); for (size_t i = 0; i < 20; ++i) s.desk.fader[i] = (float) i / 19; run (0.1); v.say ({});
             juce::Image to (juce::Image::ARGB, w, h, true, juce::SoftwareImageType()); { juce::Graphics g (to); v.paintEntireComponent (g, false); } const auto t0 = juce::Time::getMillisecondCounterHiRes(); for (int i = 0; i < 30; ++i) { juce::Graphics g (to); v.paintEntireComponent (g, false); }

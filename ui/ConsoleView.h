@@ -194,27 +194,31 @@ public:
             studio.desk.source[(size_t) number] = (float) s; studio.changedSinceSave = true; refresh();
             if (s != Source::none) view.say (Studio::jackName (s, studio.inPlugin) + " is on channel " + juce::String (number + 1) + ". It is now heard only through the console.");
         }
+        /** How much bigger everything above and below the fader is than in a window of the usual size. */
+        float scale() const { return juce::jlimit (1.0f, 1.8f, juce::jmin ((float) getWidth() / 37, (float) getHeight() / 460)); }
         void paint (juce::Graphics& g) override
         {
+            const float k = scale(); const auto px = [k] (float v) { return juce::roundToInt (v * k); };
             art::panel (g, getLocalBounds().toFloat(), 4, number < 20 && studio.desk.plugged (number) == Source::none ? juce::Colour (0xff6e726d) : juce::Colour (0xff595d58));
             g.setColour (colours::cream);
             // Engraved plates: what the groups, echoes and main are, and every strip's number.
             const auto plate = [&g] (juce::Rectangle<float> r) { g.setColour (juce::Colour (0xff1f1e1c)); g.fillRoundedRectangle (r, 2); g.setColour (juce::Colours::white.withAlpha (0.22f)); g.drawRoundedRectangle (r.reduced (0.5f), 2, 0.8f); g.setColour (juce::Colour (0xffe9e2cd)); };
-            if (number >= 20) { const auto lines = juce::StringArray::fromLines (shown); plate (title.withHeight (6 + 14 * lines.size()).toFloat()); g.setFont (juce::FontOptions (10.5f, juce::Font::bold)); for (int i = 0; i < lines.size(); ++i) g.drawFittedText (lines[i], title.reduced (2, 0).withHeight (14).translated (0, 3 + 14 * i), juce::Justification::centred, 1, 0.5f); }
-            plate (foot.toFloat().withSizeKeepingCentre ((float) juce::jmin (24, foot.getWidth()), (float) foot.getHeight() - 1)); g.setFont (juce::FontOptions (10.5f, juce::Font::bold)); g.drawText (number < 20 ? juce::String (number + 1) : number < 23 ? "G" + juce::String (number - 19) : number < 25 ? "E" + juce::String (number - 22) : juce::String ("M"), foot, juce::Justification::centred);
+            if (number >= 20) { const auto lines = juce::StringArray::fromLines (shown); plate (title.withHeight (px (6.0f + 14.0f * (float) lines.size())).toFloat()); g.setFont (juce::FontOptions (10.5f * k, juce::Font::bold)); for (int i = 0; i < lines.size(); ++i) g.drawFittedText (lines[i], title.reduced (2, 0).withHeight (px (14)).translated (0, px (3.0f + 14.0f * (float) i)), juce::Justification::centred, 1, 0.5f); }
+            plate (foot.toFloat().withSizeKeepingCentre ((float) juce::jmin (px (24), foot.getWidth()), (float) foot.getHeight() - 1)); g.setFont (juce::FontOptions (10.5f * k, juce::Font::bold)); g.drawText (number < 20 ? juce::String (number + 1) : number < 23 ? "G" + juce::String (number - 19) : number < 25 ? "E" + juce::String (number - 22) : juce::String ("M"), foot, juce::Justification::centred);
             if (number < 20)
             {
                 const float p = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (light, -60.0f) + 40) / 40); auto l = lamp.toFloat(); g.setColour (juce::Colour (0xff2a2c29)); g.fillRect (l);
                 g.setColour (light > 0.95f ? colours::red : juce::Colour (0xff8fbf7f)); g.fillRect (l.withWidth (l.getWidth() * p));
-                if (mix) { g.setColour (colours::cream); g.setFont (juce::FontOptions (10.0f)); g.drawText ("echo " + juce::String (studio.desk.echoStep (number)), mix->getBounds().translated (0, mix->getHeight() - 1).withHeight (11).withX (0).withWidth (getWidth()), juce::Justification::centred); }
+                if (mix) { g.setColour (colours::cream); g.setFont (juce::FontOptions (10.0f * k)); g.drawText ("echo " + juce::String (studio.desk.echoStep (number)), mix->getBounds().translated (0, mix->getHeight() - 1).withHeight (px (11)).withX (0).withWidth (getWidth()), juce::Justification::centred); }
             }
         }
         void resized() override
         {
-            auto r = getLocalBounds().reduced (2); foot = r.removeFromBottom (14); lamp = r.removeFromBottom (5).reduced (3, 0); r.removeFromBottom (2);
-            auto up = r.removeFromTop (118); title = up; if (number < 20) name.setBounds (up.removeFromTop (34)); else up.removeFromTop (34);
-            up.removeFromTop (2); const int k = juce::jmin (32, up.getWidth()); auto dialPlace = up.removeFromTop (32); if (mix) mix->setBounds (dialPlace.withSizeKeepingCentre (k, k)); up.removeFromTop (12);
-            auto a = up.removeFromTop (18), b = up.removeFromTop (18); if (chain) chain->setBounds (a.reduced (0, 1)); if (route) route->setBounds (b.reduced (0, 1));
+            const auto px = [k = scale()] (float v) { return juce::roundToInt (v * k); };
+            auto r = getLocalBounds().reduced (2); foot = r.removeFromBottom (px (14)); lamp = r.removeFromBottom (px (5)).reduced (3, 0); r.removeFromBottom (2);
+            auto up = r.removeFromTop (px (118)); title = up; const auto top = up.removeFromTop (px (34)); if (number < 20) name.setBounds (top);
+            up.removeFromTop (px (2)); const int k = juce::jmin (px (32), up.getWidth()); auto dialPlace = up.removeFromTop (px (32)); if (mix) mix->setBounds (dialPlace.withSizeKeepingCentre (k, k)); up.removeFromTop (px (12));
+            auto a = up.removeFromTop (px (18)), b = up.removeFromTop (px (18)); if (chain) chain->setBounds (a.reduced (0, 1)); if (route) route->setBounds (b.reduced (0, 1));
             fader.setBounds (r);
         }
         Knob fader;
@@ -227,7 +231,7 @@ public:
                 const auto r = getLocalBounds().toFloat(); const bool none = getButtonText().isEmpty(); const auto card = r.reduced (1.8f, 2.5f);
                 g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd9d8d2), 0, 0, juce::Colour (0xff77756f), 0, r.getBottom(), false)); g.fillRoundedRectangle (r, 2.5f); g.setColour (juce::Colours::black.withAlpha (0.45f)); g.drawRoundedRectangle (r.reduced (0.4f), 2.5f, 0.8f);
                 g.setColour (none ? juce::Colour (0xff45433e) : over ? juce::Colour (0xfffaf3df) : juce::Colour (0xffe8dcbb)); g.fillRect (card); g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.35f), 0, card.getY(), juce::Colours::transparentBlack, 0, card.getY() + 3, false)); g.fillRect (card);
-                g.setColour (none ? colours::cream.withAlpha (over ? 1.0f : 0.75f) : juce::Colour (0xff2b2622)); g.setFont (juce::FontOptions ("Courier New", 11.0f, juce::Font::bold)); const auto t = none ? juce::String ("plug in") : getButtonText(); auto words = juce::StringArray::fromTokens (t, " ", {});
+                g.setColour (none ? colours::cream.withAlpha (over ? 1.0f : 0.75f) : juce::Colour (0xff2b2622)); g.setFont (juce::FontOptions ("Courier New", 11.0f * juce::jmax (1.0f, r.getHeight() / 34), juce::Font::bold)); const auto t = none ? juce::String ("plug in") : getButtonText(); auto words = juce::StringArray::fromTokens (t, " ", {});
                 if (words.size() == 1 && t.length() > 8) words = { t.substring (0, t.length() / 2) + "-", t.substring (t.length() / 2) };      // as a typist would
                 if (words.size() < 2) { g.drawFittedText (t, card.toNearestInt(), juce::Justification::centred, 1, 0.45f); return; }
                 auto place = card.reduced (0, 2); const float each = place.getHeight() / 2; g.drawFittedText (words[0], place.removeFromTop (each).toNearestInt(), juce::Justification::centred, 1, 0.45f); g.drawFittedText (words.joinIntoString (" ", 1), place.toNearestInt(), juce::Justification::centred, 1, 0.45f);
