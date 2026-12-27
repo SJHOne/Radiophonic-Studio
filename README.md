@@ -16,6 +16,10 @@ They work as an app, which can use VST3 plugins, and as two plugins for Cubase.
 
 There are five pages, **TAPE**, **SOUNDS**, **TREAT**, **CONSOLE** and **8-TRACK**; the buttons are at the top right, and Tab steps through them.
 
+## Licence
+Copyright (C) 2026 Stephen Hobley. Free software, with no warranty, under the GNU Affero General Public License, version 3: see `LICENSE`, and `NOTICE` for the attribution to keep and the parts made by others.
+Music you make with it is entirely yours. An independent tribute, not made or endorsed by the BBC.
+
 ## Starter pieces
 Press **New** and choose one. It takes the place of the project you have open, after offering to save it, and says at the bottom of the window what to press.
 - **Three loops:** bass, tune and bubbles on three machines. The bubbles are twelve beats long and the others eight and sixteen, so the pattern keeps changing.
