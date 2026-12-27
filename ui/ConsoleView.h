@@ -170,7 +170,7 @@ public:
     public:
         Strip (ConsoleView& v, MidiMap& m, int n) : view (v), studio (v.studio), number (n), fader (v.studio, m, idFor (n), {}, n < 20 ? 0.75 : 0.75, percent)
         {
-            fader.asFader (n < 8 ? colours::cream : n < 20 ? juce::Colour (0xff4a5a66) : n < 23 ? colours::green : n < 25 ? colours::amber : colours::red);
+            fader.asFader (n < 8 ? colours::cream : n < 20 ? juce::Colour (0xff86b3cc) : n < 23 ? juce::Colour (0xff6fbf66) : n < 25 ? juce::Colour (0xffffb437) : juce::Colour (0xffee4b38));
             addAndMakeVisible (fader);
             if (n < 20)
             {
@@ -198,8 +198,10 @@ public:
         {
             art::panel (g, getLocalBounds().toFloat(), 4, number < 20 && studio.desk.plugged (number) == Source::none ? juce::Colour (0xff6e726d) : juce::Colour (0xff595d58));
             g.setColour (colours::cream);
-            if (number >= 20) { g.setFont (juce::FontOptions (11.0f, juce::Font::bold)); const auto lines = juce::StringArray::fromLines (shown); for (int i = 0; i < lines.size(); ++i) g.drawFittedText (lines[i], title.withHeight (14).translated (0, 3 + 15 * i), juce::Justification::centred, 1, 0.5f); }
-            g.setFont (juce::FontOptions (11.0f, juce::Font::bold)); g.drawText (number < 20 ? juce::String (number + 1) : number < 23 ? "G" + juce::String (number - 19) : number < 25 ? "E" + juce::String (number - 22) : juce::String ("M"), foot, juce::Justification::centred);
+            // Engraved plates: what the groups, echoes and main are, and every strip's number.
+            const auto plate = [&g] (juce::Rectangle<float> r) { g.setColour (juce::Colour (0xff1f1e1c)); g.fillRoundedRectangle (r, 2); g.setColour (juce::Colours::white.withAlpha (0.22f)); g.drawRoundedRectangle (r.reduced (0.5f), 2, 0.8f); g.setColour (juce::Colour (0xffe9e2cd)); };
+            if (number >= 20) { const auto lines = juce::StringArray::fromLines (shown); plate (title.withHeight (6 + 14 * lines.size()).toFloat()); g.setFont (juce::FontOptions (10.5f, juce::Font::bold)); for (int i = 0; i < lines.size(); ++i) g.drawFittedText (lines[i], title.reduced (2, 0).withHeight (14).translated (0, 3 + 14 * i), juce::Justification::centred, 1, 0.5f); }
+            plate (foot.toFloat().withSizeKeepingCentre ((float) juce::jmin (24, foot.getWidth()), (float) foot.getHeight() - 1)); g.setFont (juce::FontOptions (10.5f, juce::Font::bold)); g.drawText (number < 20 ? juce::String (number + 1) : number < 23 ? "G" + juce::String (number - 19) : number < 25 ? "E" + juce::String (number - 22) : juce::String ("M"), foot, juce::Justification::centred);
             if (number < 20)
             {
                 const float p = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (light, -60.0f) + 40) / 40); auto l = lamp.toFloat(); g.setColour (juce::Colour (0xff2a2c29)); g.fillRect (l);
@@ -217,8 +219,20 @@ public:
         }
         Knob fader;
     private:
-        /** The name strip: up to two lines. */
-        struct Name : juce::TextButton { void paintButton (juce::Graphics& g, bool over, bool) override { const auto r = getLocalBounds().toFloat(); const bool none = getButtonText().isEmpty(); g.setColour (none ? colours::panelDark.withAlpha (over ? 0.8f : 0.45f) : over ? juce::Colours::white : colours::cream); g.fillRoundedRectangle (r, 2); g.setColour (none ? colours::cream : colours::ink); g.setFont (juce::FontOptions (11.0f)); g.drawFittedText (none ? "plug in" : getButtonText(), getLocalBounds().reduced (1), juce::Justification::centred, getButtonText().containsChar (' ') || none ? 2 : 1, 0.5f); } };
+        /** The name: typed on a card, in a small nickel holder. */
+        struct Name : juce::TextButton
+        {
+            void paintButton (juce::Graphics& g, bool over, bool) override
+            {
+                const auto r = getLocalBounds().toFloat(); const bool none = getButtonText().isEmpty(); const auto card = r.reduced (1.8f, 2.5f);
+                g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd9d8d2), 0, 0, juce::Colour (0xff77756f), 0, r.getBottom(), false)); g.fillRoundedRectangle (r, 2.5f); g.setColour (juce::Colours::black.withAlpha (0.45f)); g.drawRoundedRectangle (r.reduced (0.4f), 2.5f, 0.8f);
+                g.setColour (none ? juce::Colour (0xff45433e) : over ? juce::Colour (0xfffaf3df) : juce::Colour (0xffe8dcbb)); g.fillRect (card); g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.35f), 0, card.getY(), juce::Colours::transparentBlack, 0, card.getY() + 3, false)); g.fillRect (card);
+                g.setColour (none ? colours::cream.withAlpha (over ? 1.0f : 0.75f) : juce::Colour (0xff2b2622)); g.setFont (juce::FontOptions ("Courier New", 11.0f, juce::Font::bold)); const auto t = none ? juce::String ("plug in") : getButtonText(); auto words = juce::StringArray::fromTokens (t, " ", {});
+                if (words.size() == 1 && t.length() > 8) words = { t.substring (0, t.length() / 2) + "-", t.substring (t.length() / 2) };      // as a typist would
+                if (words.size() < 2) { g.drawFittedText (t, card.toNearestInt(), juce::Justification::centred, 1, 0.45f); return; }
+                auto place = card.reduced (0, 2); const float each = place.getHeight() / 2; g.drawFittedText (words[0], place.removeFromTop (each).toNearestInt(), juce::Justification::centred, 1, 0.45f); g.drawFittedText (words.joinIntoString (" ", 1), place.toNearestInt(), juce::Justification::centred, 1, 0.45f);
+            }
+        };
         static juce::String idFor (int n) { return n < 20 ? "channel" + juce::String (n + 1) + ".fader" : n < 23 ? "group" + juce::String (n - 19) + ".fader" : n < 25 ? "echo" + juce::String (n - 22) + ".fader" : juce::String ("main.fader"); }
         juce::String words() const
         {

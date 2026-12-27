@@ -277,9 +277,9 @@ def make(name):
             block((.86, .78, .5), (x, -.3, .3), alu, .07); lathe("face", [(.27, 0, 0), (.27, .5, 0), (.25, .53, 0)], steel, (x, .06, 0))
         for x in (-2.35, 2.62): pin(.2, .55, steel, (x, .22, .1)); pin(.27, .06, steel, (x, .22, .6))
         pin(.1, .75, steel, (1.95, .52, .1)); pin(.36, .5, rubber, (1.95, .02, .1)); pin(.12, .56, steel, (1.95, .02, .1))
-    elif name == "fader":                                           # grey: the app colours it
-        reset(3, 2.4, 120); floor(); m = material("grip", (.42, .42, .42), .35, coat=.3); block((2.5, 1.9, .5), (0, 0, .3), m, .14)
-        for y in (-.62, -.4, .4, .62): block((2.1, .07, .06), (0, y, .56), m, .02)
+    elif name == "fader":                                           # Bakelite, ribbed for the finger. The app draws the coloured line across its middle
+        reset(3, 2.6, 180); floor(); m = material("bakelite", (.020, .017, .015), .28, coat=.5); block((2.5, 2.1, .4), (0, 0, .25), m, .16)
+        for i, (y, z) in enumerate(((-.84, .50), (-.62, .44), (-.42, .39), (.42, .39), (.62, .44), (.84, .50))): block((2.3, .15, .30), (0, y, z), m, .07)
     elif name == "jack":
         reset(2.6, 2.6, 78); floor(); lathe("ring", [(1, 0, 0), (1, .16, 0), (.93, .22, 0), (.62, .22, 0), (.55, .16, 0), (.55, .02, 0)], material("nickel", (.78, .77, .74), .25, 1, aniso=.5))
         lathe("hole", [(.56, .02, 0), (.56, .03, 0), (.5, .03, 0)], material("hole", (.004, .004, .004), .9))

@@ -52,23 +52,30 @@ public:
         if (! b.isEnabled()) g.endTransparencyLayer();
         if (down || over) { g.setColour ((down ? juce::Colours::black : juce::Colours::white).withAlpha (down ? 0.18f : 0.12f)); g.fillRoundedRectangle (r.reduced (2), 3); }
     }
-    /** A console fader: a slot, a scale in decibels and a coloured grip. */
+    /** A console fader: an ivory plate with a scale in decibels engraved on it, like the meter's face, held by four screws, and a Bakelite grip with a coloured line. */
     void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float lo, float hi, juce::Slider::SliderStyle style, juce::Slider& s) override
     {
         if (style != juce::Slider::LinearVertical) { LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, lo, hi, style, s); return; }
-        const float c = (float) x + (float) w * 0.5f, top = (float) y, tall = (float) h;
-        for (float db : { 10.0f, 5.0f, 0.0f, -5.0f, -10.0f, -20.0f, -30.0f, -50.0f })
+        const auto whole = juce::Rectangle<int> (x, y, w, h).toFloat().expanded (0, 11); const float k = juce::jlimit (0.85f, 1.5f, whole.getWidth() / 33), slot = whole.getWidth() * 0.66f;
+        art::cached (g, whole, "scale", [&] (juce::Graphics& p, juce::Rectangle<float> all, juce::Image&)
         {
-            const float v = db > 0 ? 0.75f + db / 40 : db >= -30 ? 0.75f + db / 60 : 0.25f + (db + 30) / 160, at = top + tall * (1 - v); const bool line = db == 0;
-            g.setColour (colours::cream.withAlpha (line ? 1.0f : 0.45f)); g.drawLine (c - (line ? 13.0f : 9.0f), at, c + (line ? 13.0f : 9.0f), at, line ? 1.6f : 1.0f);
-        }
-        g.setColour (juce::Colours::black); g.fillRoundedRectangle (c - 2.5f, top - 4, 5, tall + 8, 2.5f);
-        const auto grip = juce::Rectangle<float> (juce::jmin (26.0f, (float) w - 4), 20).withCentre ({ c, pos }); const auto colour = s.findColour (juce::Slider::thumbColourId);
-        art::cached (g, grip.expanded (grip.getWidth() * 0.1f, grip.getHeight() * 0.132f), "fader" + colour.toString(), [&] (juce::Graphics& p, juce::Rectangle<float> all, juce::Image&)
-        {
-            auto i = art::fader().createCopy(); art::tint (i, colour, 178); art::draw (p, i, all);
+            p.setGradientFill (juce::ColourGradient (juce::Colour (0xfff1e4bd), 0, 0, juce::Colour (0xffd3c294), all.getWidth() * 0.6f, all.getBottom(), false)); p.fillRoundedRectangle (all.reduced (0.5f), 2.5f);
+            p.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.8f), 0, 0, juce::Colours::black.withAlpha (0.6f), 0, all.getBottom(), false)); p.drawRoundedRectangle (all.reduced (0.5f), 2.5f, 1);
+            const auto engraved = juce::Colour (0xff231d15); const float ends = slot - 4.6f * k; p.setFont (juce::Font (juce::FontOptions (8.8f * k, juce::Font::bold)).withHorizontalScale (0.84f));
+            const auto height = [&] (float db) { const float v = db > 0 ? 0.75f + db / 40 : db >= -30 ? 0.75f + db / 60 : 0.25f + (db + 30) / 160; return 11 + (float) h * (1 - v); };
+            for (float db : { 10.0f, 5.0f, 0.0f, -5.0f, -10.0f, -15.0f, -20.0f, -25.0f, -30.0f, -40.0f, -50.0f, -60.0f, -70.0f })
+            {
+                const float at = height (db); const bool line = db == 0, named = line || db == 10 || db == 5 || db == -5 || db == -10 || db == -20 || db == -30 || db == -50; p.setColour (line ? juce::Colour (0xffb3261a) : engraved.withAlpha (named ? 0.95f : 0.65f));
+                p.fillRect (juce::Rectangle<float>::leftTopRightBottom (ends - (named ? 4.0f : 2.2f) * k, at - (line ? 0.9f : 0.5f), ends, at + (line ? 0.9f : 0.5f))); if (line) p.fillRect (juce::Rectangle<float> (slot + 4.6f * k, at - 0.9f, 4 * k, 1.8f));
+                if (named) p.drawText (juce::String (juce::roundToInt (std::abs (db))), juce::Rectangle<float> (0, at - 5 * k, ends - 4.7f * k, 10 * k), juce::Justification::centredRight, false);
+            }
+            p.setColour (engraved); const auto off = juce::Rectangle<float> (ends - 8.6f * k, height (-70) - 2 * k, 4 * k, 4 * k); p.drawEllipse (off, 0.9f); p.drawEllipse (off.translated (-3.6f * k, 0), 0.9f);      // infinitely far down
+            const auto cut = juce::Rectangle<float> (4, all.getHeight() - 14).withCentre ({ slot, all.getCentreY() }); p.setColour (juce::Colours::white.withAlpha (0.7f)); p.fillRoundedRectangle (cut.translated (0.8f, 0.8f), 2); p.setColour (juce::Colour (0xff0e0c0a)); p.fillRoundedRectangle (cut, 2);
+            for (float cx : { 4.2f, all.getWidth() - 4.2f }) for (float cy : { 4.2f, all.getHeight() - 4.2f }) art::draw (p, art::screw(), juce::Rectangle<float> (6, 6).withCentre ({ cx, cy }));
         });
-        g.setColour (colour.contrasting (0.8f)); g.fillRect (grip.withSizeKeepingCentre (grip.getWidth() - 4, 2));
+        const auto grip = juce::Rectangle<float> (whole.getWidth() * 0.70f, whole.getWidth() * 0.62f).withCentre ({ whole.getX() + slot, pos });
+        art::cached (g, grip.expanded (grip.getWidth() * 0.1f, grip.getHeight() * 0.119f), "fader", [] (juce::Graphics& p, juce::Rectangle<float> all, juce::Image&) { art::draw (p, art::fader(), all); });
+        g.setColour (s.findColour (juce::Slider::thumbColourId)); g.fillRect (grip.withSizeKeepingCentre (grip.getWidth() - 3 * k, 2.6f * k));
     }
     int getSliderThumbRadius (juce::Slider& s) override { return s.getSliderStyle() == juce::Slider::LinearVertical ? 11 : LookAndFeel_V4::getSliderThumbRadius (s); }
     juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::FontOptions (juce::jmin (13.0f, (float) h * 0.6f), juce::Font::bold); }
