@@ -13,6 +13,7 @@ public:
     {
         name.setTooltip ("Load, change or remove a VST3 plugin"); name.onClick = [this] { menu(); };
         open.setButtonText ("Open"); open.setTooltip ("Open the plugin's own window"); open.onClick = [this] { rack.showWindow (number); };
+        play.setButtonText ("Keys"); play.setTooltip ("The MIDI keyboard plays this instrument"); play.onClick = [this] { if (setKeys) setKeys (rack.getKeys() != number); };
         for (int i = 0; i < jacks; ++i)
         {
             if (i == (int) Source::plugin1 + n) continue;
@@ -21,7 +22,7 @@ public:
         }
         input.setTooltip ("Sound sent into the plugin, for effects");
         input.onChange = [this] { rack.setInput (number, (Source) (input.getSelectedId() - 1)); };
-        for (auto* c : std::initializer_list<juce::Component*> { &name, &open, &input }) { c->setWantsKeyboardFocus (false); addAndMakeVisible (c); }
+        for (auto* c : std::initializer_list<juce::Component*> { &name, &open, &input, &play }) { c->setWantsKeyboardFocus (false); addAndMakeVisible (c); }
         addAndMakeVisible (level);
         refresh();
     }
@@ -32,6 +33,8 @@ public:
         name.setEnabled (! rack.isBusy (number));
         open.setEnabled (rack.isLoaded (number));
         input.setEnabled (rack.takesAudio (number));
+        if (const bool can = rack.isLoaded (number) && rack.isInstrument (number); can != play.isVisible()) { play.setVisible (can); resized(); }
+        play.setToggleState (rack.getKeys() == number, juce::dontSendNotification);
         input.setSelectedId ((int) rack.getInput (number) + 1, juce::dontSendNotification);
         repaint (meter);
     }
@@ -43,19 +46,22 @@ public:
         name.setBounds (r.removeFromTop (28).reduced (1));
         meter = r.removeFromBottom (10).reduced (2, 1);
         auto row = r.removeFromTop (27);
-        open.setBounds (row.removeFromLeft (60).reduced (1)); input.setBounds (row.reduced (1));
+        open.setBounds (row.removeFromLeft (60).reduced (1)); if (play.isVisible()) play.setBounds (row.removeFromLeft (52).reduced (1)); input.setBounds (row.reduced (1));
     }
 
 private:
     void load (const juce::PluginDescription& d) { say ("Loading " + d.name + "..."); juce::Timer::callAfterDelay (50, [safe = SafePointer<SlotView> (this), d] { if (safe != nullptr) safe->rack.load (safe->number, d, safe->finished()); }); }
-    void load (const juce::File& f) { say ("Checking " + f.getFileNameWithoutExtension() + ". The first time takes a few seconds."); rack.load (number, f, finished()); }
     std::function<void (bool, juce::String)> finished()
     {
         return [safe = SafePointer<SlotView> (this)] (bool ok, juce::String text)
         {
             if (safe == nullptr) return;
             auto& r = safe->rack; const int n = safe->number;
-            if (ok && r.isInstrument (n) && r.getKeys() < 0 && safe->keysFree && safe->keysFree()) { r.setKeys (n); text << ". The MIDI keyboard now plays it"; }
+            if (ok && r.isInstrument (n) && r.getKeys() != n)
+            {
+                if (r.getKeys() < 0 && safe->keysFree && safe->keysFree() && safe->setKeys) { safe->setKeys (true); text << ". The MIDI keyboard now plays it"; }
+                else text << ". Press Keys to play it from the MIDI keyboard";
+            }
             safe->say (text);
             if (ok) r.showWindow (n);
         };
@@ -87,12 +93,14 @@ private:
     }
 
 public:
+    void load (const juce::File& f) { say ("Checking " + f.getFileNameWithoutExtension() + ". The first time takes a few seconds."); rack.load (number, f, finished()); }
     std::function<bool()> keysFree;                      // the keyboard is not playing a tape machine
+    std::function<void (bool)> setKeys;                  // give it to this instrument, or take it away
 
 private:
     Studio& studio; Rack& rack; const int number;
     Knob level;
-    juce::TextButton name, open;
+    juce::TextButton name, open, play;
     juce::ComboBox input;
     juce::Rectangle<int> meter;
 };

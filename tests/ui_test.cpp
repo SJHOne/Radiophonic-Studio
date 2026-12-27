@@ -10,7 +10,7 @@ public:
     const juce::String getApplicationVersion() override { return "1"; }
     void initialise (const juce::String& args) override
     {
-        report = juce::File (args.unquoted()); r.prepare (48000, 480);
+        const auto given = juce::StringArray::fromTokens (args, true); report = juce::File (given[0].unquoted()); synth = juce::File (given[1].unquoted()); r.prepare (48000, 480);
         v = std::make_unique<MainView> (s, m, &r);
         v->addToDesktop (0); v->setVisible (false);
         script(); startTimer (60);
@@ -144,6 +144,13 @@ private:
             v->refreshNow(); check (keys->getSelectedId() == 6, "and the menu shows it");
             keys->setSelectedId (3, juce::sendNotificationSync); check (r.getKeys() == -1 && m.keysDeck == 1, "keys play machine 2");
             keys->setSelectedId (1, juce::sendNotificationSync); check (r.getKeys() == -1 && m.keysDeck == -1, "keyboard off");
+ // An instrument takes the keyboard from the sources, which take it unasked, but not from a machine.
+            juce::AudioPluginFormatManager formats; juce::addDefaultFormatsToManager (formats); juce::OwnedArray<juce::PluginDescription> found; for (auto* f : formats.getFormats()) f->findAllTypesForFile (found, synth.getFullPathName()); check (found.size() == 1, "the test synth is there"); if (found.isEmpty()) return; r.known.push_back (*found[0]);
+            SlotView* slot = nullptr; for (auto* c : v->getChildren()) if (slot == nullptr) slot = dynamic_cast<SlotView*> (c); check (slot != nullptr, "first slot"); if (slot == nullptr) return; auto* play = find ("Keys", slot); check (play != nullptr && ! play->isVisible(), "an empty slot has no Keys button"); if (play == nullptr) return;
+            const auto sounds = [&] { m.keysDeck >= MidiMap::keysPlayKeying ? (void) m.toSources (juce::MidiMessage::noteOn (1, 60, 1.0f)) : r.midiIn (juce::MidiMessage::noteOn (1, 60, 1.0f)); run (0.1); const bool circuit = s.isCircuitSounding (0); const juce::MidiMessage up = juce::MidiMessage::noteOff (1, 60); if (! m.toSources (up)) r.midiIn (up); run (1); return circuit; };
+            m.setKeys (MidiMap::keysPlayKeying); check (sounds(), "the keyboard plays the keying unit"); slot->load (synth); v->refreshNow(); check (r.isLoaded (0) && r.getKeys() == 0 && m.keysDeck == -1 && ! sounds(), "until an instrument is loaded, which takes it"); check (play->isVisible() && play->getToggleState(), "and its Keys button is lit"); { auto o = report.getSiblingFile ("slot.png"); o.deleteFile(); juce::FileOutputStream f (o); juce::PNGImageFormat().writeImageToStream (slot->createComponentSnapshot (slot->getLocalBounds(), true, 2), f); }
+            play->onClick(); v->refreshNow(); check (r.getKeys() == -1 && ! play->getToggleState(), "Keys takes it away again"); m.setKeys (MidiMap::keysPlayKeying); play->onClick(); check (r.getKeys() == 0 && m.keysDeck == -1, "or from the keying unit");
+            keys->setSelectedId (3, juce::sendNotificationSync); slot->load (synth); check (r.getKeys() == -1 && m.keysDeck == 1, "a machine keeps the keyboard when an instrument is loaded"); r.remove (0); keys->setSelectedId (1, juce::sendNotificationSync); v->refreshNow(); check (! play->isVisible(), "the button goes with the instrument");
             m.map[128 + 21] = "hiss"; m.fromText (m.toText());
             check (m.takes (juce::MidiMessage::controllerEvent (1, 21, 5)) && ! m.takes (juce::MidiMessage::controllerEvent (1, 1, 5)), "only knobs tied to the bench are kept from plugins");
         });
@@ -350,6 +357,6 @@ private:
     std::vector<std::function<void()>> steps; std::function<bool()> waiting;
     size_t next = 0, count = 0; int failures = 0, patience = 0; bool clicked = false; int64_t clock = 0;
     std::unique_ptr<juce::DocumentWindow> window; juce::String left; juce::uint32 shownAt = 0;
-    juce::String log, reply; juce::File report, wav, bad; std::unique_ptr<Assistant> helper; std::thread caller; std::atomic<bool> answered { false };
+    juce::String log, reply; juce::File report, synth, wav, bad; std::unique_ptr<Assistant> helper; std::thread caller; std::atomic<bool> answered { false };
 };
 START_JUCE_APPLICATION (UiTest)

@@ -41,7 +41,8 @@ public:
         {
             auto* v = plugins.add (new SlotView (s, m, *rack, i));
             v->onMessage = [this] (juce::String t) { say (t); };
-            v->keysFree = [this] { return midi.keysDeck < 0; };
+            v->keysFree = [this] { return midi.keysDeck < 0 || midi.keysDeck >= MidiMap::keysPlayKeying; };       // the sources take the keyboard unasked, so they give it up too
+            v->setKeys = [this, i] (bool on) { keys.setSelectedId (on ? i + 5 : 1, juce::sendNotificationSync); };
             addAndMakeVisible (v);
         }
         addAndMakeVisible (block);

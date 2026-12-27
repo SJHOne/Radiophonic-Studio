@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RadiophonicStudio VERSION 0.9.12 LANGUAGES C CXX)
+project(RadiophonicStudio VERSION 0.9.13 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -167,7 +167,6 @@ if(RS_BUILD_JUCE)
   target_sources(ui_test PRIVATE tests/ui_test.cpp)
   target_include_directories(ui_test PRIVATE ui)
   target_link_libraries(ui_test PRIVATE test_kit)
-  add_test(NAME ui COMMAND ui_test "${CMAKE_BINARY_DIR}/ui_test.txt")
 
   # The loading window goes on moving while the program is busy, and goes away.
   juce_add_gui_app(splash_test PRODUCT_NAME "splash_test")
@@ -175,10 +174,6 @@ if(RS_BUILD_JUCE)
   target_include_directories(splash_test PRIVATE app)
   target_link_libraries(splash_test PRIVATE test_kit splash_art)
   add_test(NAME splash COMMAND splash_test "${CMAKE_BINARY_DIR}/splash_test")
-
-  # These have several threads that must keep up with one another, or are timed.
-  set_tests_properties(ui splash tape_threads tape_realtime assistant_connection assistant_protocols assistant_controls assistant_taping assistant_editing assistant_listening assistant_taking_back assistant_safety
-    starter_eight starter_krotons PROPERTIES RUN_SERIAL ON)
 
   # A tiny synth that can be told to misbehave, and the plugin rack's tests.
   juce_add_plugin(TestSynth PRODUCT_NAME "Test Synth" COMPANY_NAME "Radiophonic Studio Project"
@@ -193,9 +188,15 @@ if(RS_BUILD_JUCE)
   add_dependencies(rack_tests TestSynth_VST3 RadiophonicStudio_VST3 RadiophonicStudioApp)
   get_target_property(TEST_SYNTH TestSynth_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
   get_target_property(SHELL_PLUGIN RadiophonicStudio_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
+  add_dependencies(ui_test TestSynth_VST3)
+  add_test(NAME ui COMMAND ui_test "${CMAKE_BINARY_DIR}/ui_test.txt" "${TEST_SYNTH}")
   foreach(group check session project effect)
     add_test(NAME rack_${group} COMMAND rack_tests ${group} $<TARGET_FILE:RadiophonicStudioApp> "${TEST_SYNTH}" "${SHELL_PLUGIN}")
   endforeach()
+
+  # These have several threads that must keep up with one another, or are timed.
+  set_tests_properties(ui splash tape_threads tape_realtime assistant_connection assistant_protocols assistant_controls assistant_taping assistant_editing assistant_listening assistant_taking_back assistant_safety
+    starter_eight starter_krotons PROPERTIES RUN_SERIAL ON)
 
   # The plugin's own code in a pretend host.
   juce_add_console_app(plugin_tests PRODUCT_NAME "plugin_tests")
