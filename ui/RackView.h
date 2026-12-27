@@ -57,12 +57,7 @@ private:
         {
             if (safe == nullptr) return;
             auto& r = safe->rack; const int n = safe->number;
-            if (ok && r.isInstrument (n) && r.getKeys() != n)
-            {
-                if (r.getKeys() < 0 && safe->keysFree && safe->keysFree() && safe->setKeys) { safe->setKeys (true); text << ". The MIDI keyboard now plays it"; }
-                else text << ". Press Keys to play it from the MIDI keyboard";
-            }
-            safe->say (text);
+            safe->say (ok ? text + safe->claim() : text);
             if (ok) r.showWindow (n);
         };
     }
@@ -72,7 +67,7 @@ private:
         juce::PopupMenu p;
         if (rack.isLoaded (number) || rack.isMissing (number)) { p.addItem ("Remove " + rack.nameOf (number), [this] { const auto n = rack.nameOf (number); rack.remove (number); say (n + " removed. The menu can bring it back."); }); }
         if (const auto was = rack.removedName (number); was.isNotEmpty())
-            p.addItem ("Bring back " + was, [this, was] { say (rack.bringBack (number) ? was + " is back" : was + " could not be loaded"); });
+            p.addItem ("Bring back " + was, [this, was] { bringBack (was); });
         if (p.getNumItems() > 0) p.addSeparator();
 
         auto known = rack.known;
@@ -94,6 +89,14 @@ private:
 
 public:
     void load (const juce::File& f) { say ("Checking " + f.getFileNameWithoutExtension() + ". The first time takes a few seconds."); rack.load (number, f, finished()); }
+    void bringBack (const juce::String& was) { const bool ok = rack.bringBack (number); say (ok ? was + " is back" + claim() : was + " could not be loaded"); }
+    /** A new instrument takes the keyboard, if it may. What to say about it. */
+    juce::String claim()
+    {
+        if (! rack.isInstrument (number) || rack.getKeys() == number) return {};
+        if (rack.getKeys() >= 0 || ! keysFree || ! keysFree() || ! setKeys) return ". Press Keys to play it from the MIDI keyboard";
+        setKeys (true); return ". The MIDI keyboard now plays it";
+    }
     std::function<bool()> keysFree;                      // the keyboard is not playing a tape machine
     std::function<void (bool)> setKeys;                  // give it to this instrument, or take it away
 

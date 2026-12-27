@@ -42,7 +42,7 @@ public:
             auto* v = plugins.add (new SlotView (s, m, *rack, i));
             v->onMessage = [this] (juce::String t) { say (t); };
             v->keysFree = [this] { return midi.keysDeck < 0 || midi.keysDeck >= MidiMap::keysPlayKeying; };       // the sources take the keyboard unasked, so they give it up too
-            v->setKeys = [this, i] (bool on) { keys.setSelectedId (on ? i + 5 : 1, juce::sendNotificationSync); };
+            v->setKeys = [this, i] (bool on) { if (on) keys.setSelectedId (i + 5, juce::sendNotificationSync); else returnKeys(); };
             addAndMakeVisible (v);
         }
         addAndMakeVisible (block);
@@ -94,7 +94,7 @@ public:
         keys.addItem ("Keys play the keying unit", 8); keys.addItem ("Keys fire the gun", 9);
         keys.setTooltip ("What the MIDI keyboard plays. A tape machine changes speed in semitones and plays from mark A; middle C is the recorded pitch.");
         keys.setSelectedId (1, juce::dontSendNotification);
-        keys.onChange = [this] { const int k = keys.getSelectedId(); midi.setKeys (k < 5 ? k - 2 : k >= 8 ? k - 5 : -1); if (rack != nullptr) rack->setKeys (k < 5 || k >= 8 ? -1 : k - 5); else studio.changedSinceSave = true; };
+        keys.onChange = [this] { const int k = keys.getSelectedId(), was = keysNow(); if (k >= 5 && k < 8 && (was < 5 || was >= 8)) keysBefore = was; midi.setKeys (k < 5 ? k - 2 : k >= 8 ? k - 5 : -1); if (rack != nullptr) rack->setKeys (k < 5 || k >= 8 ? -1 : k - 5); else studio.changedSinceSave = true; if (k >= 5 && k < 8 && waits (k - 5)) played = k - 5; };
         keys.setWantsKeyboardFocus (false); addAndMakeVisible (keys);
 
         // Editing.
@@ -234,7 +234,7 @@ public:
         for (auto* c : std::initializer_list<juce::Component*> { &markA, &markB, &toSound, &goA, &cut, &copy, &keep, &loop, &turn, &leader, &dub, &undo, &redo, &setB, &angleBox, &noteBox, &bpm, &wave }) c->setVisible (tape);
         for (int i = 0; i < numPages; ++i) page[i].setToggleState (i == p, juce::dontSendNotification);
         // Nothing else is using the keyboard: let it play what is on show.
-        if (p == soundPage && midi.keysDeck < 0 && (rack == nullptr || rack->getKeys() < 0)) { midi.setKeys (MidiMap::keysPlayKeying); say ("The MIDI keyboard now plays the keying unit"); }
+        if (p == soundPage && midi.keysDeck < 0 && (rack == nullptr || rack->getKeys() < 0 || ! waits (rack->getKeys()))) { if (rack != nullptr) rack->setKeys (-1); midi.setKeys (MidiMap::keysPlayKeying); say ("The MIDI keyboard now plays the keying unit"); }
         repaint();
     }
     /** After the whole session has been replaced. */
@@ -392,6 +392,16 @@ public:
     void filesDropped (const juce::StringArray& f, int, int) override { dropping = false; for (auto& n : f) importFile (juce::File (n)); }
 
 private:
+    /** What the MIDI keyboard plays, as numbered in its menu. */
+    int keysNow() const { return rack != nullptr && rack->getKeys() >= 0 ? rack->getKeys() + 5 : midi.keysDeck < 3 ? midi.keysDeck + 2 : midi.keysDeck + 5; }
+    void returnKeys()
+    {
+        const int to = keysBefore == 1 && shown == soundPage ? 8 : keysBefore; keysBefore = 1; keys.setSelectedId (to, juce::dontSendNotification); keys.onChange();
+        say (to == 1 ? juce::String ("The MIDI keyboard is off") : keys.getText().replace ("Keys play", "The MIDI keyboard now plays").replace ("Keys fire", "The MIDI keyboard now fires"));
+    }
+    /** Something is in this slot for the keyboard to play, or will be. */
+    bool waits (int n) const { return rack->isMissing (n) || rack->isBusy (n) || (rack->isLoaded (n) && rack->isInstrument (n)); }
+    int keysBefore = 1, played = -1;                     // what the keyboard played before an instrument had it; and that instrument's slot
     void timerCallback() override
     {
         if (rack != nullptr) { studio.tick(); rack->tick(); rack->setTempo (tempo()); }   // the plugin does this with its window shut
@@ -399,7 +409,9 @@ private:
         openMain();
         for (auto* d : decks) d->refresh();
         for (auto* v : plugins) v->refresh();
-        keys.setSelectedId (rack != nullptr && rack->getKeys() >= 0 ? rack->getKeys() + 5 : midi.keysDeck < 3 ? midi.keysDeck + 2 : midi.keysDeck + 5, juce::dontSendNotification);
+        // The instrument has gone, or an effect is in its place: the keyboard goes back to what it played before.
+        if (const int n = rack != nullptr ? rack->getKeys() : -1; n >= 0 && n == played && ! waits (n)) returnKeys(); else played = n >= 0 && waits (n) ? n : -1;
+        keys.setSelectedId (keysNow(), juce::dontSendNotification);
         for (auto* k : { &spacing, &hiss, &saturation, &wow, &flutter, &master }) k->refresh();
         if (shown == soundPage) bench.refresh(); else if (shown == treatmentPage) jackfield.refresh(); else if (shown == consolePage) desk.refresh(); else if (shown == eightPage) multitrack.refresh(); else block.refresh();
         lace.setToggleState (studio.laced, juce::dontSendNotification); sound.setToggleState (studio.tapeSound, juce::dontSendNotification);
@@ -508,7 +520,7 @@ private:
     {
         juce::String error;
         if (! studio.open (f, error)) { say (error); return false; }
-        if (rack != nullptr && rack->getKeys() >= 0) midi.keysDeck = -1;
+        keysBefore = 1; if (rack != nullptr && rack->getKeys() >= 0) midi.keysDeck = -1;
         project = belongsTo; choose (0); say (rack != nullptr && rack->problem.isNotEmpty() ? rack->problem : done); if (rack == nullptr) studio.changedSinceSave = true; changed();
         return true;
     }
