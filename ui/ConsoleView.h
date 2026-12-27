@@ -170,7 +170,7 @@ public:
     public:
         Strip (ConsoleView& v, MidiMap& m, int n) : view (v), studio (v.studio), number (n), fader (v.studio, m, idFor (n), {}, n < 20 ? 0.75 : 0.75, percent)
         {
-            fader.asFader (n < 8 ? colours::cream : n < 20 ? juce::Colour (0xff86b3cc) : n < 23 ? juce::Colour (0xff6fbf66) : n < 25 ? juce::Colour (0xffffb437) : juce::Colour (0xffee4b38));
+            fader.asFader (n < 8 ? colours::cream : n < 20 ? juce::Colour (0xff7ba3ba) : n < 23 ? juce::Colour (0xff5a9f55) : n < 25 ? juce::Colour (0xffe9a42f) : juce::Colour (0xffcf3a2a));
             addAndMakeVisible (fader);
             if (n < 20)
             {

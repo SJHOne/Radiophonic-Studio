@@ -52,7 +52,7 @@ public:
         if (! b.isEnabled()) g.endTransparencyLayer();
         if (down || over) { g.setColour ((down ? juce::Colours::black : juce::Colours::white).withAlpha (down ? 0.18f : 0.12f)); g.fillRoundedRectangle (r.reduced (2), 3); }
     }
-    /** A console fader: a black plate with a scale in decibels engraved in white on it, held by four screws, and a Bakelite grip with a coloured line. */
+    /** A console fader: a black plate with a scale in decibels engraved in white on it, held by four screws, and a coloured grip with a black line. */
     void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float lo, float hi, juce::Slider::SliderStyle style, juce::Slider& s) override
     {
         if (style != juce::Slider::LinearVertical) { LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, lo, hi, style, s); return; }
@@ -74,8 +74,9 @@ public:
             for (float cx : { 4.2f, all.getWidth() - 4.2f }) for (float cy : { 4.2f, all.getHeight() - 4.2f }) art::draw (p, art::screw(), juce::Rectangle<float> (6, 6).withCentre ({ cx, cy }));
         });
         const auto grip = juce::Rectangle<float> (whole.getWidth() * 0.70f, whole.getWidth() * 0.62f).withCentre ({ whole.getX() + slot, pos });
-        art::cached (g, grip.expanded (grip.getWidth() * 0.1f, grip.getHeight() * 0.119f), "fader", [] (juce::Graphics& p, juce::Rectangle<float> all, juce::Image&) { art::draw (p, art::fader(), all); });
-        g.setColour (s.findColour (juce::Slider::thumbColourId)); g.fillRect (grip.withSizeKeepingCentre (grip.getWidth() - 3 * k, 2.6f * k));
+        const auto colour = s.findColour (juce::Slider::thumbColourId);
+        art::cached (g, grip.expanded (grip.getWidth() * 0.1f, grip.getHeight() * 0.119f), "fader" + colour.toString(), [&] (juce::Graphics& p, juce::Rectangle<float> all, juce::Image&) { auto i = art::fader().createCopy(); art::tint (i, colour, 196); art::draw (p, i, all); });
+        g.setColour (juce::Colour (0xff14120f)); g.fillRect (grip.withSizeKeepingCentre (grip.getWidth() - 1.5f * k, 2.2f * k));
     }
     int getSliderThumbRadius (juce::Slider& s) override { return s.getSliderStyle() == juce::Slider::LinearVertical ? 11 : LookAndFeel_V4::getSliderThumbRadius (s); }
     juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::FontOptions (juce::jmin (13.0f, (float) h * 0.6f), juce::Font::bold); }
