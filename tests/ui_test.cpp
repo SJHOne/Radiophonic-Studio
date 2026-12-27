@@ -109,6 +109,20 @@ private:
             check (std::abs (d.place - before) > 0.5, "turning a reel moves the tape: " + juce::String (d.place - before, 2));
         });
 
+        // The loop stand on machine 2, which has a loop.
+        step ([&]
+        {
+            DeckView* view = nullptr; int stands = 0; for (auto* c : v->getChildren()) if (auto* x = dynamic_cast<DeckView*> (c)) if (! x->standArea().isEmpty()) { view = x; ++stands; }
+            check (stands == 1, "only the loop has a stand"); if (view == nullptr) return;
+            auto& e = s.decks[1]; const auto at = view->standArea().getCentre(); const float far = view->standArea().getWidth() * 0.28f; const bool changed = s.changedSinceSave;
+            check (view->getLocalBounds().toFloat().contains (view->standArea()), "the stand is all on the machine");
+            for (int i = 0; i < 4; ++i) drag (*view, at, at.translated (far, 0), true);
+            check (e.standWear == 4 && ! e.standBroken && e.standPull == 0 && e.transport == 0, "it can be fiddled with four times"); drag (*view, at, at.translated (far, 0), true); check (e.standBroken, "and then the spring breaks");
+            drag (*view, at, at, false); check (! e.standBroken && e.standWear == 0, "a click mends it"); drag (*view, at, at.translated (4 * far, 0), true); check (e.standBroken && e.standPull == 0, "one hard pull breaks it"); drag (*view, at, at, false);
+            juce::String why; s.setRecord (0, true, why); drag (*view, at, at.translated (4 * far, 0), true); check (! e.standBroken && e.standWear == 0, "nothing happens while a machine records " + why); s.setRecord (0, false, why); d.transport = 0; run (0.4);
+            check (s.changedSinceSave == changed || changed, "nothing to save");
+        });
+
         // MIDI: learn a knob, turn it, play a key.
         step ([&]
         {

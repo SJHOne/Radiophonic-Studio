@@ -45,6 +45,8 @@ Name: desktop; Description: "Put a shortcut on the desktop"; Components: app; Fl
 [Files]
 Source: "{#Built}\RadiophonicStudioApp_artefacts\Release\{#Name}.exe"; DestDir: "{app}"; Components: app; Flags: ignoreversion
 Source: "..\manual\{#Name} Manual.pdf"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\NOTICE"; DestDir: "{app}"; DestName: "NOTICE.txt"; Flags: ignoreversion
 Source: "{#Built}\RadiophonicStudio_artefacts\Release\VST3\{#Name}.vst3\*"; DestDir: "{code:Vst3}\{#Name}.vst3"; Components: effect; Flags: ignoreversion recursesubdirs
 Source: "{#Built}\RadiophonicStudioInstrument_artefacts\Release\VST3\{#Name} Instrument.vst3\*"; DestDir: "{code:Vst3}\{#Name} Instrument.vst3"; Components: instrument; Flags: ignoreversion recursesubdirs
 

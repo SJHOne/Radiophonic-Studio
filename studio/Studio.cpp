@@ -473,7 +473,7 @@ void Studio::reset()
         d.record = false; d.transport = 0; d.semitones = 0; d.kind = philips; d.nominal = 15; d.inputGain = 1; d.level = 0.8f; d.echo = 0;
         d.erase = true; d.hearInput = false;
         d.source = (int) (i == 0 ? (inPlugin ? Source::inputs : Source::input1) : Source::machine1);
-        d.follow = false; d.cueTime = d.cuePlace = 0; d.lost = {};
+        d.follow = false; d.cueTime = d.cuePlace = 0; d.lost = {}; mendStand (i);
         d.undo.clear(); d.redo.clear();
         d.name = "Blank reel";
         d.markA = d.markB = 0;
@@ -609,7 +609,7 @@ void Studio::hostTime (bool playing, double seconds, int numSamples, bool render
         else if (d.followed && ! (playing && follow)) { d.transport = (int) Transport::stop; d.startIn = -1; }
         d.followed = playing && follow;
     }
-    wasPlaying = playing;
+    wasPlaying = playing; songRunning = playing;
     nextSeconds = seconds + (playing ? numSamples / rate : 0.0);
 }
 
@@ -993,6 +993,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             const int machines = isLaced ? 3 : 1;
             BenchSettings s;
             prepareSettings (deck, s, isLaced, machines);
+            { const auto t = (Transport) d.transport.load(); s.stand = ! isRendering && hasStand (deck) && (t == Transport::play || t == Transport::reverse) && canFiddle(); s.standPull = d.standPull; s.standBroken = d.standBroken; }
             moveDeck (d, s, rate, isLaced ? 2.0 * s.machineSpacing + 1 : 0.5);
             const float* ip[maxMachines] = {}; float* op[maxMachines] = {};
             for (int m = 0; m < machines; ++m)
@@ -1088,7 +1089,7 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
             for (auto& x : dry) x[(size_t) i] *= directNow * h;
         }
         std::array<float, chunk> speaker; for (int i = 0; i < n; ++i) { dimNow += fade * (dimTarget - dimNow); if (std::abs (dimTarget - dimNow) < 1e-6f) dimNow = dimTarget; speaker[(size_t) i] = mix[(size_t) i] * dimNow; }      // recordings are not dimmed
-        if (isRendering) { preview.transport = (int) Transport::stop; previewHearing = 0; previewSilent = true; }
+        if (isRendering) { preview.transport = (int) Transport::stop; previewHearing = 0; previewSilent = true; twangs = 0; twangAge = -1; }
         else
         {
             // A tape played from the shelf: for the ear only, so it joins after everything that can be recorded.
@@ -1104,6 +1105,18 @@ void Studio::process (const float* const* in, int numIn, float* const* out, int 
                 speaker[(size_t) i] = overload (speaker[(size_t) i] + previewHearing * masterNow * dimNow * played[(size_t) i], 0.98f);
             }
             if (aim == 0 && previewHearing < 1e-3f) { previewHearing = 0; previewSilent = true; }
+
+            // The spring of a loop stand giving way: in the room, and so on no tape.
+            if (twangs.exchange (0) > 0) { twangAge = 0; twangPhase = 0; }
+            if (songRunning) twangAge = -1;
+            for (int i = 0; twangAge >= 0 && i < n; ++i)
+            {
+                const double t = (double) twangAge++ / rate;
+                twangPhase += 2 * pi * (175 + 340 * std::exp (-11 * t) + 14 * std::exp (-3 * t) * std::sin (2 * pi * 21 * t)) / rate;
+                const double y = std::exp (-4.5 * t) * std::sin (twangPhase) + 0.5 * std::exp (-7 * t) * std::sin (2.76 * twangPhase) + 0.3 * std::exp (-12 * t) * std::sin (5.4 * twangPhase);
+                speaker[(size_t) i] = overload (speaker[(size_t) i] + (float) (0.22 * (1 - std::exp (-900 * t)) * y) * masterNow * dimNow, 0.98f);
+                if (t > 2) twangAge = -1;
+            }
         }
         for (int c = 0; c < numOut; ++c)
             if (out[c] != nullptr)
@@ -1652,14 +1665,24 @@ bool Studio::startMaster (const juce::File& file, juce::String& error)
     if (w == nullptr) return false;
     masterWriter = std::make_unique<juce::AudioFormatWriter::ThreadedWriter> (w.release(), writerThread, 1 << 17);
     const juce::SpinLock::ScopedLockType lock (masterLock);
-    activeWriter = masterWriter.get();
+    activeWriter = masterWriter.get(); writingMaster = true;
     return true;
 }
 void Studio::stopMaster()
 {
     { const juce::SpinLock::ScopedLockType lock (masterLock); activeWriter = nullptr; }
-    masterWriter.reset();
+    masterWriter.reset(); writingMaster = false;
 }
+
+bool Studio::canFiddle() const
+{
+    if (renderingNow || songRunning || writingMaster || isMasterTapeRunning()) return false;
+    for (auto& d : decks) if (d.record || d.busy) return false;
+    for (auto& t : eight.track) if (t.record || t.busy) return false;
+    return true;
+}
+void Studio::breakStand (int deck) { auto& d = decks[(size_t) deck]; if (! d.standBroken.exchange (true)) ++twangs; d.standPull = 0; }
+void Studio::mendStand (int deck) { auto& d = decks[(size_t) deck]; d.standBroken = false; d.standPull = 0; d.standWear = 0; }
 
 // Projects: a folder holding project.xml and one 32-bit WAV per tape, at 96 kHz (= 15 ips).
 

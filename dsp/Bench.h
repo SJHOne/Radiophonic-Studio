@@ -32,6 +32,11 @@ struct BenchSettings
     std::array<std::array<float, maxMachines>, maxMachines> feedback {};
     TapeSound sound;
 
+    // A loop runs out round a drum on a sprung arm. Pulling the arm takes up tape, and all of it comes back when the arm does,
+    // so the loop is never left out of step. While stand is false the arm is held still.
+    bool stand = false, standBroken = false;
+    float standPull = 0;                   // 0 let go, 1 as far as it goes
+
     // Several tapes on one capstan, such as the tracks of a multitrack machine: one bench moves and the others follow.
     double* trace = nullptr;               // if set, where to note the tape's place, in tape samples: numSamples + 1 of them
     const double* path = nullptr;          // if set, places to follow instead of the bench's own capstan: numSamples + 1 of them
@@ -63,7 +68,7 @@ public:
         for (auto& m : state) m.dc.prepare (rate);
         for (size_t n = 0; n < state.size(); ++n) { state[n].hiss = Noise (hissSeed + 7919u * (uint32_t) n); }
         wander = Noise (0x1957u);
-        velocity = 0; time = 0; drift = driftTarget = 0;
+        velocity = 0; time = 0; drift = driftTarget = 0; flop = 0;
         gap = spacing = -1; nominal = -1;
         settled = false;
         recordTail = 0;
@@ -117,6 +122,7 @@ public:
         if (recordTail > 0) return;
         freshOnly = false;
         position = tapeInches * density;
+        arm = armSpeed = slack = 0;
         std::fill (positions.begin(), positions.end(), position);
         for (auto& m : state) { m.head.reset(); m.dc.jumped = true; }
     }
@@ -285,6 +291,23 @@ private:
                      + s.flutter * std::sin (2 * pi * 9.3 * time);
         }
         position += v * density / sampleRate;
+        moveArm (s);
+    }
+
+    void moveArm (const BenchSettings& s)
+    {
+        if (! s.stand) { armSpeed = 0; return; }
+        if (! s.standBroken && s.standPull <= 0 && armSpeed == 0 && arm == 0) return;
+        constexpr double reach = 0.04;                            // tape taken up, in seconds of playing
+        const double dt = 1 / sampleRate;
+        double to = std::clamp ((double) s.standPull, 0.0, 1.0), rate = 2 * pi * 3, damping = 1;          // a hand: firm, and no overshoot
+        if (s.standBroken) { flop += dt; to = 0.05 * std::sin (2 * pi * 1.3 * flop); }                    // nothing to steady it
+        else if (to <= 0) { rate = 2 * pi * 2.2; damping = 0.16; }                                       // the spring alone
+        armSpeed += (rate * rate * (to - arm) - 2 * damping * rate * armSpeed) * dt;
+        arm += armSpeed * dt;
+        if (to == 0 && std::abs (arm) < 1e-5 && std::abs (armSpeed) < 1e-4) arm = armSpeed = 0;
+        const double taken = arm * reach * s.ips * density;
+        position -= taken - slack; slack = taken;
     }
 
     /** Calls f(x, how far through the step) for each tape sample passed in moving from a to b. */
@@ -360,6 +383,7 @@ private:
     std::atomic<int> snapshotState { idle };
 
     double sampleRate = 48000, position = 0, velocity = 0, time = 0, drift = 0, driftTarget = 0;
+    double arm = 0, armSpeed = 0, slack = 0, flop = 0;     // the loop stand; slack: what it holds, in tape samples
     double gap = -1, spacing = -1, nominal = -1;
     float smoothing = 1, hissLevel = 0;
     double begun = 0;

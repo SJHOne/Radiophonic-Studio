@@ -216,6 +216,7 @@ Cubase's auto save includes the plugin.
 - `dsp/Echo.h` plate, drum and room; the console itself is in `Studio::process`, with `Wiring` working out what feeds what
 - `dsp/Treatments.h` the treatments, and the order to run them in; `dsp/crystal/` the Crystal Palace, copied unchanged from its own project
 - `studio/` three machines, eight-track, shelf, edits, undo and files, with no interface; shared by the app and the plugins (`Edits.h` cutting and joining, `TapeStore.h` the plugins' tape files)
+- The loop stand on the TAPE page: `Bench::moveArm` takes up tape and gives it all back, so loops stay in step. It may only play with what is heard: `Studio::canFiddle` says when, and it is never saved, recorded or rendered
 - `studio/Autosave.h` the app's safety copies; they reuse the plugin's tape files named after their contents
 - `host/` the plugin rack, app only
 - `art/` the artwork: `render.py` models and renders it in Blender, `pack.py` gathers it into `art/images`, which is built into the app (`ui/Art.h`). `ui/Look.h` uses it for every key, knob and fader.
@@ -261,7 +262,7 @@ Close the app before building, or its file is locked. What you get, in `build/fu
 ### Testing
     ctest --test-dir build/full -C Release -j8
 
-There are 69 test groups. Add `-R console`, for example, to run only those with that word in their name.
+There are 74 test groups. Add `-R console`, for example, to run only those with that word in their name.
 Both plugins should also pass pluginval at strictness 10; there is a copy in `E:\Claude\CrystalPalace\tools\pluginval`.
 
 `profile` measures how much of the processor each starter piece needs. On 2026-12-24, at 48 kHz and 256 samples: 2% with nothing playing, 3 to 10% for the starter pieces, 11% with everything at once;

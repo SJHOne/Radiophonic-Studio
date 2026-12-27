@@ -296,10 +296,17 @@ def make(name):
         block((2.7, 1.5, .02), (0, .17, .21), face, .005)
         for y in (-.62, -.88): block((2.5, .025, .03), (0, y, .54), case, .01)
         pin(.1, .06, material("brass", (.72, .53, .25), .28, 1, aniso=.5), (0, -.75, .53), .3); o = block((.17, .025, .02), (0, -.75, .592), material("slot", (.02, .02, .02), .8), .003); o.rotation_euler.z = .5
+    elif name == "stand":                                           # the foot of the loop stand: the app sticks the label on it
+        reset(7, 3.6, 448); floor(); block((6, 2.6, .5), (0, 0, .25), material("iron", (.05, .075, .06), .5, .1, bump=.4, scale=9), .12); steel = material("steel", (.75, .75, .74), .28, 1, aniso=.5)
+        for x in (-2.72, 2.72): pin(.13, .14, steel, (x, 1.0, .46), .3)
+    elif name == "arm":                                             # turns about the middle of the picture, with its drum straight up
+        reset(10, 10, 640); floor(); steel = material("steel", (.75, .75, .74), .28, 1, aniso=.5); alu = material("alu", (.6, .61, .61), .34, 1)
+        block((.42, 4.1, .16), (0, 1.75, .66), alu, .05); pin(.42, .5, steel, (0, 0, .4), .2); pin(.1, .3, steel, (0, 1.7, .6), .3)
+        lathe("drum", [(1.12, .7, 0), (1.12, .8, 0), (.98, .84, 0), (.98, 1.2, 0), (1.12, 1.24, 0), (1.12, 1.32, 0), (1.05, 1.36, 0), (.5, 1.36, 0), (.45, 1.3, 0)], alu, (0, 3.7, 0)); pin(.2, .2, material("hub", (.03, .03, .032), .35, coat=.4), (0, 3.7, 1.25), .3)
     elif name == "screw":
         reset(2.4, 2.4, 72); floor(); steel = material("steel", (.75, .75, .74), .28, 1, aniso=.5); pin(1, .3, steel, (0, 0, 0), .3); o = block((1.7, .2, .1), (0, 0, .29), material("slot", (.02, .02, .02), .8), .01); o.rotation_euler.z = .6
     shoot(name, name in ("plate", "pack", "icon", "facets", "which") or name.startswith("splash"))
 
-names = ["pack", "key_up", "key_down", "fader", "jack", "heads", "plate", "screw", "meter", "icon", "facets", "which"] + ["spool%02d" % i for i in range(20)] + ["knob%d" % i for i in range(10)] + ["splash%02d" % i for i in range(36)]
+names = ["pack", "key_up", "key_down", "fader", "jack", "heads", "plate", "screw", "stand", "arm", "meter", "icon", "facets", "which"] + ["spool%02d" % i for i in range(20)] + ["knob%d" % i for i in range(10)] + ["splash%02d" % i for i in range(36)]
 for n in names:
     if not only or n in only: make(n)

@@ -83,6 +83,10 @@ static void renders()
     h.idle (); check (s.decks[2].strip.samples() != tapeBefore, "while playing does record");
     const auto again = h.play (0, 5, 512, true); check (a == again, "and a render afterwards is still the same", difference (a, again));
 
+    // Nor does a broken loop stand get into a song, played or rendered: it only works while the song is stopped.
+    s.decks[1].standPull = 1; s.breakStand (1); s.decks[1].standPull = 1; const auto fiddled = h.play (0, 5, 512, true); check (a == fiddled, "a broken loop stand is not in a render", difference (a, fiddled));
+    h.prepare (false); const auto wobbly = h.play (0, 5, 480, false); check (a == wobbly, "or in the song as it plays", difference (a, wobbly)); s.mendStand (1); h.idle();
+
     // A render started twice without telling the plugin in between.
     h.prepare (true); std::array<Audio, 2> twice;
     for (auto& x : twice) { h.song.at = 0; h.song.playing = true; while (x.size() < 96000) { const auto y = h.block (512); x.insert (x.end(), y.begin(), y.end()); } h.song.playing = false; h.block (512); }

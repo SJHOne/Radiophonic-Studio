@@ -44,6 +44,11 @@ struct Deck
     std::atomic<bool> follow { false };
     std::atomic<double> cueTime { 0 }, cuePlace { 0 };
 
+    // The loop stand, which is best left alone. Never saved: it is always mended when a project opens.
+    std::atomic<float> standPull { 0 };                    // 0 let go, 1 as far as it goes
+    std::atomic<bool> standBroken { false };
+    int standWear = 0;                                     // message thread only: how often it has been fiddled with
+
     // Reported by the audio thread.
     std::atomic<double> place { 0 }, speed { 0 };          // inches at the replay head; ips
     std::atomic<bool> busy { false };                      // still laying down a recording
@@ -383,6 +388,12 @@ public:
 
     void playFrom (int deck, double inches);
 
+    // The loop stand. It only plays with what is heard: it does nothing while anything records, or while a host's song runs.
+    bool hasStand (int deck) const { return ! laced && decks[(size_t) deck].loop; }
+    bool canFiddle() const;                                // any thread
+    void breakStand (int deck);                            // with a twang, for the ear only
+    void mendStand (int deck);
+
     // Files ---------------------------------------------------------------------------------------
     static bool readAudio (const juce::File&, tape::Strip&, juce::String& error);      // any thread
     static bool writeTape (const juce::File&, const tape::Strip&, double ips, juce::String& error);
@@ -479,6 +490,8 @@ private:
 
     double rate = 48000;
     bool isRendering = false, wasPlaying = false, snap = false;         // audio thread
+    std::atomic<int> twangs { 0 }; int64_t twangAge = -1; double twangPhase = 0;      // the last two: audio thread
+    std::atomic<bool> songRunning { false }, writingMaster { false };
     std::atomic<bool> renderingNow { false };              // the same, for others
     double nextSeconds = 0, nowSeconds = 0;
     juce::CriticalSection stripLock;                       // a render copies tapes that the message thread owns

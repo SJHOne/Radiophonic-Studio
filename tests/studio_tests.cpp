@@ -728,9 +728,45 @@ static void spiral()
     dir.deleteRecursively();
 }
 
+/** The loop stand: it may only play with what is heard, and must give back all the tape it takes. */
+static void loopStand()
+{
+    const auto tone = [] (double hz) { Audio x (96000); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.4f * (float) std::sin (2 * pi * hz * (double) i / sr); return x; };
+    const auto set = [&] (Room& r) { auto& s = r.studio; s.wow = s.flutter = 0; s.hiss = -90; s.master = 0.5f; for (int m = 0; m < 2; ++m) { s.load (m, fromAudio (tone (400), sr, 15).looped(), "Loop", "Load"); s.decks[(size_t) m].source = 0; s.decks[(size_t) m].level = m == 0 ? 0.8f : 0.0f; } r.settle(); };
+    const auto pitchAt = [] (const Audio& y, double t) { return loudestPitch (y, (size_t) (t * sr), 2400, 120, 900); };
+    Room r; auto& s = r.studio; juce::String why, error; set (r); auto& d = s.decks[0]; auto& other = s.decks[1];
+    check (s.hasStand (0) && ! s.hasStand (2) && s.canFiddle(), "a loop has a stand and a reel has none");
+    r.press (0, Transport::play); r.press (1, Transport::play); r.run (1); const double apart = d.place - other.place; const auto tape = d.strip.samples();
+    d.standPull = 1; auto y = r.listen (0.6); double low = 1e9; for (double t = 0; t < 0.3; t += 0.02) low = std::min (low, pitchAt (y, t)); check (low < 350, "pulling the arm drags the pitch down", low, 400);
+    near (pitchAt (y, 0.5), 400, 6, "held there, the pitch comes back"); near (apart - (d.place - other.place), 0.6, 0.02, "   with this much tape taken up, in inches");
+    d.standPull = 0; y = r.listen (3); double high = 0; for (double t = 0; t < 0.4; t += 0.02) high = std::max (high, pitchAt (y, t)); check (high > 470, "let go, it leaps up", high, 400);
+    near (d.place - other.place, apart, 0.001, "and the loop is exactly in step again"); near (pitchAt (y, 2.8), 400, 3, "   at its own pitch");
+
+    s.changedSinceSave = false; s.breakStand (0); y = r.listen (0.3); check (d.standBroken && rms (y) > 0.05, "the spring breaks"); d.level = 0; r.run (2.5); s.breakStand (0); y = r.listen (0.5); check (rms (y) < 1e-3, "it cannot break twice", rms (y));
+    s.mendStand (0); s.breakStand (0); y = r.listen (0.5); check (rms (y) > 0.01, "breaking makes a twang", rms (y)); d.level = 0.8f;
+    y = r.listen (3); double least = 1e9, most = 0; for (double t = 0.1; t < 2.8; t += 0.05) { const double p = loudestPitch (y, (size_t) (t * sr), 4800, 300, 500); least = std::min (least, p); most = std::max (most, p); }
+    check (most - least > 6 && most - least < 24, "broken, the loop wobbles a little", most - least, 13); check (std::abs (d.place - other.place - apart) < 0.05, "   but goes nowhere", d.place - other.place, apart);
+    s.mendStand (0); r.run (3); near (d.place - other.place, apart, 0.001, "mended, it runs in step"); check (d.strip.samples() == tape && ! s.changedSinceSave && d.undo.size() <= 1, "none of it touches the tape or the project");
+
+    // The same take, with and without somebody fiddling.
+    std::array<Audio, 2> take;
+    for (int fiddled = 0; fiddled < 2; ++fiddled)
+    {
+        Room q; auto& t = q.studio; set (q); t.load (2, Strip::blank (300), "Take", "Load"); q.settle(); t.decks[2].source = (int) Source::machine1; q.press (0, Transport::play); q.run (0.5);
+        check (t.setRecord (2, true, why) && ! t.canFiddle(), "recording " + why); q.press (2, Transport::play); if (fiddled) { t.decks[0].standPull = 1; } q.run (0.5); if (fiddled) t.breakStand (0); q.run (1);
+        t.setRecord (2, false, why); q.press (2, Transport::stop); q.settle(); take[(size_t) fiddled] = t.decks[2].strip.samples();
+    }
+    check (rms (take[0]) > 0.01 && take[0] == take[1], "a recording is the same whatever is done to the stand", rms (take[0]));
+    const auto wav = juce::File::createTempFile (".wav"); check (s.startMaster (wav, error) && ! s.canFiddle(), "nor while REC MASTER runs " + error); s.stopMaster(); check (s.canFiddle(), "   and afterwards it can be"); wav.deleteFile();
+
+    const auto dir = juce::File::createTempFile ("stand"); s.breakStand (0); check (s.save (dir, error), "saved " + error); check (! dir.getChildFile ("project.xml").loadFileAsString().containsIgnoreCase ("stand"), "the project says nothing of it");
+    { Room q; q.studio.breakStand (0); check (q.studio.open (dir, error) && ! q.studio.decks[0].standBroken && q.studio.hasStand (0), "and opens with the stand mended " + error); } dir.deleteRecursively();
+    s.setLaced (true, why); check (! s.hasStand (0), "one tape through all three has no stand " + why);
+}
+
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "kinds", kindsOfMachine }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving }, { "console", console }, { "eight", eightTrack }, { "audition", auditioning }, { "feedback", feedback }, { "spiral", spiral } };
+    const std::map<std::string, void (*)()> groups { { "session", session }, { "stand", loopStand }, { "machines", machines }, { "kinds", kindsOfMachine }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving }, { "console", console }, { "eight", eightTrack }, { "audition", auditioning }, { "feedback", feedback }, { "spiral", spiral } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;

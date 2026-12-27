@@ -16,7 +16,7 @@ public:
     {
         for (auto* k : { &speed, &input, &level, &echo }) addAndMakeVisible (k);
         echo.slider.setTooltip ("Patches this machine's replay head back into its own record head (into machine 1's, when one tape runs through all three). Over 100% it builds into a howl. Only while recording. Double-click to reset, right-click to tie to a MIDI knob.");
-        setTooltip ("Drag the reels to rock the tape past the replay head.");
+        setTooltip (reelTip);
 
         const auto button = [this] (juce::TextButton& b, const char* text, const char* tip, std::function<void()> f)
         {
@@ -99,6 +99,7 @@ public:
         source.setSelectedId (deck.source + 1, juce::dontSendNotification);
         erase.setToggleState (deck.erase, juce::dontSendNotification);
         hear.setToggleState (deck.hearInput, juce::dontSendNotification);
+        moveStand();
         angle = deck.place / 3.0;                       // radians turned by a reel three inches in radius
         repaint();
     }
@@ -131,7 +132,15 @@ public:
         const double onReel = juce::jmin (1.0, full / Studio::reelInches), leftFill = loop ? 0.12 : 0.15 + 0.75 * std::sqrt ((1 - done) * onReel), rightFill = loop ? 0.12 : 0.15 + 0.75 * std::sqrt (done * onReel);
         juce::Path path;
         path.startNewSubPath (fromLeft ? 3.0f : l.getCentreX() - packRadius (l, leftFill), fromLeft ? y : l.getCentreY()); path.lineTo (h.getCentreX() - 2.4f * u, y); path.lineTo (h.getCentreX() + 2.7f * u, y);
-        path.lineTo (toRight ? (float) getWidth() - 3 : r.getCentreX() + packRadius (r, rightFill), toRight ? y : r.getCentreY());
+        const juce::Point<float> wound (toRight ? (float) getWidth() - 3 : r.getCentreX() + packRadius (r, rightFill), toRight ? y : r.getCentreY());
+        if (hasStand() && ! deck.standBroken)
+        {
+            // Out round the far side of the stand's drum, and back: always taut.
+            const auto c = stand().drum (armAngle()); const float rim = 0.98f * stand().unit; const juce::Point<float> from (h.getCentreX() + 2.7f * u, y);
+            const float meets = touch (from, c, rim, 1), leaves = touch (wound, c, rim, -1);
+            path.addCentredArc (c.x, c.y, rim, rim, 0, meets, leaves < meets ? leaves : leaves - juce::MathConstants<float>::twoPi);
+        }
+        path.lineTo (wound);
         g.setColour (colours::tapeDark); g.strokePath (path, juce::PathStrokeType (2.6f));
         const char* names[] = { "E", "R", "P" };
         for (int i = 0; i < 3; ++i)
@@ -143,6 +152,7 @@ public:
         }
         if (! fromLeft) drawReel (g, l, leftFill);
         if (! toRight) drawReel (g, r, rightFill);
+        if (hasStand()) drawStand (g);
 
         g.setColour (colours::cream); g.setFont (juce::FontOptions (11.0f));
         g.drawText ("in", meterIn.toNearestInt().translated (-20, 0).withWidth (18), juce::Justification::right);
@@ -174,7 +184,8 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         choose();
-        holding = -1;
+        holding = -1; fiddling = false;
+        if (hasStand() && stand().area.contains (e.position)) { takeStand(); return; }
         for (int i = 0; i < 2; ++i) if (reel (i).contains (e.position)) holding = i;
         if (holding < 0 || deck.record || driver().busy) { holding = -1; return; }
         lastAngle = reel (holding).getCentre().getAngleToPoint (e.position);
@@ -183,6 +194,7 @@ public:
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        if (fiddling) { pullStand ((float) e.getDistanceFromDragStartX() / (0.55f * stand().arm)); return; }
         if (holding < 0) return;
         const float a = reel (holding).getCentre().getAngleToPoint (e.position);
         float turn = a - lastAngle;
@@ -190,7 +202,31 @@ public:
         lastAngle = a;
         driver().handTarget = driver().handTarget + turn * 3.0;
     }
-    void mouseUp (const juce::MouseEvent&) override { if (holding >= 0) driver().transport = (int) Transport::stop; holding = -1; }
+    void mouseMove (const juce::MouseEvent& e) override { setTooltip (hasStand() && stand().area.contains (e.position) ? (deck.standBroken ? "Somebody has fiddled with it. Click to mend it." : "DO NOT FIDDLE WITH") : reelTip); }
+    /** Where the loop stand is, or nothing without a loop. For tests too. */
+    juce::Rectangle<float> standArea() const { return hasStand() ? stand().area : juce::Rectangle<float>(); }
+    void mouseUp (const juce::MouseEvent&) override { if (fiddling) { letGoOfStand(); return; } if (holding >= 0) driver().transport = (int) Transport::stop; holding = -1; }
+
+    // Fiddling: what the mouse does to the loop stand.
+    void takeStand()
+    {
+        if (deck.standBroken) { studio.mendStand (number); tell ("Mended. Now leave it alone"); return; }
+        if (! studio.canFiddle()) { tell ("Not now. Best of all, never"); return; }
+        fiddling = true; furthest = 0;
+    }
+    void pullStand (float x)
+    {
+        furthest = juce::jmax (furthest, x);
+        deck.standPull = juce::jlimit (0.0f, 1.0f, x);
+        if (x < 1.7f && (deck.standWear < 4 || x < 0.8f)) return;            // too far, or once too often
+        fiddling = false; studio.breakStand (number); tell ("Now look what you've done. Click the stand to mend it");
+    }
+    void letGoOfStand()
+    {
+        fiddling = false; deck.standPull = 0;
+        if (furthest < 0.4f) return;
+        ++deck.standWear; tell (deck.standWear < 3 ? "It says do not fiddle with" : "That spring won't stand much more");
+    }
 
 private:
     juce::String id (const char* what) const { return "machine" + juce::String (number + 1) + "." + what; }
@@ -203,6 +239,62 @@ private:
         return juce::Rectangle<float> (d, d).withCentre ({ reels.getX() + reels.getWidth() * (i == 0 ? 0.25f : 0.75f), reels.getY() + 4 + d / 2 });
     }
     juce::Rectangle<float> heads() const { const float w = juce::jmin (196.0f, reels.getWidth() * 0.7f); return juce::Rectangle<float> (w, w * 2.4f / 7).withCentre ({ reels.getCentreX(), reels.getBottom() - 27 }); }
+
+    // The loop stand: a drum on a sprung arm that keeps a loop taut, after the one the Workshop had to put a label on.
+    struct Stand
+    {
+        juce::Rectangle<float> area, foot; juce::Point<float> pivot; float arm, unit;             // unit: as the artwork was modelled
+        juce::Point<float> drum (float a) const { return pivot.translated (arm * std::sin (a), -arm * std::cos (a)); }
+    };
+    bool hasStand() const { return ! studio.laced && deck.strip.isLoop(); }
+    Stand stand() const
+    {
+        const auto h = heads(); const float left = h.getCentreX() + 3.3f * h.getWidth() / 7, right = (float) getWidth() - 11;
+        const float w = juce::jlimit (20.0f, 66.0f, right - left), k = w / 6.2f;
+        const auto foot = juce::Rectangle<float> (6 * k, 2.6f * k).withCentre ({ right - w / 2, reels.getBottom() - 1.3f * k });
+        const juce::Point<float> pivot (foot.getCentreX() - 0.9f * k, foot.getY() + 0.1f * k); const float arm = 3.7f * k;
+        return { foot.withTop (pivot.y - arm - 1.6f * k).expanded (2), foot, pivot, arm, k };
+    }
+    float armAngle() const { return deck.standBroken ? 0.95f : 0.55f * armShown; }
+    void moveStand()
+    {
+        // The picture has a spring of its own, so that it moves with no sound running. It is the engine's, at 30 pictures a second.
+        if (! hasStand()) { fiddling = false; armShown = armRate = 0; if (deck.standPull > 0) deck.standPull = 0; return; }
+        const double w = 2 * juce::MathConstants<double>::pi * 2.2, dt = 1.0 / 240;
+        if (deck.standBroken) armShown = armRate = 0;
+        else if (fiddling) { armShown = deck.standPull; armRate = 0; }
+        else for (int i = 0; i < 8; ++i) { armRate += (float) ((-w * w * armShown - 2 * 0.16 * w * armRate) * dt); armShown += (float) (armRate * dt); }
+    }
+    void tell (const char* what) { if (onMessage) onMessage (what); }
+    /** The angle, clockwise from straight up, at which a straight tape from p touches a drum: on its right going round one way, or the other. */
+    static float touch (juce::Point<float> p, juce::Point<float> c, float radius, int side)
+    {
+        const float far = juce::jmax (radius * 1.01f, c.getDistanceFrom (p));
+        return c.getAngleToPoint (p) - (float) side * std::acos (radius / far);
+    }
+    void drawStand (juce::Graphics& g) const
+    {
+        const auto s = stand(); const bool broken = deck.standBroken; const float k = s.unit, a = armAngle();
+        art::draw (g, art::stand(), juce::Rectangle<float> (7 * k, 3.6f * k).withCentre (s.foot.getCentre()));
+        const juce::Point<float> post (s.foot.getX() + 0.28f * k + 5.44f * k, s.foot.getY() + 0.3f * k), eye = s.pivot.translated (1.7f * k * std::sin (a), -1.7f * k * std::cos (a));
+        const auto spring = [&] (juce::Point<float> from, juce::Point<float> to, int turns)
+        {
+            juce::Path p; p.startNewSubPath (from); const auto along = to - from; const juce::Point<float> across (-along.y, along.x); const float w = 0.3f * k / juce::jmax (1.0f, across.getDistanceFromOrigin());
+            for (int i = 0; i < 2 * turns; ++i) p.lineTo (from + along * (((float) i + 0.5f) / (float) (2 * turns)) + across * (i % 2 ? w : -w));
+            p.lineTo (to); g.setColour (juce::Colour (0xff2b2d2d)); g.strokePath (p, juce::PathStrokeType (0.16f * k + 0.6f)); g.setColour (juce::Colour (0xffd4d6d4)); g.strokePath (p, juce::PathStrokeType (0.1f * k));
+        };
+        if (! broken) spring (post, eye, 6);
+        art::drawTurned (g, art::arm(), 1, 0, a, s.pivot, 10 * k);
+        if (broken) { spring (post, post.translated (0.1f * k, -1.0f * k), 2); spring (eye, eye.translated (-0.75f * k, -0.75f * k), 2); }
+
+        // The label, in somebody's hand on a scrap of paper.
+        const juce::Graphics::ScopedSaveState saved (g); const auto paper = s.foot.reduced (0.62f * k, 0.22f * k).translated (0, 0.12f * k);
+        g.addTransform (juce::AffineTransform::rotation (-0.035f, paper.getCentreX(), paper.getCentreY()));
+        g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRect (paper.translated (0.5f, 1)); g.setColour (juce::Colour (0xfff1e9cf)); g.fillRect (paper);
+        g.setColour (juce::Colour (0xff9c1f17)); g.setFont (juce::FontOptions ("Segoe Print", 1.12f * k, juce::Font::bold));
+        g.drawFittedText ("DO NOT", paper.withHeight (paper.getHeight() / 2).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+        g.drawFittedText ("FIDDLE WITH", paper.withTrimmedTop (paper.getHeight() / 2).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+    }
 
     /** The parts that never change, drawn once for each size of window. */
     void drawFixed (float scale)
@@ -234,4 +326,6 @@ private:
     juce::Rectangle<float> reels, meterIn, meterOut;
     juce::Image fixed; float fixedScale = 0;
     double angle = 0; float lastAngle = 0; int holding = -1;
+    static constexpr const char* reelTip = "Drag the reels to rock the tape past the replay head.";
+    bool fiddling = false; float armShown = 0, armRate = 0, furthest = 0;
 };
