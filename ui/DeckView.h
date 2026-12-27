@@ -133,10 +133,12 @@ public:
         juce::Path path;
         path.startNewSubPath (fromLeft ? 3.0f : l.getCentreX() - packRadius (l, leftFill), fromLeft ? y : l.getCentreY()); path.lineTo (h.getCentreX() - 2.4f * u, y); path.lineTo (h.getCentreX() + 2.7f * u, y);
         const juce::Point<float> wound (toRight ? (float) getWidth() - 3 : r.getCentreX() + packRadius (r, rightFill), toRight ? y : r.getCentreY());
+        if (hasStand()) drawStand (g);
         if (hasStand() && ! deck.standBroken)
         {
+            const auto tight = stand();
             // Out round the far side of the stand's drum, and back: always taut.
-            const auto c = stand().drum (armAngle()); const float rim = 0.98f * stand().unit; const juce::Point<float> from (h.getCentreX() + 2.7f * u, y);
+            const auto c = tight.drum (armAngle (tight)); const float rim = hub * tight.unit; const juce::Point<float> from (h.getCentreX() + 2.7f * u, y);
             const float meets = touch (from, c, rim, 1), leaves = touch (wound, c, rim, -1);
             path.addCentredArc (c.x, c.y, rim, rim, 0, meets, leaves < meets ? leaves : leaves - juce::MathConstants<float>::twoPi);
         }
@@ -152,7 +154,6 @@ public:
         }
         if (! fromLeft) drawReel (g, l, leftFill);
         if (! toRight) drawReel (g, r, rightFill);
-        if (hasStand()) drawStand (g);
 
         g.setColour (colours::cream); g.setFont (juce::FontOptions (11.0f));
         g.drawText ("in", meterIn.toNearestInt().translated (-20, 0).withWidth (18), juce::Justification::right);
@@ -194,7 +195,7 @@ public:
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (fiddling) { pullStand ((float) e.getDistanceFromDragStartX() / (0.55f * stand().arm)); return; }
+        if (fiddling) { pullStand ((float) e.getDistanceFromDragStartX() / (0.3f * stand().arm)); return; }
         if (holding < 0) return;
         const float a = reel (holding).getCentre().getAngleToPoint (e.position);
         float turn = a - lastAngle;
@@ -240,22 +241,29 @@ private:
     }
     juce::Rectangle<float> heads() const { const float w = juce::jmin (196.0f, reels.getWidth() * 0.7f); return juce::Rectangle<float> (w, w * 2.4f / 7).withCentre ({ reels.getCentreX(), reels.getBottom() - 27 }); }
 
-    // The loop stand: a drum on a sprung arm that keeps a loop taut, after the one the Workshop had to put a label on.
+    // The loop stand, after the Workshop's own: a drum on a sprung arm, which keeps a loop taut, and a label.
     struct Stand
     {
-        juce::Rectangle<float> area, foot; juce::Point<float> pivot; float arm, unit;             // unit: as the artwork was modelled
-        juce::Point<float> drum (float a) const { return pivot.translated (arm * std::sin (a), -arm * std::cos (a)); }
+        juce::Rectangle<float> area; juce::Point<float> pivot; float arm = 0, unit = 0, rest = 0;       // unit: as the artwork was modelled. rest: clockwise from straight down
+        juce::Point<float> drum (float a) const { return pivot.translated (-arm * std::sin (a), arm * std::cos (a)); }
     };
+    static constexpr float swing = 0.25f, disc = 2.2f, armHalf = 1.06f, hub = 0.97f;
     bool hasStand() const { return ! studio.laced && deck.strip.isLoop(); }
     Stand stand() const
     {
-        const auto h = heads(); const float left = h.getCentreX() + 3.3f * h.getWidth() / 7, right = (float) getWidth() - 11;
-        const float w = juce::jlimit (20.0f, 66.0f, right - left), k = w / 6.2f;
-        const auto foot = juce::Rectangle<float> (6 * k, 2.6f * k).withCentre ({ right - w / 2, reels.getBottom() - 1.3f * k });
-        const juce::Point<float> pivot (foot.getCentreX() - 0.9f * k, foot.getY() + 0.1f * k); const float arm = 3.7f * k;
-        return { foot.withTop (pivot.y - arm - 1.6f * k).expanded (2), foot, pivot, arm, k };
+        // As large as there is room for between the heads, the reel and the edge, with room to swing.
+        const auto h = heads(), r = reel (1); const float left = h.getCentreX() + 3.35f * h.getWidth() / 7, right = (float) getWidth() - 9, low = reels.getBottom() + 3; Stand s;
+        for (float k = 13; ; k -= 0.25f)
+        {
+            const float across = right - left - (disc + armHalf) * k; s.unit = k; s.arm = 5.8f * k; s.rest = std::asin (juce::jlimit (0.0f, 0.6f, across / s.arm));
+            s.pivot = { right - armHalf * k, low - disc * k - s.arm * std::cos (s.rest - swing) };
+            if (k <= 5 || (across > 1.9f * k && s.pivot.getDistanceFrom (r.getCentre()) > r.getWidth() / 2 + armHalf * k + 4)) break;
+        }
+        const auto d = s.drum (s.rest); const float k = s.unit;
+        s.area = juce::Rectangle<float> (2 * armHalf * k, 2 * armHalf * k).withCentre (s.pivot).getUnion (juce::Rectangle<float> (2 * disc * k, 2 * disc * k).withCentre (d)); return s;
     }
-    float armAngle() const { return deck.standBroken ? 0.95f : 0.55f * armShown; }
+    /** Clockwise from straight down. */
+    float armAngle (const Stand& s) const { return s.rest - swing * (deck.standBroken ? 1.15f : armShown); }
     void moveStand()
     {
         // The picture has a spring of its own, so that it moves with no sound running. It is the engine's, at 30 pictures a second.
@@ -274,26 +282,26 @@ private:
     }
     void drawStand (juce::Graphics& g) const
     {
-        const auto s = stand(); const bool broken = deck.standBroken; const float k = s.unit, a = armAngle();
-        art::draw (g, art::stand(), juce::Rectangle<float> (7 * k, 3.6f * k).withCentre (s.foot.getCentre()));
-        const juce::Point<float> post (s.foot.getX() + 0.28f * k + 5.44f * k, s.foot.getY() + 0.3f * k), eye = s.pivot.translated (1.7f * k * std::sin (a), -1.7f * k * std::cos (a));
-        const auto spring = [&] (juce::Point<float> from, juce::Point<float> to, int turns)
+        const auto s = stand(); const float k = s.unit, a = armAngle (s);
+        if (deck.standBroken)
         {
-            juce::Path p; p.startNewSubPath (from); const auto along = to - from; const juce::Point<float> across (-along.y, along.x); const float w = 0.3f * k / juce::jmax (1.0f, across.getDistanceFromOrigin());
-            for (int i = 0; i < 2 * turns; ++i) p.lineTo (from + along * (((float) i + 0.5f) / (float) (2 * turns)) + across * (i % 2 ? w : -w));
-            p.lineTo (to); g.setColour (juce::Colour (0xff2b2d2d)); g.strokePath (p, juce::PathStrokeType (0.16f * k + 0.6f)); g.setColour (juce::Colour (0xffd4d6d4)); g.strokePath (p, juce::PathStrokeType (0.1f * k));
-        };
-        if (! broken) spring (post, eye, 6);
-        art::drawTurned (g, art::arm(), 1, 0, a, s.pivot, 10 * k);
-        if (broken) { spring (post, post.translated (0.1f * k, -1.0f * k), 2); spring (eye, eye.translated (-0.75f * k, -0.75f * k), 2); }
+            // What is left of the spring sticks out from under the arm.
+            juce::Path p; p.startNewSubPath (s.pivot); for (int i = 0; i < 6; ++i) p.lineTo (s.pivot.translated ((i % 2 ? 0.34f : -0.34f) * k, -(0.9f + 0.3f * (float) i) * k));
+            g.setColour (juce::Colour (0xff2b2d2d)); g.strokePath (p, juce::PathStrokeType (0.16f * k + 0.6f)); g.setColour (juce::Colour (0xffd4d6d4)); g.strokePath (p, juce::PathStrokeType (0.1f * k));
+        }
+        art::drawTurned (g, art::arm(), 1, 0, a - 0.5f, s.pivot, 17 * k);
 
-        // The label, in somebody's hand on a scrap of paper.
-        const juce::Graphics::ScopedSaveState saved (g); const auto paper = s.foot.reduced (0.62f * k, 0.22f * k).translated (0, 0.12f * k);
-        g.addTransform (juce::AffineTransform::rotation (-0.035f, paper.getCentreX(), paper.getCentreY()));
-        g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRect (paper.translated (0.5f, 1)); g.setColour (juce::Colour (0xfff1e9cf)); g.fillRect (paper);
-        g.setColour (juce::Colour (0xff9c1f17)); g.setFont (juce::FontOptions ("Segoe Print", 1.12f * k, juce::Font::bold));
-        g.drawFittedText ("DO NOT", paper.withHeight (paper.getHeight() / 2).toNearestInt(), juce::Justification::centred, 1, 0.6f);
-        g.drawFittedText ("FIDDLE WITH", paper.withTrimmedTop (paper.getHeight() / 2).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+        // The label: two strips of yellow tape along the arm, the second under the first and starting nearer the drum.
+        const juce::Graphics::ScopedSaveState saved (g);
+        g.addTransform (juce::AffineTransform::rotation (a - juce::MathConstants<float>::halfPi).translated (s.drum (a)));       // x now runs from the drum to the pivot
+        const auto strip = [&] (const char* words, float from, float to, float y, float tilt)
+        {
+            const juce::Graphics::ScopedSaveState one (g); const juce::Rectangle<float> r (from * k, y * k, (to - from) * k, 0.8f * k); g.addTransform (juce::AffineTransform::rotation (tilt, r.getCentreX(), r.getCentreY()));
+            g.setColour (juce::Colours::black.withAlpha (0.4f)); g.fillRect (r.translated (0.3f, 0.7f)); g.setGradientFill ({ juce::Colour (0xfff2c21c), r.getTopLeft(), juce::Colour (0xffdda70c), r.getBottomRight(), false }); g.fillRect (r);
+            const juce::Font font (juce::FontOptions ("Arial", 0.86f * k, juce::Font::bold)); juce::GlyphArrangement line; line.addLineOfText (font, words, 0, 0); juce::Path p; line.createPath (p);
+            g.setColour (juce::Colour (0xff17130c)); g.fillPath (p, p.getTransformToScaleToFit (r.reduced (0.16f * k, 0.13f * k), false));
+        };
+        strip ("DO NOT", 2.75f, 5.1f, -0.74f, -0.012f); strip ("FIDDLE WITH", 2.2f, 6.3f, 0.06f, 0.008f);
     }
 
     /** The parts that never change, drawn once for each size of window. */

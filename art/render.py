@@ -296,17 +296,17 @@ def make(name):
         block((2.7, 1.5, .02), (0, .17, .21), face, .005)
         for y in (-.62, -.88): block((2.5, .025, .03), (0, y, .54), case, .01)
         pin(.1, .06, material("brass", (.72, .53, .25), .28, 1, aniso=.5), (0, -.75, .53), .3); o = block((.17, .025, .02), (0, -.75, .592), material("slot", (.02, .02, .02), .8), .003); o.rotation_euler.z = .5
-    elif name == "stand":                                           # the foot of the loop stand: the app sticks the label on it
-        reset(7, 3.6, 448); floor(); block((6, 2.6, .5), (0, 0, .25), material("iron", (.05, .075, .06), .5, .1, bump=.4, scale=9), .12); steel = material("steel", (.75, .75, .74), .28, 1, aniso=.5)
-        for x in (-2.72, 2.72): pin(.13, .14, steel, (x, 1.0, .46), .3)
-    elif name == "arm":                                             # turns about the middle of the picture, with its drum straight up
-        reset(10, 10, 640); floor(); steel = material("steel", (.75, .75, .74), .28, 1, aniso=.5); alu = material("alu", (.6, .61, .61), .34, 1)
-        block((.42, 4.1, .16), (0, 1.75, .66), alu, .05); pin(.42, .5, steel, (0, 0, .4), .2); pin(.1, .3, steel, (0, 1.7, .6), .3)
-        lathe("drum", [(1.12, .7, 0), (1.12, .8, 0), (.98, .84, 0), (.98, 1.2, 0), (1.12, 1.24, 0), (1.12, 1.32, 0), (1.05, 1.36, 0), (.5, 1.36, 0), (.45, 1.3, 0)], alu, (0, 3.7, 0)); pin(.2, .2, material("hub", (.03, .03, .032), .35, coat=.4), (0, 3.7, 1.25), .3)
+    elif name == "arm":                                             # the loop stand, after the one in the museum. It turns about the middle of the picture, its drum half a radian clockwise from straight down
+        reset(17, 17, 1088); floor(); a = .5; L = 5.8; brown = material("brown", (.030, .010, .006), .55, 0, bump=.10, scale=5); hub = material("hub", (.085, .028, .014), .42, 0, coat=.15); steel = material("steel", (.75, .75, .74), .28, 1, aniso=.5)
+        dx, dy = -math.sin(a), -math.cos(a); x, y = L * dx, L * dy; turn = math.atan2(dy, dx)
+        round_ = lambda cx, cy, start: [(cx + 1.06 * math.cos(start + math.pi * i / 48), cy + 1.06 * math.sin(start + math.pi * i / 48)) for i in range(49)]
+        flat("arm", [round_(0, 0, turn + TAU / 4) + round_(x, y, turn - TAU / 4)], .55, .3, .06, brown)
+        lathe("disc", [(2.14, .72, 0), (2.2, .78, 0), (2.2, .86, 0), (2.12, .93, 0), (1.0, .96, 0), (.9, .96, 0)], brown, (x, y, 0))
+        lathe("hub", [(.86, .9, 0), (.86, 1.45, 0), (.97, 1.55, 0), (.97, 1.72, 0), (.88, 1.86, 0), (.7, 1.93, 0), (.3, 1.94, 0), (.26, 1.9, 0)], hub, (x, y, 0)); pin(.22, .12, steel, (x, y, 1.88), .3); o = block((.34, .06, .03), (x, y, 2.0), material("slot", (.02, .02, .02), .8), .005); o.rotation_euler.z = .9
     elif name == "screw":
         reset(2.4, 2.4, 72); floor(); steel = material("steel", (.75, .75, .74), .28, 1, aniso=.5); pin(1, .3, steel, (0, 0, 0), .3); o = block((1.7, .2, .1), (0, 0, .29), material("slot", (.02, .02, .02), .8), .01); o.rotation_euler.z = .6
     shoot(name, name in ("plate", "pack", "icon", "facets", "which") or name.startswith("splash"))
 
-names = ["pack", "key_up", "key_down", "fader", "jack", "heads", "plate", "screw", "stand", "arm", "meter", "icon", "facets", "which"] + ["spool%02d" % i for i in range(20)] + ["knob%d" % i for i in range(10)] + ["splash%02d" % i for i in range(36)]
+names = ["pack", "key_up", "key_down", "fader", "jack", "heads", "plate", "screw", "arm", "meter", "icon", "facets", "which"] + ["spool%02d" % i for i in range(20)] + ["knob%d" % i for i in range(10)] + ["splash%02d" % i for i in range(36)]
 for n in names:
     if not only or n in only: make(n)

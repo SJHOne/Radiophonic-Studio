@@ -12,4 +12,4 @@ sheet("spool", 2, 20, 5); sheet("knob", 1, 10, 5)
 Image.open(os.path.join(src, "plate.png")).convert("RGB").resize((692, 923), Image.LANCZOS).save(os.path.join(dst, "plate.jpg"), quality=90)       # twice the size it is drawn at
 icon = Image.open(os.path.join(src, "icon.png")); icon = icon.crop(icon.getbbox()); side = round(max(icon.size) * 1.02); square = Image.new("RGBA", (side, side)); square.paste(icon, ((side - icon.width) // 2, (side - icon.height) // 2))
 square.resize((512, 512), Image.LANCZOS).save(os.path.join(dst, "..", "icon.png"), optimize=True)      # for the program file
-for n in ("pack", "key_up", "key_down", "fader", "jack", "heads", "screw", "stand", "arm", "meter"): Image.open(os.path.join(src, n + ".png")).save(os.path.join(dst, n + ".png"), optimize=True)
+for n in ("pack", "key_up", "key_down", "fader", "jack", "heads", "screw", "arm", "meter"): Image.open(os.path.join(src, n + ".png")).save(os.path.join(dst, n + ".png"), optimize=True)
