@@ -244,7 +244,7 @@ public:
             if (control.onTurn) { if (! held) hold (true); control.onTurn ((float) slider.getValue()); if (! dragging) hold (false); }
             refresh();
         };
-        slider.onDragStart = [this] { dragging = true; hold (true); };
+        slider.onDragStart = [this] { if (slider.getSliderStyle() == juce::Slider::LinearVertical) slider.setMouseDragSensitivity (juce::jmax (1, juce::roundToInt (slider.getPositionOfValue (control.low) - slider.getPositionOfValue (control.high)))); dragging = true; hold (true); };
         slider.onDragEnd = [this] { dragging = false; hold (false); };
         slider.addMouseListener (this, false);
         text = std::move (toText); name = caption;
@@ -267,6 +267,7 @@ public:
     void bare() { plain = true; resized(); }
     /** Pale marks round the knob, where the panel behind it is dark. */
     void onDark() { slider.setColour (juce::Slider::rotarySliderOutlineColourId, colours::cream.withAlpha (0.65f)); }
+    /** A console fader. Its grip stays under the mouse, wherever it is taken hold of. */
     void asFader (juce::Colour grip) { slider.setSliderStyle (juce::Slider::LinearVertical); slider.setSliderSnapsToMousePosition (false); slider.setColour (juce::Slider::thumbColourId, grip); bare(); }
     void paint (juce::Graphics& g) override
     {
