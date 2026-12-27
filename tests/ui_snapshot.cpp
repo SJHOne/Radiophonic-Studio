@@ -142,6 +142,12 @@ public:
             lay (s, starters::loops); v.reload(); run (0.2); s.decks[0].markA = 7.5; s.decks[0].markB = 15; s.decks[0].goTo = 7.5; run (0.6);
             s.decks[1].transport = s.decks[2].transport = (int) Transport::play; { juce::String why; s.audition (3, why); } run (1.3); v.say ("Copied to the shelf");
         });
+        // For the web page: a loop on the first machine, and so one loop stand, with ordinary tapes on the others.
+        draw ("web tape.png", false, [&] (Studio& s, MainView& v, auto run)
+        {
+            lay (s, starters::loops); for (auto& [deck, name] : { std::pair (1, "Lampshade, struck"), std::pair (2, "Cloud, four oscillators") }) for (auto& t : s.shelf) if (t.name == name) { const auto strip = t.strip; s.lace (s.decks[(size_t) deck], strip, name); break; }
+            v.reload(); run (0.2); s.decks[0].markA = 7.5; s.decks[0].markB = 15; s.decks[0].goTo = 7.5; run (0.6); s.decks[1].transport = s.decks[2].transport = (int) Transport::play; run (1.3); v.say ({});
+        });
         draw ("sounds.png", false, [&] (Studio& s, MainView& v, auto run)
         {
             v.showPage (MainView::soundPage); auto& b = s.bench; b.oscillator[2].square = 1; b.oscillator[4].steady = 1; b.oscillator[0].label = "Theme, bass"; b.decay[2] = 11; b.attack[1] = 2; s.playKey (64, true); run (0.4); v.say ({});
