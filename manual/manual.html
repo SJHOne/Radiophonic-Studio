@@ -68,7 +68,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <fig src="tape" marks="365,22 952,22 905,40 1016,68 105,187 185,340 22,364 22,409 350,409 185,470 1290,300 1187,538 1187,598 480,640 14,775 14,805">The TAPE page: machines 2 and 3 are playing loops, one note is marked on machine 1, and a tape on the shelf is being previewed.</fig>
 <ol class="key">
 <li><b>Project:</b> new, open, save, import sound files, audio and MIDI settings, help. You can also drop sound files on the window.</li>
-<li><b>REC MASTER</b> records everything you hear to a WAV file. The menu beside it chooses what the MIDI keyboard plays.</li>
+<li><b>REC MASTER</b> records everything you hear to a WAV file. The menu beside it chooses what the MIDI keyboard plays: see “The MIDI keyboard”.</li>
 <li><b>Tape sound</b> for all machines, the <b>Assistant</b> button (see “Working with an AI assistant”), and the loudness of your loudspeakers (<b>Monitor</b>).</li>
 <li><b>The five pages.</b> The small meter shows the level going out.</li>
 <li><b>Reels.</b> Drag one to rock the tape past the replay head by hand.</li>
@@ -107,7 +107,7 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 </ol>
 <table><tr><th>Button</th><th>What it does with A to B</th></tr>
 <tr><td>Cut out</td><td>Takes it out, puts it on the shelf and joins the ends</td></tr><tr><td>Copy</td><td>Puts a copy on the shelf and leaves the tape alone</td></tr><tr><td>Keep only</td><td>Throws away everything else</td></tr><tr><td>Make loop</td><td>Joins its ends and laces it up as a loop</td></tr><tr><td>Dub at speed</td><td>Records it to a new tape on the shelf at the present Varispeed. The new tape has that pitch at normal speed</td></tr></table>
-<p>A loop runs out round a sprung stand, which keeps it taut. The stand is best left alone.</p>
+<p><b>The loop stand.</b> When a machine has a loop on it, the loop runs out round a small sprung stand, which keeps it taut. It is at the right of that machine’s heads, and wears a label. A machine with an ordinary reel has none, nor has any machine while <b>One tape through all three</b> is ticked. To see one, press <b class="k">New</b> and choose <b>Three loops</b>, or mark a piece of tape and press <b class="k">Make loop</b>. The stand has been adjusted correctly, and is best left alone.</p>
 <p><b class="k">Turn over</b> turns the whole tape round, so that it plays backwards. <b class="k">Leader</b> inserts silence at A, as long as the note chosen. Every change can be undone.</p>
 <div class="note"><p><b>The blade.</b> A 45 degree cut spreads the join over a quarter of an inch, which is smooth. A 90 degree cut is almost instant: use it for a hard attack, but it may click.</p></div>
 
@@ -131,10 +131,27 @@ h1.on { break-before: auto; margin-top: 11mm; } td:first-child { white-space: no
 <h2>Plugins on the bench</h2>
 <ol>
 <li>Press <b>Load a plugin</b> in one of the three slots and choose a VST3. The first time, it is tested in a separate process, so a faulty one cannot take the studio down.</li>
-<li>Press <b class="k">Open</b> to see its own window. The MIDI keyboard now plays this instrument, unless it was playing a tape machine or another instrument. The slot’s <b class="k">Keys</b> button gives it the keyboard or takes it away. When you take it away, or remove the instrument, the keyboard goes back to what it played before.</li>
+<li>Press <b class="k">Open</b> to see its own window. An instrument also gets a <b class="k">Keys</b> button, for the MIDI keyboard: see below.</li>
 <li>To record it, choose it as a machine’s source and press <b class="k">REC</b>.</li>
 </ol>
 <p>For an effect, choose what goes into it in the menu beside <b class="k">Open</b>. Then record the effect on a different machine. Plugins are heard and recorded in mono, and are saved with the project.</p>
+
+<h2>The MIDI keyboard</h2>
+<p>The keyboard plays one thing at a time. The menu at the top right, beside <b class="k">REC MASTER</b>, always shows which, and you can change it there.</p>
+<table><tr><th>Choice</th><th>What the keys do</th></tr>
+<tr><td>Keyboard off</td><td>Nothing. Knobs tied to MIDI still work</td></tr>
+<tr><td>Keys play machine 1, 2 or 3</td><td>Play its tape from mark A, faster or slower. Middle C is the recorded pitch</td></tr>
+<tr><td>Keys play plugin 1, 2 or 3</td><td>Play the instrument in that slot</td></tr>
+<tr><td>Keys play the keying unit</td><td>Play the oscillators on the SOUNDS page</td></tr>
+<tr><td>Keys fire the gun</td><td>Any key fires it</td></tr></table>
+<p>It also changes hands by itself:</p>
+<ul>
+<li><b>Going to the SOUNDS page</b> gives it to the keying unit, if nothing else has it.</li>
+<li><b>Loading an instrument</b> gives it to that instrument, even if the keying unit had it. A tape machine or another instrument keeps it.</li>
+<li><b class="k">Keys</b> on an instrument’s slot is lit while that instrument has it. Press it to give the keyboard to the instrument, or to take it away.</li>
+<li><b>Removing the instrument,</b> or switching off its <b class="k">Keys</b>, gives the keyboard back to what it played before.</li>
+</ul>
+<p>If the keys play the wrong thing, or nothing, look at that menu first. If it is right, check under <b class="k">Audio</b> that your keyboard is ticked.</p>
 
 <h1>The sounds page</h1>
 <p>Twelve oscillators, a keying unit to play them, and three special sources.</p>
