@@ -119,6 +119,11 @@ if(RS_BUILD_JUCE)
   endforeach()
   set_tests_properties(starter_takeoff PROPERTIES RUN_SERIAL ON)          # it works seven studios at once, and is timed
 
+  # Two tunes for the web page. It has Starters.cpp inside it, for the sounds and the splicing.
+  juce_add_console_app(web_tunes PRODUCT_NAME "web_tunes")
+  target_sources(web_tunes PRIVATE tests/web_tunes.cpp)
+  target_link_libraries(web_tunes PRIVATE test_kit)
+
   # How much processor each piece needs. Not a test: the answer depends on the PC and what else it is doing.
   juce_add_console_app(profile PRODUCT_NAME "profile")
   target_sources(profile PRIVATE tests/profile.cpp)
