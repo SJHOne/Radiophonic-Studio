@@ -15,6 +15,7 @@ public:
           input (s, m, id ("input"), "Record", 1, percent), level (s, m, id ("level"), "Replay", 0.8, percent), echo (s, m, id ("echo"), "Echo", 0, percent)
     {
         for (auto* k : { &speed, &input, &level, &echo }) addAndMakeVisible (k);
+        echo.slider.setTooltip ("Feedback: patches this machine's replay head back into its own record head (into machine 1's, when one tape runs through all three). Over 100% it builds into a howl. Only while recording. Double-click to reset, right-click to tie to a MIDI knob.");
         setTooltip ("Drag the reels to rock the tape past the replay head.");
 
         const auto button = [this] (juce::TextButton& b, const char* text, const char* tip, std::function<void()> f)

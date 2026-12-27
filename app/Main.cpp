@@ -1,6 +1,7 @@
 #include "MainView.h"
 #include "Autosave.h"
 #include "Assistant.h"
+#include "Splash.h"
 
 /** Connects the bench to an audio interface and MIDI. */
 class Devices : private juce::AudioIODeviceCallback, private juce::MidiInputCallback
@@ -114,6 +115,7 @@ public:
             return;
         }
         if (args.startsWith ("--check-audio ")) { checkAudio (juce::File (args.fromFirstOccurrenceOf (" ", false, false).unquoted())); return; }
+        splash = std::make_unique<Splash> (getApplicationVersion());
         juce::PropertiesFile::Options o;
         o.applicationName = getApplicationName(); o.folderName = "Radiophonic Studio"; o.filenameSuffix = ".settings"; o.osxLibrarySubFolder = "Application Support";
         properties.setStorageParameters (o);
@@ -132,6 +134,7 @@ public:
         setUpAssistant();
         offerRecovery();
         everySecond.startTimer (1000);
+        splash->finish();
     }
     /** Off until someone switches it on; after that it is remembered, and the button shows it. */
     void setUpAssistant()
@@ -160,6 +163,7 @@ public:
     {
         const auto found = autosave->leftovers();
         if (found.empty()) return;
+        splash->dismiss();                                               // it would cover the question
         const auto x = found.front();
         juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon).withTitle ("Bring back unsaved work?")
                                           .withMessage ("The studio closed before " + (x.project == juce::File() ? juce::String ("an untitled project") : x.project.getFileName()) + " was saved. There is a copy from "
@@ -174,6 +178,7 @@ public:
     }
     void shutdown() override
     {
+        splash.reset();
         if (window == nullptr) { devices.reset(); rack.reset(); midi.reset(); studio.reset(); return; }
         properties.getUserSettings()->setValue ("window", window->getWindowStateAsString());
         properties.getUserSettings()->setValue ("midi", midi->toText());
@@ -226,6 +231,7 @@ private:
 
     juce::ApplicationProperties properties;
     std::unique_ptr<juce::PropertiesFile> blank;
+    std::unique_ptr<Splash> splash;
     std::unique_ptr<Studio> studio; std::unique_ptr<MidiMap> midi; std::unique_ptr<Rack> rack; std::unique_ptr<Devices> devices; std::unique_ptr<Window> window;
     std::unique_ptr<Autosave> autosave; std::unique_ptr<Assistant> helper;
     juce::TimedCallback everySecond { [this] { autosave->check(); window->view->autosaveNote = autosave->note(); } };

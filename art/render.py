@@ -196,11 +196,67 @@ def lampshade(style="enamel"):
                 for q in o.data.polygons: q.material_index = 0
     cam = s.camera; cam.data.type = "PERSP"; cam.data.lens = 85; a = math.radians(30); at = Vector((0, 0, .60)); cam.location = at + Vector((0, -math.cos(a), math.sin(a))) * 5.6; cam.rotation_euler = (at - cam.location).to_track_quat("-Z", "Y").to_euler()
 
+def splash(step, steps):
+    """The loading window's picture: a tape deck at work, after the one drawn at the top of our web page. The left spool, with twice the tape, turns half as fast."""
+    reset(12, 4.8, 1520, 160); s = C.scene; t = step / steps; cam = s.camera; cam.data.type = "PERSP"; cam.data.lens = 70; at = Vector((0, .12, 0)); a = math.radians(33)
+    cam.location = at + Vector((0, -math.sin(a), math.cos(a))) * 23.6; cam.rotation_euler = (at - cam.location).to_track_quat("-Z", "Y").to_euler()
+    for l in [o for o in bpy.data.objects if o.type == "LIGHT"]: l.data.energy *= 1.25; l.location *= 1.5
+    def soft(at, to, sx, sy, power, colour=(1, 1, 1)):
+        l = bpy.data.lights.new("l", "AREA"); l.shape = "RECTANGLE"; l.size = sx; l.size_y = sy; l.energy = power; l.color = colour
+        o = bpy.data.objects.new("l", l); C.collection.objects.link(o); o.location = at; o.rotation_euler = (Vector(to) - o.location).to_track_quat("-Z", "Y").to_euler()
+    soft((0, 9, 7), (0, 0, 0), 14, 2.5, 420, (1, .97, .92))
+    floor(); C.object.location.z = -.55
+    alu = material("alu", (.76, .77, .77), .3, 1, aniso=.6); steel = material("steel", (.8, .8, .8), .18, 1); dark = material("hub", (.03, .03, .032), .35, coat=.4); rubber = material("rubber", (.03, .028, .026), .7); plain = material("can", (.62, .63, .63), .36, 1)
+    paint = material("paint", (.15, .235, .25), .5, .1, bump=.22, scale=16); lower = material("lower", (.055, .085, .09), .5, bump=.3, scale=18); brown = material("tape", (.105, .045, .024), .34, .1, coat=.3)
+    def rounded(x0, y0, x1, y1, r, m=14): return [(cx + r * math.cos(b + TAU / 4 * i / m), cy + r * math.sin(b + TAU / 4 * i / m)) for cx, cy, b in ((x1 - r, y1 - r, 0), (x0 + r, y1 - r, TAU / 4), (x0 + r, y0 + r, TAU / 2), (x1 - r, y0 + r, TAU * .75)) for i in range(m + 1)]
+    flat("deck", [rounded(-5.62, -4.6, 5.62, 2.5, .34)], -.27, .54, .07, paint); flat("trim", [rounded(-5.44, -4.4, 5.44, 2.32, .24), rounded(-5.40, -4.36, 5.40, 2.28, .22)], .004, .012, .003, plain)
+    for x in (-5.12, 5.12): pin(.1, .05, steel, (x, 2.0, 0), .3); o = block((.15, .022, .02), (x, 2.0, .05), dark, .003); o.rotation_euler.z = .5 + x
+    size = 1.72; packs = {-3.3: 1.42, 3.3: .71}; low, high = .1, .34
+    for x, wound in packs.items():
+        flat("well", [circle(1.9), circle(1.84)], .008, .02, .006, plain); C.scene.objects["well" if x < 0 else "well.001"].location = (x, .55, .008)
+        rings = [circle(.98 * size)] + [[(size * u, size * v) for u, v in opening(k)] for k in range(6)]; e = bpy.data.objects.new("e", None); C.collection.objects.link(e); e.location = (x, .55, 0)
+        turning = [flat("low", rings, .07, .04, .01, alu), flat("top", rings, .38, .04, .01, alu)]
+        for k in range(6): b = TAU * k / 6; turning.append(pin(.04, .035, steel, (.27 * size * math.cos(b), .27 * size * math.sin(b), .4)))
+        turning.append(lathe("cap", [(.34, .38, .02), (.34, .6, .02), (.315, .64, .016), (.26, .65, 0), (.24, .62, 0)], dark, flutes=36)); turning.append(pin(.08, .1, steel, (0, 0, .62), .3))
+        for o in turning: o.parent = e
+        e.rotation_euler.z = math.radians(60 if x < 0 else 120) * t                # anticlockwise: the tape leaves by the left and comes back by the right
+        m = material("wound", (.12, .055, .03), .36, .15, aniso=.75); n = m.node_tree; w = n.nodes.new("ShaderNodeTexWave"); w.wave_type = "RINGS"; w.rings_direction = "Z"; w.inputs["Scale"].default_value = 5; w.inputs["Distortion"].default_value = .5; w.inputs["Detail"].default_value = 3
+        c = n.nodes.new("ShaderNodeTexCoord"); r = n.nodes.new("ShaderNodeMix"); r.data_type = "RGBA"; r.inputs[6].default_value = (.10, .043, .024, 1); r.inputs[7].default_value = (.165, .08, .042, 1); n.links.new(c.outputs["Object"], w.inputs["Vector"]); n.links.new(w.outputs[1], r.inputs[0]); n.links.new(r.outputs[2], next(q for q in n.nodes if q.type == "BSDF_PRINCIPLED").inputs["Base Color"])
+        lathe("pack", [(wound, low, 0), (wound, high, 0), (.5, high, 0)], m, (x, .55, 0))
+    # The tape, on its edge: off the left spool, round a roller, past the heads, round another and on to the right spool.
+    ry, rr, rx, line = -1.72, .17, 5.0, -1.72 - .17; path = []
+    def tangent(x, r):                         # the straight that touches a spool's tape and its roller, both on the outside
+        side = -1 if x < 0 else 1; p, q = Vector((x, .55)), Vector((side * rx, ry)); d = q - p; far = d.length; d /= far; k = (r - rr) / far; h = math.sqrt(1 - k * k)
+        n = min((Vector((d.x * k - d.y * h * j, d.y * k + d.x * h * j)) for j in (-1, 1)), key=lambda v: -side * v.x); return p + n * r, q + n * rr, math.atan2(n.y, n.x)
+    a0, a1, na = tangent(-3.3, 1.42); b0, b1, nb = tangent(3.3, .71); na %= TAU; path = [a0, a1] + [Vector((-rx + rr * math.cos(v), ry + rr * math.sin(v))) for v in np.linspace(na, 1.5 * math.pi, 14)[1:]]
+    path += [Vector((rx + rr * math.cos(v), ry + rr * math.sin(v))) for v in np.linspace(-math.pi / 2, nb, 14)] + [b0]
+    v = [(p.x, p.y, z) for p in path for z in (low + .02, high - .02)]; m = bpy.data.meshes.new("ribbon"); m.from_pydata(v, [], [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(len(path) - 1)]); m.materials.append(brown)
+    o = bpy.data.objects.new("ribbon", m); C.collection.objects.link(o); x = o.modifiers.new("thick", "SOLIDIFY"); x.thickness = .025; x.offset = 0
+    for x in (-rx, rx): lathe("roller", [(.24, 0, 0), (.24, .07, 0), (rr, .08, 0), (rr, .37, 0), (.24, .38, 0), (.24, .43, 0), (.21, .45, 0), (.07, .45, 0)], steel, (x, ry, 0)); pin(.06, .1, dark, (x, ry, .42), .3)
+    # The heads, the capstan and its rubber wheel.
+    flat("headplate", [rounded(-2.3, -2.62, 2.3, -.82, .16)], .03, .06, .02, lower)
+    for x in (-1.35, -.45, .45): block((.72, .62, .46), (x, line + .50, .27), plain, .07); lathe("face", [(.22, .05, 0), (.22, .48, 0), (.2, .5, 0)], steel, (x, line + .235, 0))
+    pin(.075, .6, steel, (1.5, line + .09, 0)); pin(.3, .42, rubber, (1.5, line - .315, .03)); pin(.1, .5, steel, (1.5, line - .315, .03)); block((.2, .62, .08), (1.5, line - .55, .5), plain, .03)
+    # A meter at work, and the light that says so.
+    case = material("case", (.022, .02, .019), .3, coat=.5); my = 1.2
+    def shift(o, x, y): o.location.x += x; o.location.y += y; return o
+    shift(flat("back", [rounded(-1.02, -.74, 1.02, .74, .1)], .06, .12, .03, case), 0, my); shift(flat("front", [rounded(-1.02, -.74, 1.02, .74, .1), rounded(-.9, -.42, .9, .62, .05)], .2, .2, .035, case), 0, my)
+    face = material("face", (.8, .72, .53), .6); b = next(n for n in face.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); b.inputs["Emission Color"].default_value = (1, .78, .45, 1); b.inputs["Emission Strength"].default_value = .35
+    block((1.85, 1.1, .02), (0, my + .1, .13), face, .004); red = material("red", (.55, .02, .012), .5); foot = my - .36
+    for i in range(11):
+        v = math.radians(48 - 9.6 * i); r = .86; o = block((.018 if i % 2 else .026, .07 if i % 2 else .12, .006), (-r * math.sin(v), foot + r * math.cos(v), .143), red if i > 7 else case, .001); o.rotation_euler.z = v
+    v = math.radians(8 - 15 * math.sin(TAU * t) - 9 * math.sin(2 * TAU * t + 1)); o = block((.016, .84, .008), (-.42 * math.sin(v), foot + .42 * math.cos(v), .17), case, .001); o.rotation_euler.z = v
+    block((1.7, .22, .05), (0, foot - .12, .2), case, .02)
+    lathe("bezel", [(.17, 0, 0), (.17, .08, 0), (.14, .11, 0), (.12, .08, 0)], steel, (0, .12, 0)); lamp = material("lamp", (.8, .03, .015), .2, coat=.6); b = next(n for n in lamp.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); b.inputs["Emission Color"].default_value = (1, .06, .02, 1); b.inputs["Emission Strength"].default_value = 2.2
+    lathe("lamp", [(.12, .06, 0), (.115, .11, 0), (.09, .15, 0), (.05, .17, 0), (.01, .178, 0)], lamp, (0, .12, 0))
+    for i in range(4): block((.4, .27, .2), (-.75 + .5 * i, -.42, .08), material("key", ((.75, .7, .58), (.75, .7, .58), (.1, .1, .1), (.5, .05, .03))[i], .32, coat=.3), .05)
+
 def make(name):
     if name == "icon": lampshade()
     elif name == "facets": lampshade("facets")
     elif name == "which": lampshade("which")
     elif name.startswith("spool"): spool(int(name[5:]), 20)
+    elif name.startswith("splash"): splash(int(name[6:]), 36)
     elif name == "pack":
         reset(2, 2, 288); m = material("tape", (.12, .055, .03), .38, .15, aniso=.75); t = m.node_tree
         w = t.nodes.new("ShaderNodeTexWave"); w.wave_type = "RINGS"; w.rings_direction = "Z"; w.inputs["Scale"].default_value = 7; w.inputs["Distortion"].default_value = .6; w.inputs["Detail"].default_value = 3
@@ -242,8 +298,8 @@ def make(name):
         pin(.1, .06, material("brass", (.72, .53, .25), .28, 1, aniso=.5), (0, -.75, .53), .3); o = block((.17, .025, .02), (0, -.75, .592), material("slot", (.02, .02, .02), .8), .003); o.rotation_euler.z = .5
     elif name == "screw":
         reset(2.4, 2.4, 72); floor(); steel = material("steel", (.75, .75, .74), .28, 1, aniso=.5); pin(1, .3, steel, (0, 0, 0), .3); o = block((1.7, .2, .1), (0, 0, .29), material("slot", (.02, .02, .02), .8), .01); o.rotation_euler.z = .6
-    shoot(name, name in ("plate", "pack", "icon", "facets", "which"))
+    shoot(name, name in ("plate", "pack", "icon", "facets", "which") or name.startswith("splash"))
 
-names = ["pack", "key_up", "key_down", "fader", "jack", "heads", "plate", "screw", "meter", "icon", "facets", "which"] + ["spool%02d" % i for i in range(20)] + ["knob%d" % i for i in range(10)]
+names = ["pack", "key_up", "key_down", "fader", "jack", "heads", "plate", "screw", "meter", "icon", "facets", "which"] + ["spool%02d" % i for i in range(20)] + ["knob%d" % i for i in range(10)] + ["splash%02d" % i for i in range(36)]
 for n in names:
     if not only or n in only: make(n)

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RadiophonicStudio VERSION 0.9.4 LANGUAGES C CXX)
+project(RadiophonicStudio VERSION 0.9.5 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -84,6 +84,10 @@ if(RS_BUILD_JUCE)
   file(GLOB RS_IMAGES CONFIGURE_DEPENDS art/images/*)
   juce_add_binary_data(artwork HEADER_NAME ArtData.h NAMESPACE artdata SOURCES ${RS_IMAGES})
 
+  # The loading window, for the app only. Its pictures and typeface are made by art/render.py and art/splash.py.
+  file(GLOB RS_SPLASH CONFIGURE_DEPENDS art/splash/*.jpg art/splash/*.ttf)
+  juce_add_binary_data(splash_art HEADER_NAME SplashData.h NAMESPACE splashdata SOURCES ${RS_SPLASH})
+
   # JUCE, the studio and the plugin rack, compiled once for all the test programs. The app and the plugins compile their own, with their own settings.
   add_library(test_kit STATIC)
   target_compile_definitions(test_kit PRIVATE ${RS_COMMON_DEFS} JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_ASIO=1
@@ -94,7 +98,7 @@ if(RS_BUILD_JUCE)
   juce_add_console_app(studio_tests PRODUCT_NAME "studio_tests")
   target_sources(studio_tests PRIVATE tests/studio_tests.cpp)
   target_link_libraries(studio_tests PRIVATE test_kit)
-  foreach(group session machines kinds edits files character sources treating autosave console eight audition)
+  foreach(group session machines kinds edits files character sources treating autosave console eight audition feedback)
     add_test(NAME studio_${group} COMMAND studio_tests ${group})
   endforeach()
 
@@ -124,13 +128,13 @@ if(RS_BUILD_JUCE)
     PRODUCT_NAME "Radiophonic Studio"
     COMPANY_NAME "Radiophonic Studio Project"
     BUNDLE_ID "local.radiophonicstudio.app" ICON_BIG ${CMAKE_CURRENT_SOURCE_DIR}/art/icon.png)
-  target_sources(RadiophonicStudioApp PRIVATE app/Main.cpp)
+  target_sources(RadiophonicStudioApp PRIVATE app/Main.cpp app/Splash.cpp)
   # ASIO headers ship with JUCE; Steinberg's licence applies to distributed builds.
   target_compile_definitions(RadiophonicStudioApp PRIVATE ${RS_COMMON_DEFS} JUCE_ASIO=1
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:RadiophonicStudioApp,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:RadiophonicStudioApp,JUCE_VERSION>")
   target_include_directories(RadiophonicStudioApp PRIVATE ui)
-  target_link_libraries(RadiophonicStudioApp PRIVATE rack assistant artwork
+  target_link_libraries(RadiophonicStudioApp PRIVATE rack assistant artwork splash_art
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
   # The manual, made by manual/build.py, goes with each program: Help looks for it there.
@@ -165,8 +169,15 @@ if(RS_BUILD_JUCE)
   target_link_libraries(ui_test PRIVATE test_kit)
   add_test(NAME ui COMMAND ui_test "${CMAKE_BINARY_DIR}/ui_test.txt")
 
+  # The loading window goes on moving while the program is busy, and goes away.
+  juce_add_gui_app(splash_test PRODUCT_NAME "splash_test")
+  target_sources(splash_test PRIVATE tests/splash_test.cpp app/Splash.cpp)
+  target_include_directories(splash_test PRIVATE app)
+  target_link_libraries(splash_test PRIVATE test_kit splash_art)
+  add_test(NAME splash COMMAND splash_test "${CMAKE_BINARY_DIR}/splash_test")
+
   # These have several threads that must keep up with one another, or are timed.
-  set_tests_properties(ui tape_threads tape_realtime assistant_connection assistant_protocols assistant_controls assistant_taping assistant_editing assistant_listening assistant_taking_back assistant_safety
+  set_tests_properties(ui splash tape_threads tape_realtime assistant_connection assistant_protocols assistant_controls assistant_taping assistant_editing assistant_listening assistant_taking_back assistant_safety
     starter_eight starter_krotons PROPERTIES RUN_SERIAL ON)
 
   # A tiny synth that can be told to misbehave, and the plugin rack's tests.

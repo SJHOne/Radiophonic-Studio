@@ -43,6 +43,8 @@ The struck lampshade, string and bottle are calculated, not recordings, and the 
 6. Echo: lace a tape on machine 1, tick **One tape through all three**, and turn up **Echo** on any machine.
    Each Echo knob feeds that machine's replay head back to machine 1's record head, so machine 1 must be recording.
    Above 100% it runs away.
+   With three separate tapes, each Echo knob feeds that machine's replay head to its own record head instead: feedback on one machine.
+   Tick **Hear rec** to hear it build. Any Echo knob can be tied to a MIDI knob with a right-click.
 7. **REC MASTER** records everything you hear to a WAV file.
 
 ## Hearing a tape on the shelf
@@ -202,6 +204,7 @@ Cubase's auto save includes the plugin.
 - `dsp/` tape engine, plain C++17, no JUCE: `Pages.h`, `Strip.h` (tape and splicing), `Resample.h` (speed, head losses),
   `Sound.h` (equalisation, saturation, hiss), `Bench.h` (up to three machines on one tape), `Machines.h` (the kinds of machine)
 - `dsp/Sources.h` oscillators, keying units, wobbulator, noise and gunfire. `dsp/bfo` is the wobbulator's engine, copied whole from the 1022 Oscillator: change it there first
+- `app/Splash.cpp` the loading window, on a thread of its own; its pictures come from `art/render.py` (splash) and `art/splash.py`, its typeface is Cabin (SIL Open Font License, `art/splash/OFL.txt`)
 - `dsp/Echo.h` plate, drum and room; the console itself is in `Studio::process`, with `Wiring` working out what feeds what
 - `dsp/Treatments.h` the treatments, and the order to run them in; `dsp/crystal/` the Crystal Palace, copied unchanged from its own project
 - `studio/` three machines, eight-track, shelf, edits, undo and files, with no interface; shared by the app and the plugins (`Edits.h` cutting and joining, `TapeStore.h` the plugins' tape files)

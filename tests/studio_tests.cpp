@@ -682,9 +682,30 @@ static void auditioning()
     s.restoreToShelf(); s.audition ((int) s.shelf.size() - 1, why); r.run (0.2); check (s.auditioning() != 0, "back on the shelf, it plays again"); s.reset(); check (s.auditioning() == 0, "a new project stops it");
 }
 
+/** Each machine with a tape of its own, its replay head fed back to its own record head by its Echo knob. */
+static void feedback()
+{
+    Room r; auto& s = r.studio; juce::String why;
+    for (int m = 0; m < 3; ++m)
+    {
+        const auto name = "machine " + juce::String (m + 1) + ": "; auto& d = s.decks[(size_t) m];
+        for (int k = 0; k < 3; ++k) s.decks[(size_t) k].level = k == m ? 0.8f : 0.0f;
+        s.load (m, Strip::blank (1200), "Feedback", "Load"); r.settle(); d.source = (int) Source::input1; d.hearInput = true; d.echo = 0.6f;
+        r.microphone = [start = r.clock] (int64_t i) { return strike (4 * ((double) (i - start) / sr - 1)) ; };
+        check (s.setRecord (m, true, why), name + "records " + why); r.press (m, Transport::play); auto y = r.listen (2.2);
+        const auto hit = [&] (int k) { const auto t = (size_t) ((1.0 + 0.1 * k) * sr); return rms (y, t, t + 2400); };         // the heads are 1.5 inches apart: a tenth of a second at 15 ips
+        check (hit (1) > 0.02 && hit (4) > 0.002, name + "goes round and round", hit (4)); near (hit (4) / hit (3), 0.6, 0.12, name + "each time by as much as the knob says");
+        d.echo = 0; r.run (1); r.microphone = nullptr; d.source = 0; y = r.listen (1); const double hiss = rms (y);
+        d.echo = 1.3f; r.run (8); y = r.listen (1); const double howl = rms (y); float peak = 0; for (auto v : y) peak = std::max (peak, std::abs (v));
+        check (howl > 30 * hiss && howl > 0.1, name + "over 100% the tape's own hiss builds into a howl", howl, hiss); check (peak <= 0.981f, name + "   which the tape holds down", peak, 0.98);
+        d.echo = 0.4f; r.run (3); y = r.listen (1); check (rms (y) < 0.02 * howl, name + "turned down, it dies away", rms (y), howl);
+        s.setRecord (m, false, why); r.press (m, Transport::stop); r.settle();
+    }
+}
+
 int main (int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "kinds", kindsOfMachine }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving }, { "console", console }, { "eight", eightTrack }, { "audition", auditioning } };
+    const std::map<std::string, void (*)()> groups { { "session", session }, { "machines", machines }, { "kinds", kindsOfMachine }, { "edits", editing }, { "files", files }, { "character", character }, { "sources", soundSources }, { "treating", treating }, { "autosave", autosaving }, { "console", console }, { "eight", eightTrack }, { "audition", auditioning }, { "feedback", feedback } };
     for (auto& [name, run] : groups) if (argc < 2 || name == argv[1]) { std::cout << "-- " << name << "\n"; run(); }
     std::cout << failures << " failure(s)\n";
     return failures != 0;
